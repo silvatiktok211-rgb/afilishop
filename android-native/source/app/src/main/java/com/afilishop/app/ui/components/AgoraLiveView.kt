@@ -2,6 +2,10 @@ package com.afilishop.app.ui.components
 
 import android.os.Handler
 import android.os.Looper
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.view.TextureView
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -16,7 +20,10 @@ import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.video.VideoCanvas
 import io.agora.rtc2.video.VideoEncoderConfiguration
+import io.agora.rtc2.video.CameraCapturerConfiguration
 import com.afilishop.app.model.LiveVideoQuality
+import com.afilishop.app.model.forConnection
+import com.afilishop.app.model.liveFrontCamera
 
 /** TextureView keeps Compose chat, gifts and buttons above the video on every device. */
 @Composable
@@ -32,6 +39,7 @@ fun AgoraLiveView(
     cameraSwitch: Int = 0,
     onStatus: (String?) -> Unit = {},
     quality: LiveVideoQuality = LiveVideoQuality.BALANCED,
+    initialFrontCamera: Boolean = true,
 ) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -40,6 +48,9 @@ fun AgoraLiveView(
     var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     val status by rememberUpdatedState(onStatus)
     val main = remember { Handler(Looper.getMainLooper()) }
+    val resolvedQuality = rememberLiveQuality(quality, foreground, isBroadcaster)
+    val desiredFrontCamera = liveFrontCamera(initialFrontCamera, cameraSwitch)
+    var appliedFrontCamera by remember(appId, channel, uid) { mutableStateOf<Boolean?>(null) }
 
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -80,6 +91,12 @@ fun AgoraLiveView(
             engine = rtc
             rtc.enableVideo()
             if (isBroadcaster) {
+                rtc.enableLocalAudio(micOn && foreground)
+                rtc.muteLocalAudioStream(!micOn || !foreground)
+                rtc.setVideoEncoderConfiguration(resolvedQuality.encoderConfiguration())
+                val result = rtc.setCameraCapturerConfiguration(cameraConfiguration(desiredFrontCamera))
+                if (result < 0) error("Não foi possível selecionar a câmera.")
+                appliedFrontCamera = desiredFrontCamera
                 rtc.setupLocalVideo(VideoCanvas(renderer, VideoCanvas.RENDER_MODE_HIDDEN, uid))
                 rtc.startPreview()
             }
@@ -118,27 +135,62 @@ fun AgoraLiveView(
             rtc.muteAllRemoteVideoStreams(!foreground)
         }
     }
-    LaunchedEffect(engine, quality) {
+    LaunchedEffect(engine, resolvedQuality) {
         if (isBroadcaster) engine?.let { rtc ->
-            val result = rtc.setVideoEncoderConfiguration(VideoEncoderConfiguration(
-                quality.width, quality.height,
-                when (quality.fps) {
-                    15 -> VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_15
-                    24 -> VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_24
-                    else -> VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_30
-                },
-                VideoEncoderConfiguration.STANDARD_BITRATE,
-                VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_FIXED_PORTRAIT,
-            ))
+            val result = rtc.setVideoEncoderConfiguration(resolvedQuality.encoderConfiguration())
             if (result < 0) status("Não foi possível aplicar essa qualidade de vídeo.")
         }
     }
-    var appliedCameraSwitch by remember(appId, channel, uid) { mutableIntStateOf(0) }
-    LaunchedEffect(engine, cameraSwitch) {
-        if (isBroadcaster && cameraSwitch != appliedCameraSwitch && engine != null) {
-            engine?.switchCamera()
-            appliedCameraSwitch = cameraSwitch
+    LaunchedEffect(engine, desiredFrontCamera) {
+        if (isBroadcaster && desiredFrontCamera != appliedFrontCamera && engine != null) {
+            val result = engine?.setCameraCapturerConfiguration(cameraConfiguration(desiredFrontCamera))
+            if (result == 0) appliedFrontCamera = desiredFrontCamera
+            else status("Não foi possível alternar a câmera.")
         }
     }
     AndroidView(factory = { renderer }, modifier = modifier)
+}
+
+private fun cameraConfiguration(front: Boolean) = CameraCapturerConfiguration(
+    if (front) CameraCapturerConfiguration.CAMERA_DIRECTION.CAMERA_FRONT else CameraCapturerConfiguration.CAMERA_DIRECTION.CAMERA_REAR,
+)
+
+private fun LiveVideoQuality.encoderConfiguration() = VideoEncoderConfiguration(
+    width, height,
+    when (fps) {
+        15 -> VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_15
+        24 -> VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_24
+        else -> VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_30
+    },
+    VideoEncoderConfiguration.STANDARD_BITRATE,
+    VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_FIXED_PORTRAIT,
+)
+
+@Composable
+private fun rememberLiveQuality(selection: LiveVideoQuality, foreground: Boolean, host: Boolean): LiveVideoQuality {
+    val context = LocalContext.current.applicationContext
+    val manager = remember(context) { context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager }
+    fun resolve() = selection.forConnection(
+        metered = runCatching { manager?.isActiveNetworkMetered ?: true }.getOrDefault(true),
+        dataSaver = runCatching { manager?.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED }.getOrDefault(false),
+    )
+    var resolved by remember(selection) { mutableStateOf(resolve()) }
+    DisposableEffect(manager, selection, foreground, host) {
+        val main = Handler(Looper.getMainLooper())
+        var alive = true
+        fun refresh() { main.post { if (alive) resolved = resolve() } }
+        resolved = resolve()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = refresh()
+            override fun onLost(network: Network) = refresh()
+        }
+        val registered = host && foreground && selection == LiveVideoQuality.AUTOMATIC && manager != null &&
+            runCatching { manager.registerDefaultNetworkCallback(callback); true }.getOrDefault(false)
+        onDispose {
+            alive = false
+            if (registered) runCatching { manager?.unregisterNetworkCallback(callback) }
+            main.removeCallbacksAndMessages(null)
+        }
+    }
+    return resolved
 }

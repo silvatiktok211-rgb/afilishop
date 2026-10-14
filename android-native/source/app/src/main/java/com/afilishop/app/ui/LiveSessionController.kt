@@ -12,6 +12,7 @@ data class NativeLiveState(
     val rooms: List<LiveRoom> = emptyList(),
     val gifts: List<LiveGift> = emptyList(),
     val active: LiveActionResponse? = null,
+    val broadcastSettings: LiveBroadcastSettings = LiveBroadcastSettings(),
     val eligibility: LiveEligibility? = null,
     val loading: Boolean = false,
     val roomsLoading: Boolean = false,
@@ -122,7 +123,7 @@ class LiveSessionController(
         }
     }
 
-    fun enter(title: String? = null, liveId: String? = null) {
+    fun enter(title: String? = null, liveId: String? = null, settings: LiveBroadcastSettings = LiveBroadcastSettings()) {
         if (mutable.value.busy || mutable.value.active != null || !allow(if (liveId == null) "iniciar uma live" else "entrar em uma live")) return
         val owner = userId() ?: return
         account = owner
@@ -138,7 +139,9 @@ class LiveSessionController(
                 }
                 val host = mutable.value.rooms.firstOrNull { it.id == room.id }?.host
                 roomGeneration++
-                mutable.update { it.copy(active = response.copy(live = room.copy(host = host)), ended = false, chat = emptyList(), effects = emptyList(), recentViewers = emptyList(), entranceNotices = emptyList(), pendingLikes = 0, chatError = null, following = false, giftReceipt = null) }
+                mutable.update { it.copy(active = response.copy(live = room.copy(host = host)),
+                    broadcastSettings = if (liveId == null && room.hostId == owner) settings else LiveBroadcastSettings(),
+                    ended = false, chat = emptyList(), effects = emptyList(), recentViewers = emptyList(), entranceNotices = emptyList(), pendingLikes = 0, chatError = null, following = false, giftReceipt = null) }
                 observe(room.id, owner)
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { if (owner == userId()) mutable.update { it.copy(error = e.message ?: "Não foi possível entrar na live.") }

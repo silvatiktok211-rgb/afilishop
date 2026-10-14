@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -47,7 +46,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.*
 import com.afilishop.app.ui.*
@@ -55,7 +53,6 @@ import com.afilishop.app.ui.components.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: () -> Unit, initialLiveId: String? = null) {
     val account by viewModel.uiState.collectAsStateWithLifecycle()
@@ -63,9 +60,11 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
     val live by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var title by rememberSaveable { mutableStateOf("") }
-    var pendingTitle by rememberSaveable { mutableStateOf<String?>(null) }
-    var permissionError by remember { mutableStateOf<String?>(null) }
+    var preparing by rememberSaveable(account.user?.id) { mutableStateOf(false) }
+    var title by rememberSaveable(account.user?.id) { mutableStateOf("") }
+    var micOn by rememberSaveable(account.user?.id) { mutableStateOf(true) }
+    var frontCamera by rememberSaveable(account.user?.id) { mutableStateOf(true) }
+    var quality by rememberSaveable(account.user?.id) { mutableStateOf(LiveVideoQuality.AUTOMATIC) }
     var requestedEntry by rememberSaveable(initialLiveId, account.user?.id) { mutableStateOf(false) }
     var enteredRequestedRoom by rememberSaveable(initialLiveId, account.user?.id) { mutableStateOf(false) }
     LaunchedEffect(initialLiveId, account.user?.id) {
@@ -75,27 +74,19 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
         }
     }
     LaunchedEffect(initialLiveId, live.active?.live?.id, live.busy) {
+        if (live.active != null) preparing = false
         if (initialLiveId != null && live.active?.live?.id == initialLiveId) enteredRequestedRoom = true
         else if (enteredRequestedRoom && live.active == null && !live.busy) onBack()
     }
     DisposableEffect(controller, context) {
         onDispose { if (context.liveActivity()?.isChangingConfigurations != true) controller.leaveWhenHidden() }
     }
-    val permissions = remember { arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        val requested = pendingTitle
-        pendingTitle = null
-        if (permissions.all { result[it] == true || ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) {
-            requested?.let { controller.enter(title = it) }
-            permissionError = null
-        } else permissionError = "Permita câmera e microfone para transmitir. Você pode continuar assistindo às lives."
-    }
     LaunchedEffect(account.user?.id, lifecycle) {
-        controller.load()
+        if (!preparing || live.eligibility == null) controller.load()
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             controller.refreshActive()
             while (true) {
-                if (controller.state.value.active == null) controller.load()
+                if (!preparing && controller.state.value.active == null) controller.load()
                 delay(15_000)
             }
         }
@@ -104,81 +95,21 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
         LiveRoomContent(live, account.user?.id, controller)
         return
     }
-    Scaffold(
-        modifier = Modifier.padding(padding),
-        topBar = { TopAppBar(title = { Text("Lives", fontWeight = FontWeight.Bold) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } }, actions = { IconButton(onClick = { controller.load(force = true) }, enabled = !live.loading && !live.roomsLoading) { Icon(Icons.Default.Refresh, "Atualizar lives") } }) },
-    ) { inner ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(150.dp), modifier = Modifier.fillMaxSize().padding(inner).imePadding(),
-            contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), shape = RoundedCornerShape(24.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(Icons.Default.LiveTv, null, tint = MaterialTheme.colorScheme.primary)
-                            Text("Sua comunidade, ao vivo", style = MaterialTheme.typography.titleLarge)
-                        }
-                        if (live.eligibility?.canHost(account.isAdmin) == true || account.isAdmin) {
-                            Text("Compartilhe seus achados e converse com quem acompanha você.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AfiliTextField(title, { title = it.take(120) }, Modifier.fillMaxWidth(), label = { Text("Título da live (opcional)") }, singleLine = true, enabled = !live.busy)
-                            AfiliButton(onClick = {
-                                permissionError = null
-                                if (permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) controller.enter(title = title)
-                                else { pendingTitle = title; launcher.launch(permissions) }
-                            }, modifier = Modifier.fillMaxWidth(), enabled = !live.busy) {
-                                if (live.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                else Icon(Icons.Default.Videocam, null)
-                                Spacer(Modifier.width(8.dp)); Text(if (live.busy) "Preparando…" else "Iniciar live")
-                            }
-                        } else if (live.loading && live.eligibility == null) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                            Text("Consultando sua disponibilidade…", style = MaterialTheme.typography.bodySmall)
-                        } else {
-                            Text("Para transmitir, alcance 500 seguidores ou receba uma liberação. Você pode assistir às lives disponíveis.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            live.eligibility?.let { Text("${it.followers} / 500 seguidores", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
-                        }
-                        permissionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    }
-                }
-            }
-            live.error?.let { message -> item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
-            } }
-            live.roomsError?.let { message -> item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
-            } }
-            if (initialLiveId != null && live.busy) item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("Entrando na live…", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) { Text("No ar agora", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-            if (live.rooms.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Default.LiveTv, null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (live.roomsLoading) "Buscando transmissões…" else if (live.roomsError != null) "Atualize para buscar transmissões." else "Nenhuma live no ar agora.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            items(live.rooms, key = { it.id }) { room ->
-                Card(onClick = { controller.enter(liveId = room.id) }, enabled = !live.busy, shape = RoundedCornerShape(20.dp)) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                        val image = room.coverUrl ?: room.host?.avatarUrl
-                        if (image != null) AsyncImage(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        else Icon(Icons.Default.LiveTv, null, Modifier.align(Alignment.Center).size(40.dp), tint = MaterialTheme.colorScheme.primary)
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .9f)))))
-                        Surface(Modifier.align(Alignment.TopStart).padding(10.dp), shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary) { Text("AO VIVO", Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall) }
-                        Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-                            Text(room.title ?: "Live AfiliShop", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(room.host?.displayName ?: "Criador AfiliShop", color = Color.White.copy(alpha = .8f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${room.viewerCount ?: 0} assistindo", color = Color.White, fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
-        }
-    }
+    val canHost = account.isAdmin || live.eligibility?.canHost(account.isAdmin) == true
+    if (preparing) {
+        LivePreparationScreen(
+            title = title, onTitle = { title = it },
+            settings = LiveBroadcastSettings(micOn, frontCamera, quality),
+            onSettings = { micOn = it.micOn; frontCamera = it.frontCamera; quality = it.quality },
+            canHost = canHost, busy = live.busy, error = live.error, padding = padding,
+            onStart = { selectedTitle, selectedSettings -> controller.enter(title = selectedTitle, settings = selectedSettings) },
+            onBack = { preparing = false; controller.clearError() },
+        )
+    } else LiveLobbyScreen(live, account.isAdmin, padding, onBack,
+        onRefresh = { controller.load(force = true) },
+        onPrepare = { if (canHost && !live.busy) { controller.clearError(); preparing = true } },
+        onJoin = { controller.enter(liveId = it) },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -192,9 +123,9 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
-    var mic by rememberSaveable(room.id) { mutableStateOf(true) }
+    var mic by rememberSaveable(room.id) { mutableStateOf(state.broadcastSettings.micOn) }
     var camera by rememberSaveable(room.id) { mutableStateOf(true) }
-    var quality by rememberSaveable(room.id) { mutableStateOf(LiveVideoQuality.BALANCED) }
+    var quality by rememberSaveable(room.id) { mutableStateOf(state.broadcastSettings.quality) }
     var showEntrances by rememberSaveable(room.id) { mutableStateOf(true) }
     var showGifts by rememberSaveable(room.id) { mutableStateOf(true) }
     var effectSound by rememberSaveable(room.id) { mutableStateOf(true) }
@@ -202,6 +133,12 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     var cameraSwitch by remember(room.id) { mutableIntStateOf(0) }
     var message by rememberSaveable(room.id) { mutableStateOf("") }
     var status by remember(room.id) { mutableStateOf<String?>("Conectando à live…") }
+    val microphonePermissionMessage = "Permita o microfone nas configurações do aplicativo para transmitir áudio."
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        mic = granted
+        if (!granted) status = microphonePermissionMessage
+        else if (status == microphonePermissionMessage) status = null
+    }
     var confirmEnd by remember(room.id) { mutableStateOf(false) }
     var giftSheet by remember(room.id) { mutableStateOf(false) }
     var giftInitial by remember(room.id) { mutableStateOf<String?>(null) }
@@ -243,7 +180,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         val compact = keyboardOpen || maxHeight < 420.dp
         val showQuickRose = maxWidth >= 360.dp
         if (!state.ended && session.appId != null && session.channel != null && session.uid != null) {
-            AgoraLiveView(session.appId, session.token, session.channel, session.uid, isHost, Modifier.fillMaxSize(), mic, camera, cameraSwitch, onStatus = { status = it }, quality = quality)
+            AgoraLiveView(session.appId, session.token, session.channel, session.uid, isHost, Modifier.fillMaxSize(), mic, camera, cameraSwitch, onStatus = { status = it }, quality = quality, initialFrontCamera = state.broadcastSettings.frontCamera)
         }
         if (isHost && !camera) Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Icon(Icons.Default.VideocamOff, "Câmera desligada", tint = Color.White.copy(alpha = .5f), modifier = Modifier.size(60.dp)) }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .85f)))))
@@ -342,7 +279,11 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     if (giftSheet && !state.ended) LiveGiftSheet(state, controller, giftInitial) { giftSheet = false }
     if (audience) LiveAudienceSheet(room, state.recentViewers) { audience = false }
     if (settings && !state.ended) LiveSettingsSheet(isHost, mic, camera, quality, showEntrances, showGifts, effectSound, keepAwake,
-        onMic = { mic = it }, onCamera = { camera = it }, onFlip = { cameraSwitch++ }, onQuality = { quality = it },
+        onMic = { enabled ->
+            if (enabled && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+            } else mic = enabled
+        }, onCamera = { camera = it }, onFlip = { cameraSwitch++ }, onQuality = { quality = it },
         onEntrances = { showEntrances = it }, onGifts = { showGifts = it }, onSound = { effectSound = it }, onAwake = { keepAwake = it }, onDismiss = { settings = false })
 }
 

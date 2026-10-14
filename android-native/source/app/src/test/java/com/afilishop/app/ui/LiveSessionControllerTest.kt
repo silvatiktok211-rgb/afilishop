@@ -12,6 +12,10 @@ class LiveSessionControllerTest {
         var room = LiveRoom("room", hostId = "host", isLive = true, totalLikes = 10)
         val updates = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 10)
         var joins = 0
+        var starts = 0
+        var startTitle: String? = null
+        var failStart = false
+        var startGate: CompletableDeferred<Unit>? = null
         var roomLoads = 0
         var giftLoads = 0
         var eligibilityLoads = 0
@@ -38,7 +42,11 @@ class LiveSessionControllerTest {
         override suspend fun listLiveGifts(): List<LiveGift> { giftLoads++; return listOf(LiveGift("rose", "Rosa", costPoints = 10, videoUrl = "https://example.invalid/rose.mp4")) }
         override suspend fun liveGiftBalance(userId: String) = balance
         override suspend fun liveEligibility(userId: String): LiveEligibility { eligibilityLoads++; return LiveEligibility(500, false) }
-        override suspend fun startLive(title: String, coverUrl: String?): Result<LiveActionResponse> { room = room.copy(hostId = "viewer"); return session() }
+        override suspend fun startLive(title: String, coverUrl: String?): Result<LiveActionResponse> {
+            starts++; startTitle = title; startGate?.await()
+            if (failStart) return Result.failure(Exception("offline"))
+            room = room.copy(hostId = "viewer"); return session()
+        }
         override suspend fun joinLive(liveId: String): Result<LiveActionResponse> { joins++; joinGate?.await(); return session() }
         override suspend fun leaveLive(liveId: String): Result<Boolean> { leaves++; leaveGate?.await(); return if (failLeave) Result.failure(Exception("offline")) else Result.success(true) }
         override suspend fun endLive(liveId: String): Result<Boolean> { ends++; return Result.success(true) }
@@ -122,6 +130,44 @@ class LiveSessionControllerTest {
         c.enter(liveId = "room")
         assertEquals(0, backend.joins)
         assertNull(c.state.value.active)
+    }
+
+    @Test fun hostSettingsAreAppliedOnlyAfterAnExplicitSuccessfulStart() = checkLive { backend, c ->
+        assertEquals(0, backend.starts)
+        assertNull(c.state.value.active)
+        val chosen = LiveBroadcastSettings(micOn = false, frontCamera = false, quality = LiveVideoQuality.HD)
+        c.enter(title = "Meus achados", settings = chosen)
+        assertEquals(1, backend.starts)
+        assertEquals("Meus achados", backend.startTitle)
+        assertEquals(chosen, c.state.value.broadcastSettings)
+        assertEquals("viewer", c.state.value.active?.live?.hostId)
+    }
+
+    @Test fun repeatedStartTapsKeepOneRequestAndTheOriginalSelectedSettings() = checkLive { backend, c ->
+        backend.startGate = CompletableDeferred()
+        val chosen = LiveBroadcastSettings(micOn = false, frontCamera = false)
+        c.enter(title = "Primeira", settings = chosen)
+        c.enter(title = "Duplicada", settings = LiveBroadcastSettings())
+        assertEquals(1, backend.starts)
+        assertTrue(c.state.value.busy)
+        backend.startGate!!.complete(Unit); yield()
+        assertEquals(chosen, c.state.value.broadcastSettings)
+        assertEquals("Primeira", backend.startTitle)
+    }
+
+    @Test fun failedStartDoesNotPublishOrRetryAutomatically() = checkLive { backend, c ->
+        backend.failStart = true
+        c.enter(title = "Tentativa", settings = LiveBroadcastSettings(micOn = false))
+        assertEquals(1, backend.starts)
+        assertNull(c.state.value.active)
+        assertFalse(c.state.value.busy)
+        assertNotNull(c.state.value.error)
+        c.load(); yield()
+        assertEquals(1, backend.starts)
+        backend.failStart = false
+        c.enter(title = "Tentativa", settings = LiveBroadcastSettings(micOn = false))
+        assertEquals(2, backend.starts)
+        assertFalse(c.state.value.broadcastSettings.micOn)
     }
 
     @Test fun rapidEntryOnlyJoinsOnce() = checkLive { backend, c ->
