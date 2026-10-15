@@ -21,6 +21,7 @@ import { Route as DashboardVipRouteImport } from './routes/dashboard-vip'
 import { Route as CadastroRouteImport } from './routes/cadastro'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AdminIdadeRouteImport } from './routes/admin/idade'
 import { Route as AppVideosRouteImport } from './routes/_app/videos'
 import { Route as AppSejaVendedorRouteImport } from './routes/_app/seja-vendedor'
 import { Route as AppRankingRouteImport } from './routes/_app/ranking'
@@ -37,6 +38,7 @@ import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } fr
 import { Route as Char91DotmcpChar93ListToolsRouteImport } from './routes/[.mcp]/list-tools'
 import { Route as AppMensagensIndexRouteImport } from './routes/_app/mensagens.index'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
+import { Route as ApiWebhooksDiditRouteImport } from './routes/api/webhooks/didit'
 import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-push'
 import { Route as ApiMobileLivesRouteImport } from './routes/api/mobile/lives'
 import { Route as ApiMobileCommunityRouteImport } from './routes/api/mobile/community'
@@ -71,6 +73,7 @@ import { Route as ApiPublicHooksPurgeChatStoriesRouteImport } from './routes/api
 import { Route as ApiPublicHooksMlRefreshRouteImport } from './routes/api/public/hooks/ml-refresh'
 import { Route as ApiPublicHooksExpireSubscriptionsRouteImport } from './routes/api/public/hooks/expire-subscriptions'
 import { Route as ApiMobileVipSearchRouteImport } from './routes/api/mobile/vip/search'
+import { Route as ApiMobileDiditSessionRouteImport } from './routes/api/mobile/didit/session'
 import { Route as ApiMobileBillingActivateRouteImport } from './routes/api/mobile/billing/activate'
 import { Route as AppPerfilUserIdSeguindoRouteImport } from './routes/_app/perfil.$userId.seguindo'
 import { Route as AppPerfilUserIdSeguidoresRouteImport } from './routes/_app/perfil.$userId.seguidores'
@@ -135,6 +138,11 @@ const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => AppRoute,
+} as any)
+const AdminIdadeRoute = AdminIdadeRouteImport.update({
+  id: '/admin/idade',
+  path: '/admin/idade',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppVideosRoute = AppVideosRouteImport.update({
   id: '/videos',
@@ -217,6 +225,11 @@ const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => AppAdminRoute,
+} as any)
+const ApiWebhooksDiditRoute = ApiWebhooksDiditRouteImport.update({
+  id: '/api/webhooks/didit',
+  path: '/api/webhooks/didit',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicSendPushRoute = ApiPublicSendPushRouteImport.update({
   id: '/api/public/send-push',
@@ -392,6 +405,11 @@ const ApiMobileVipSearchRoute = ApiMobileVipSearchRouteImport.update({
   path: '/api/mobile/vip/search',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMobileDiditSessionRoute = ApiMobileDiditSessionRouteImport.update({
+  id: '/api/mobile/didit/session',
+  path: '/api/mobile/didit/session',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMobileBillingActivateRoute =
   ApiMobileBillingActivateRouteImport.update({
     id: '/api/mobile/billing/activate',
@@ -446,6 +464,7 @@ export interface FileRoutesByFullPath {
   '/ranking': typeof AppRankingRoute
   '/seja-vendedor': typeof AppSejaVendedorRoute
   '/videos': typeof AppVideosRoute
+  '/admin/idade': typeof AdminIdadeRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
@@ -476,6 +495,7 @@ export interface FileRoutesByFullPath {
   '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
+  '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
   '/admin/': typeof AppAdminIndexRoute
   '/mensagens/': typeof AppMensagensIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
@@ -483,6 +503,7 @@ export interface FileRoutesByFullPath {
   '/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
   '/perfil/$userId/seguindo': typeof AppPerfilUserIdSeguindoRoute
   '/api/mobile/billing/activate': typeof ApiMobileBillingActivateRoute
+  '/api/mobile/didit/session': typeof ApiMobileDiditSessionRoute
   '/api/mobile/vip/search': typeof ApiMobileVipSearchRoute
   '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
@@ -512,6 +533,7 @@ export interface FileRoutesByTo {
   '/ranking': typeof AppRankingRoute
   '/seja-vendedor': typeof AppSejaVendedorRoute
   '/videos': typeof AppVideosRoute
+  '/admin/idade': typeof AdminIdadeRoute
   '/': typeof AppIndexRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
@@ -543,6 +565,7 @@ export interface FileRoutesByTo {
   '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
+  '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
   '/admin': typeof AppAdminIndexRoute
   '/mensagens': typeof AppMensagensIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
@@ -550,6 +573,7 @@ export interface FileRoutesByTo {
   '/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
   '/perfil/$userId/seguindo': typeof AppPerfilUserIdSeguindoRoute
   '/api/mobile/billing/activate': typeof ApiMobileBillingActivateRoute
+  '/api/mobile/didit/session': typeof ApiMobileDiditSessionRoute
   '/api/mobile/vip/search': typeof ApiMobileVipSearchRoute
   '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
@@ -582,6 +606,7 @@ export interface FileRoutesById {
   '/_app/ranking': typeof AppRankingRoute
   '/_app/seja-vendedor': typeof AppSejaVendedorRoute
   '/_app/videos': typeof AppVideosRoute
+  '/admin/idade': typeof AdminIdadeRoute
   '/_app/': typeof AppIndexRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
@@ -613,6 +638,7 @@ export interface FileRoutesById {
   '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
+  '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
   '/_app/admin/': typeof AppAdminIndexRoute
   '/_app/mensagens/': typeof AppMensagensIndexRoute
   '/_app/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
@@ -620,6 +646,7 @@ export interface FileRoutesById {
   '/_app/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
   '/_app/perfil/$userId/seguindo': typeof AppPerfilUserIdSeguindoRoute
   '/api/mobile/billing/activate': typeof ApiMobileBillingActivateRoute
+  '/api/mobile/didit/session': typeof ApiMobileDiditSessionRoute
   '/api/mobile/vip/search': typeof ApiMobileVipSearchRoute
   '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
@@ -653,6 +680,7 @@ export interface FileRouteTypes {
     | '/ranking'
     | '/seja-vendedor'
     | '/videos'
+    | '/admin/idade'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
     | '/admin/ai-strategy'
@@ -683,6 +711,7 @@ export interface FileRouteTypes {
     | '/api/mobile/community'
     | '/api/mobile/lives'
     | '/api/public/send-push'
+    | '/api/webhooks/didit'
     | '/admin/'
     | '/mensagens/'
     | '/admin/integracoes/ml'
@@ -690,6 +719,7 @@ export interface FileRouteTypes {
     | '/perfil/$userId/seguidores'
     | '/perfil/$userId/seguindo'
     | '/api/mobile/billing/activate'
+    | '/api/mobile/didit/session'
     | '/api/mobile/vip/search'
     | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
@@ -719,6 +749,7 @@ export interface FileRouteTypes {
     | '/ranking'
     | '/seja-vendedor'
     | '/videos'
+    | '/admin/idade'
     | '/'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
@@ -750,6 +781,7 @@ export interface FileRouteTypes {
     | '/api/mobile/community'
     | '/api/mobile/lives'
     | '/api/public/send-push'
+    | '/api/webhooks/didit'
     | '/admin'
     | '/mensagens'
     | '/admin/integracoes/ml'
@@ -757,6 +789,7 @@ export interface FileRouteTypes {
     | '/perfil/$userId/seguidores'
     | '/perfil/$userId/seguindo'
     | '/api/mobile/billing/activate'
+    | '/api/mobile/didit/session'
     | '/api/mobile/vip/search'
     | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
@@ -788,6 +821,7 @@ export interface FileRouteTypes {
     | '/_app/ranking'
     | '/_app/seja-vendedor'
     | '/_app/videos'
+    | '/admin/idade'
     | '/_app/'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
@@ -819,6 +853,7 @@ export interface FileRouteTypes {
     | '/api/mobile/community'
     | '/api/mobile/lives'
     | '/api/public/send-push'
+    | '/api/webhooks/didit'
     | '/_app/admin/'
     | '/_app/mensagens/'
     | '/_app/admin/integracoes/ml'
@@ -826,6 +861,7 @@ export interface FileRouteTypes {
     | '/_app/perfil/$userId/seguidores'
     | '/_app/perfil/$userId/seguindo'
     | '/api/mobile/billing/activate'
+    | '/api/mobile/didit/session'
     | '/api/mobile/vip/search'
     | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
@@ -846,6 +882,7 @@ export interface RootRouteChildren {
   TermosRoute: typeof TermosRoute
   Char91DotmcpChar93ListToolsRoute: typeof Char91DotmcpChar93ListToolsRoute
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  AdminIdadeRoute: typeof AdminIdadeRoute
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
   ApiMobileAccountRoute: typeof ApiMobileAccountRoute
@@ -854,7 +891,9 @@ export interface RootRouteChildren {
   ApiMobileCommunityRoute: typeof ApiMobileCommunityRoute
   ApiMobileLivesRoute: typeof ApiMobileLivesRoute
   ApiPublicSendPushRoute: typeof ApiPublicSendPushRoute
+  ApiWebhooksDiditRoute: typeof ApiWebhooksDiditRoute
   ApiMobileBillingActivateRoute: typeof ApiMobileBillingActivateRoute
+  ApiMobileDiditSessionRoute: typeof ApiMobileDiditSessionRoute
   ApiMobileVipSearchRoute: typeof ApiMobileVipSearchRoute
   ApiPublicHooksExpireSubscriptionsRoute: typeof ApiPublicHooksExpireSubscriptionsRoute
   ApiPublicHooksMlRefreshRoute: typeof ApiPublicHooksMlRefreshRoute
@@ -946,6 +985,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/admin/idade': {
+      id: '/admin/idade'
+      path: '/admin/idade'
+      fullPath: '/admin/idade'
+      preLoaderRoute: typeof AdminIdadeRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/videos': {
       id: '/_app/videos'
@@ -1058,6 +1104,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/'
       preLoaderRoute: typeof AppAdminIndexRouteImport
       parentRoute: typeof AppAdminRoute
+    }
+    '/api/webhooks/didit': {
+      id: '/api/webhooks/didit'
+      path: '/api/webhooks/didit'
+      fullPath: '/api/webhooks/didit'
+      preLoaderRoute: typeof ApiWebhooksDiditRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/public/send-push': {
       id: '/api/public/send-push'
@@ -1297,6 +1350,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMobileVipSearchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mobile/didit/session': {
+      id: '/api/mobile/didit/session'
+      path: '/api/mobile/didit/session'
+      fullPath: '/api/mobile/didit/session'
+      preLoaderRoute: typeof ApiMobileDiditSessionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/mobile/billing/activate': {
       id: '/api/mobile/billing/activate'
       path: '/api/mobile/billing/activate'
@@ -1470,6 +1530,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotmcpChar93ListToolsRoute: Char91DotmcpChar93ListToolsRoute,
   Char91DotwellKnownChar93OauthProtectedResourceRoute:
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
+  AdminIdadeRoute: AdminIdadeRoute,
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
   ApiMobileAccountRoute: ApiMobileAccountRoute,
@@ -1478,7 +1539,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMobileCommunityRoute: ApiMobileCommunityRoute,
   ApiMobileLivesRoute: ApiMobileLivesRoute,
   ApiPublicSendPushRoute: ApiPublicSendPushRoute,
+  ApiWebhooksDiditRoute: ApiWebhooksDiditRoute,
   ApiMobileBillingActivateRoute: ApiMobileBillingActivateRoute,
+  ApiMobileDiditSessionRoute: ApiMobileDiditSessionRoute,
   ApiMobileVipSearchRoute: ApiMobileVipSearchRoute,
   ApiPublicHooksExpireSubscriptionsRoute:
     ApiPublicHooksExpireSubscriptionsRoute,
