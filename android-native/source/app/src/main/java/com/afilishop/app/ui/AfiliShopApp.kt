@@ -403,6 +403,9 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "videos"
                             navController.navigate("login")
                         },
+                        onOpenVideo = { videoId ->
+                            navController.navigate("videos/${Uri.encode(videoId)}") { launchSingleTop = true }
+                        },
                         onUseSound = { sound ->
                             pendingUploadSound = sound
                             viewModel.clearSelectedProduct()
@@ -429,6 +432,9 @@ fun AfiliShopApp(
                         onLogin = {
                             pendingPrivateRoute = "videos/$videoId"
                             navController.navigate("login")
+                        },
+                        onOpenVideo = { videoId ->
+                            navController.navigate("videos/${Uri.encode(videoId)}") { launchSingleTop = true }
                         },
                         onUseSound = { sound ->
                             pendingUploadSound = sound
@@ -457,6 +463,9 @@ fun AfiliShopApp(
                         onLogin = {
                             pendingPrivateRoute = "video/$selectedVideoId"
                             navController.navigate("login")
+                        },
+                        onOpenVideo = { videoId ->
+                            navController.navigate("videos/${Uri.encode(videoId)}") { launchSingleTop = true }
                         },
                         onUseSound = { sound ->
                             pendingUploadSound = sound
@@ -811,6 +820,9 @@ fun AfiliShopApp(
                         onLogin = {
                             pendingPrivateRoute = "creator-videos/$creatorId/$selectedVideoId"
                             navController.navigate("login")
+                        },
+                        onOpenVideo = { videoId ->
+                            navController.navigate("videos/${Uri.encode(videoId)}") { launchSingleTop = true }
                         },
                         onUseSound = { sound ->
                             pendingUploadSound = sound

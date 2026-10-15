@@ -142,6 +142,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.afilishop.app.data.SavedAudioStore
+import com.afilishop.app.model.audioKey
+import com.afilishop.app.model.audioOwner
+import com.afilishop.app.model.audioTitle
+import com.afilishop.app.model.forAudioReuse
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
@@ -180,7 +185,7 @@ fun UploadScreen(
     var selectedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var madeForKids by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var acceptedGuidelines by remember { mutableStateOf(false) }
-    var selectedSound by remember(initialSound?.id) { mutableStateOf(initialSound) }
+    var selectedSound by remember(initialSound?.id) { mutableStateOf(initialSound?.forAudioReuse()) }
     var selectedProduct by remember { mutableStateOf<Product?>(null) }
     var showSounds by remember { mutableStateOf(false) }
     var localMessage by remember { mutableStateOf<String?>(null) }
@@ -233,11 +238,20 @@ fun UploadScreen(
     var externalCameraActive by rememberSaveable { mutableStateOf(false) }
     var externalCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val availableSounds = remember(state.videos, initialSound?.id) {
+    val savedAudioStore = remember(state.user?.id) { SavedAudioStore(context, state.user?.id) }
+    var savedAudio by remember(state.user?.id) { mutableStateOf<List<SocialVideo>>(emptyList()) }
+    LaunchedEffect(savedAudioStore) {
+        try {
+            savedAudioStore.observe().collect { savedAudio = it }
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (_: Exception) { localMessage = "Não foi possível carregar os áudios salvos neste aparelho." }
+    }
+    val availableSounds = remember(state.videos, initialSound, savedAudio) {
         buildList {
             initialSound?.takeIf { it.videoUrl.isNotBlank() }?.let(::add)
-            addAll(state.videos.filter { it.videoUrl.isNotBlank() })
-        }.distinctBy { it.id }.take(20)
+            addAll(savedAudio)
+            addAll(state.videos.filter { it.videoUrl.isNotBlank() }.take(20))
+        }.distinctBy { it.audioKey() }.map { it.forAudioReuse() }
     }
     val publishCategories = remember(state.home.categories) {
         state.home.categories.filter { it.id.isNotBlank() && it.name.isNotBlank() }
@@ -257,7 +271,7 @@ fun UploadScreen(
     }
 
     LaunchedEffect(initialSound?.id) {
-        if (initialSound != null) selectedSound = initialSound
+        if (initialSound != null) selectedSound = initialSound.forAudioReuse()
     }
 
     LaunchedEffect(state.selectedProduct?.id) {
@@ -1446,7 +1460,7 @@ private fun SoundPicker(
     ) {
         Column(Modifier.padding(vertical = 12.dp)) {
             Text(
-                "Sons dos criadores",
+                "Seus sons e áudios salvos",
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
@@ -1455,8 +1469,8 @@ private fun SoundPicker(
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(sounds, key = { it.id }) { sound ->
-                    val chosen = selected?.id == sound.id
+                items(sounds, key = { it.audioKey() }) { sound ->
+                    val chosen = selected?.audioKey() == sound.audioKey()
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = if (chosen) PublishOrange else PublishSurface,
@@ -1464,16 +1478,14 @@ private fun SoundPicker(
                     ) {
                         Column(Modifier.padding(10.dp).size(width = 128.dp, height = 52.dp)) {
                             Text(
-                                sound.profile?.displayName ?: "Criador AfiliShop",
+                                sound.audioOwner(),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                sound.soundTitle?.takeIf { it.isNotBlank() }
-                                    ?: sound.caption?.takeIf { it.isNotBlank() }
-                                    ?: "Som original",
+                                sound.audioTitle(),
                                 color = Color.White.copy(alpha = 0.72f),
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,

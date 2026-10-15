@@ -23,36 +23,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Share
-import com.afilishop.app.ui.components.AfiliButton as Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.vectorResource
@@ -80,7 +65,6 @@ private val VideoBrandOrange = Color(0xFFFF6A00)
  * Círculos grafite com contagem abaixo; a área de toque inclui círculo e texto.
  * As molduras mantêm seu espaço próprio e o disco continua no final da coluna.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VideoInteractionRail(
     avatarUrl: String?,
@@ -104,8 +88,6 @@ internal fun VideoInteractionRail(
     onSound: () -> Unit = {},
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    var showAudioPanel by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dimensions = when {
         screenWidthDp <= 340 -> RailDimensions(
             touch = 48.dp,
@@ -146,56 +128,6 @@ internal fun VideoInteractionRail(
         animationSpec = tween(180),
         label = "video-save-scale",
     )
-
-    if (showAudioPanel) {
-        ModalBottomSheet(
-            onDismissRequest = { showAudioPanel = false },
-            sheetState = sheetState,
-            containerColor = Color(0xFF090909),
-            contentColor = Color.White,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                AudioDisc(
-                    avatarUrl = avatarUrl,
-                    size = 76.dp,
-                    title = soundTitle,
-                    onClick = {},
-                )
-                Text(
-                    text = soundTitle?.takeIf { it.isNotBlank() } ?: "Áudio original",
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "Áudio desta publicação",
-                    color = Color.White.copy(alpha = 0.68f),
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
-                )
-                Button(
-                    onClick = {
-                        showAudioPanel = false
-                        onSound()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = VideoBrandOrange),
-                ) {
-                    Text("Usar este áudio", fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(4.dp))
-            }
-        }
-    }
 
     val railScroll = rememberScrollState()
     Column(
@@ -274,7 +206,7 @@ internal fun VideoInteractionRail(
             avatarUrl = avatarUrl,
             size = dimensions.disc,
             title = soundTitle,
-            onClick = { showAudioPanel = true },
+            onClick = onSound,
         )
     }
 }

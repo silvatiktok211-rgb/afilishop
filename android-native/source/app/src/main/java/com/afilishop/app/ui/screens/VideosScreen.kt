@@ -168,6 +168,7 @@ import com.afilishop.app.ui.components.PhotoAlbumCarousel
 import com.afilishop.app.ui.components.feedMediaGestures
 import com.afilishop.app.ui.components.AfiliVideoPlayerView
 import com.afilishop.app.util.openHttpUrl
+import com.afilishop.app.model.forAudioReuse
 import com.afilishop.app.util.sharePlainText
 import java.text.NumberFormat
 import java.time.Duration
@@ -203,6 +204,7 @@ fun VideosScreen(
     onBack: (() -> Unit)? = null,
     onLogin: () -> Unit = {},
     onUseSound: (SocialVideo) -> Unit = {},
+    onOpenVideo: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -571,7 +573,8 @@ fun VideosScreen(
                     }
                     onProduct(productId)
                 },
-                onUseSound = { onUseSound(video) },
+                onUseSound = { onUseSound(video.forAudioReuse()) },
+                onOpenAudioVideo = { onOpenVideo(it.id) },
                 onComments = {
                     commentsVideoId = video.id
                     viewModel.loadVideoComments(video.id)
@@ -762,6 +765,7 @@ private fun VideoFeedItem(
     onProfile: () -> Unit,
     onProduct: (String) -> Unit,
     onUseSound: () -> Unit,
+    onOpenAudioVideo: (SocialVideo) -> Unit,
     onComments: () -> Unit,
     onReport: (String) -> Unit,
     onBlock: () -> Unit,
@@ -819,6 +823,23 @@ private fun VideoFeedItem(
     val shares = countOverride?.sharesCount ?: video.sharesCount
     val views = countOverride?.viewsCount ?: video.viewsCount
     var paused by remember(video.id) { mutableStateOf(false) }
+    var showAudioPanel by remember(video.id) { mutableStateOf(false) }
+    var pausedBeforeAudio by remember(video.id) { mutableStateOf(false) }
+    if (showAudioPanel && isActive) {
+        AudioDetailsSheet(
+            video = video,
+            userId = state.user?.id,
+            onDismiss = { showAudioPanel = false; paused = pausedBeforeAudio },
+            onUseAudio = { showAudioPanel = false; paused = true; onUseSound() },
+            onOpenVideo = { selected ->
+                showAudioPanel = false
+                if (selected.id == video.id) paused = pausedBeforeAudio
+                else { paused = true; onOpenAudioVideo(selected) }
+            },
+            onRequireLogin = { showAudioPanel = false; paused = true; onRequireLogin() },
+        )
+    }
+    LaunchedEffect(isActive) { if (!isActive) showAudioPanel = false }
     var speed by remember(video.id) { mutableStateOf(1f) }
     var heartBurst by remember(video.id) { mutableStateOf(false) }
     var heartBurstNonce by remember(video.id) { mutableIntStateOf(0) }
@@ -1655,7 +1676,12 @@ private fun VideoFeedItem(
                                 }
                             }
                         },
-                        onSound = onUseSound,
+                        onSound = {
+                            pausedBeforeAudio = paused
+                            paused = true
+                            player.pause()
+                            showAudioPanel = true
+                        },
                     )
                 }
             }
