@@ -9,6 +9,13 @@ import { requireSupabaseAuth } from "./auth-middleware";
  */
 export const withSupabaseAuth = createMiddleware({ type: "function" })
   .middleware([requireSupabaseAuth])
+  .client(async ({ next }) => {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    return next({
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  })
   .server(async ({next,context}) => {
     const {data,error} = await (context.supabase as any).rpc("progressive_age_snapshot");
     if (error) {
@@ -21,12 +28,5 @@ export const withSupabaseAuth = createMiddleware({ type: "function" })
       throw new Error("Informe uma data de nascimento válida ou solicite revisão da decisão de idade.");
     }
     return next();
-  })
-  .client(async ({ next }) => {
-    const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token;
-    return next({
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
   });
 
