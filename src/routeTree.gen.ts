@@ -9,120 +9,79 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as TermosRouteImport } from './routes/termos'
-import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
-import { Route as ResetPasswordRouteImport } from './routes/reset-password'
-import { Route as RecuperarSenhaRouteImport } from './routes/recuperar-senha'
-import { Route as PrivacidadeRouteImport } from './routes/privacidade'
-import { Route as McpRouteImport } from './routes/mcp'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as ExcluirContaRouteImport } from './routes/excluir-conta'
-import { Route as DashboardVipRouteImport } from './routes/dashboard-vip'
-import { Route as CadastroRouteImport } from './routes/cadastro'
 import { Route as AppRouteImport } from './routes/_app'
-import { Route as AppIndexRouteImport } from './routes/_app/index'
-import { Route as AdminIdadeRouteImport } from './routes/admin/idade'
-import { Route as AppVideosRouteImport } from './routes/_app/videos'
-import { Route as AppSejaVendedorRouteImport } from './routes/_app/seja-vendedor'
-import { Route as AppRankingRouteImport } from './routes/_app/ranking'
-import { Route as AppPostarRouteImport } from './routes/_app/postar'
-import { Route as AppPontosRouteImport } from './routes/_app/pontos'
-import { Route as AppPlanosRouteImport } from './routes/_app/planos'
-import { Route as AppNotificacoesRouteImport } from './routes/_app/notificacoes'
-import { Route as AppLivesRouteImport } from './routes/_app/lives'
-import { Route as AppFavoritosRouteImport } from './routes/_app/favoritos'
-import { Route as AppContaRouteImport } from './routes/_app/conta'
-import { Route as AppBuscaRouteImport } from './routes/_app/busca'
-import { Route as AppAdminRouteImport } from './routes/_app/admin'
-import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
+import { Route as CadastroRouteImport } from './routes/cadastro'
+import { Route as DashboardVipRouteImport } from './routes/dashboard-vip'
+import { Route as ExcluirContaRouteImport } from './routes/excluir-conta'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as McpRouteImport } from './routes/mcp'
+import { Route as PrivacidadeRouteImport } from './routes/privacidade'
+import { Route as RecuperarSenhaRouteImport } from './routes/recuperar-senha'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as TermosRouteImport } from './routes/termos'
 import { Route as Char91DotmcpChar93ListToolsRouteImport } from './routes/[.mcp]/list-tools'
-import { Route as AppMensagensIndexRouteImport } from './routes/_app/mensagens.index'
-import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
-import { Route as ApiWebhooksDiditRouteImport } from './routes/api/webhooks/didit'
-import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-push'
-import { Route as ApiMobileLivesRouteImport } from './routes/api/mobile/lives'
-import { Route as ApiMobileCommunityRouteImport } from './routes/api/mobile/community'
-import { Route as ApiMobileBootstrapRouteImport } from './routes/api/mobile/bootstrap'
-import { Route as ApiMobileAdminRouteImport } from './routes/api/mobile/admin'
-import { Route as ApiMobileAccountRouteImport } from './routes/api/mobile/account'
-import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
-import { Route as AppPerfilUserIdRouteImport } from './routes/_app/perfil.$userId'
-import { Route as AppMensagensConversationIdRouteImport } from './routes/_app/mensagens.$conversationId'
-import { Route as AppLojaSlugRouteImport } from './routes/_app/loja.$slug'
-import { Route as AppContaConfiguracoesRouteImport } from './routes/_app/conta/configuracoes'
-import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$slug'
-import { Route as AppAdminVideosMetricasRouteImport } from './routes/_app/admin/videos-metricas'
-import { Route as AppAdminVideoRouteImport } from './routes/_app/admin/video'
-import { Route as AppAdminVendedoresRouteImport } from './routes/_app/admin/vendedores'
-import { Route as AppAdminUsuariosRouteImport } from './routes/_app/admin/usuarios'
-import { Route as AppAdminPlanosRouteImport } from './routes/_app/admin/planos'
-import { Route as AppAdminNovoRouteImport } from './routes/_app/admin/novo'
-import { Route as AppAdminNotificacoesRouteImport } from './routes/_app/admin/notificacoes'
-import { Route as AppAdminMensagensRouteImport } from './routes/_app/admin/mensagens'
-import { Route as AppAdminIaDiretoraRouteImport } from './routes/_app/admin/ia-diretora'
-import { Route as AppAdminGiftsRouteImport } from './routes/_app/admin/gifts'
-import { Route as AppAdminConteudoRouteImport } from './routes/_app/admin/conteudo'
-import { Route as AppAdminConfiguracoesRouteImport } from './routes/_app/admin/configuracoes'
-import { Route as AppAdminCategoriasRouteImport } from './routes/_app/admin/categorias'
-import { Route as AppAdminBannersRouteImport } from './routes/_app/admin/banners'
-import { Route as AppAdminAnatomyRouteImport } from './routes/_app/admin/anatomy'
-import { Route as AppAdminAiStrategyRouteImport } from './routes/_app/admin/ai-strategy'
-import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
+import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
+import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppAdminRouteImport } from './routes/_app/admin'
+import { Route as AppBuscaRouteImport } from './routes/_app/busca'
+import { Route as AppContaRouteImport } from './routes/_app/conta'
+import { Route as AppFavoritosRouteImport } from './routes/_app/favoritos'
+import { Route as AppLivesRouteImport } from './routes/_app/lives'
+import { Route as AppNotificacoesRouteImport } from './routes/_app/notificacoes'
+import { Route as AppPlanosRouteImport } from './routes/_app/planos'
+import { Route as AppPontosRouteImport } from './routes/_app/pontos'
+import { Route as AppPostarRouteImport } from './routes/_app/postar'
+import { Route as AppRankingRouteImport } from './routes/_app/ranking'
+import { Route as AppSejaVendedorRouteImport } from './routes/_app/seja-vendedor'
+import { Route as AppVideosRouteImport } from './routes/_app/videos'
+import { Route as AdminIdadeRouteImport } from './routes/admin/idade'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
-import { Route as ApiPublicHooksPurgeChatStoriesRouteImport } from './routes/api/public/hooks/purge-chat-stories'
-import { Route as ApiPublicHooksMlRefreshRouteImport } from './routes/api/public/hooks/ml-refresh'
-import { Route as ApiPublicHooksExpireSubscriptionsRouteImport } from './routes/api/public/hooks/expire-subscriptions'
-import { Route as ApiMobileVipSearchRouteImport } from './routes/api/mobile/vip/search'
-import { Route as ApiMobileDiditSessionRouteImport } from './routes/api/mobile/didit/session'
-import { Route as ApiMobileBillingActivateRouteImport } from './routes/api/mobile/billing/activate'
-import { Route as AppPerfilUserIdSeguindoRouteImport } from './routes/_app/perfil.$userId.seguindo'
-import { Route as AppPerfilUserIdSeguidoresRouteImport } from './routes/_app/perfil.$userId.seguidores'
-import { Route as AppAdminProdutoIdRouteImport } from './routes/_app/admin/produto.$id'
+import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
+import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
+import { Route as AppAdminAiStrategyRouteImport } from './routes/_app/admin/ai-strategy'
+import { Route as AppAdminAnatomyRouteImport } from './routes/_app/admin/anatomy'
+import { Route as AppAdminBannersRouteImport } from './routes/_app/admin/banners'
+import { Route as AppAdminCategoriasRouteImport } from './routes/_app/admin/categorias'
+import { Route as AppAdminConfiguracoesRouteImport } from './routes/_app/admin/configuracoes'
+import { Route as AppAdminConteudoRouteImport } from './routes/_app/admin/conteudo'
+import { Route as AppAdminGiftsRouteImport } from './routes/_app/admin/gifts'
+import { Route as AppAdminIaDiretoraRouteImport } from './routes/_app/admin/ia-diretora'
+import { Route as AppAdminMensagensRouteImport } from './routes/_app/admin/mensagens'
+import { Route as AppAdminNotificacoesRouteImport } from './routes/_app/admin/notificacoes'
+import { Route as AppAdminNovoRouteImport } from './routes/_app/admin/novo'
+import { Route as AppAdminPlanosRouteImport } from './routes/_app/admin/planos'
+import { Route as AppAdminUsuariosRouteImport } from './routes/_app/admin/usuarios'
+import { Route as AppAdminVendedoresRouteImport } from './routes/_app/admin/vendedores'
+import { Route as AppAdminVideoRouteImport } from './routes/_app/admin/video'
+import { Route as AppAdminVideosMetricasRouteImport } from './routes/_app/admin/videos-metricas'
+import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$slug'
+import { Route as AppContaConfiguracoesRouteImport } from './routes/_app/conta/configuracoes'
+import { Route as AppLojaSlugRouteImport } from './routes/_app/loja.$slug'
+import { Route as AppMensagensIndexRouteImport } from './routes/_app/mensagens.index'
+import { Route as AppMensagensConversationIdRouteImport } from './routes/_app/mensagens.$conversationId'
+import { Route as AppPerfilUserIdRouteImport } from './routes/_app/perfil.$userId'
+import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
+import { Route as ApiMobileAccountRouteImport } from './routes/api/mobile/account'
+import { Route as ApiMobileAdminRouteImport } from './routes/api/mobile/admin'
+import { Route as ApiMobileBootstrapRouteImport } from './routes/api/mobile/bootstrap'
+import { Route as ApiMobileCommunityRouteImport } from './routes/api/mobile/community'
+import { Route as ApiMobileLivesRouteImport } from './routes/api/mobile/lives'
+import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-push'
+import { Route as ApiWebhooksDiditRouteImport } from './routes/api/webhooks/didit'
 import { Route as AppAdminIntegracoesMlRouteImport } from './routes/_app/admin/integracoes.ml'
+import { Route as AppAdminProdutoIdRouteImport } from './routes/_app/admin/produto.$id'
+import { Route as AppPerfilUserIdSeguidoresRouteImport } from './routes/_app/perfil.$userId.seguidores'
+import { Route as AppPerfilUserIdSeguindoRouteImport } from './routes/_app/perfil.$userId.seguindo'
+import { Route as ApiMobileBillingActivateRouteImport } from './routes/api/mobile/billing/activate'
+import { Route as ApiMobileDiditSessionRouteImport } from './routes/api/mobile/didit/session'
+import { Route as ApiMobileVipSearchRouteImport } from './routes/api/mobile/vip/search'
+import { Route as ApiPublicHooksExpireSubscriptionsRouteImport } from './routes/api/public/hooks/expire-subscriptions'
+import { Route as ApiPublicHooksMlRefreshRouteImport } from './routes/api/public/hooks/ml-refresh'
+import { Route as ApiPublicHooksPurgeChatStoriesRouteImport } from './routes/api/public/hooks/purge-chat-stories'
 
-const TermosRoute = TermosRouteImport.update({
-  id: '/termos',
-  path: '/termos',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
-  id: '/sitemap.xml',
-  path: '/sitemap.xml',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ResetPasswordRoute = ResetPasswordRouteImport.update({
-  id: '/reset-password',
-  path: '/reset-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const RecuperarSenhaRoute = RecuperarSenhaRouteImport.update({
-  id: '/recuperar-senha',
-  path: '/recuperar-senha',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PrivacidadeRoute = PrivacidadeRouteImport.update({
-  id: '/privacidade',
-  path: '/privacidade',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const McpRoute = McpRouteImport.update({
-  id: '/mcp',
-  path: '/mcp',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ExcluirContaRoute = ExcluirContaRouteImport.update({
-  id: '/excluir-conta',
-  path: '/excluir-conta',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DashboardVipRoute = DashboardVipRouteImport.update({
-  id: '/dashboard-vip',
-  path: '/dashboard-vip',
+const AppRoute = AppRouteImport.update({
+  id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CadastroRoute = CadastroRouteImport.update({
@@ -130,73 +89,66 @@ const CadastroRoute = CadastroRouteImport.update({
   path: '/cadastro',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppRoute = AppRouteImport.update({
-  id: '/_app',
+const DashboardVipRoute = DashboardVipRouteImport.update({
+  id: '/dashboard-vip',
+  path: '/dashboard-vip',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ExcluirContaRoute = ExcluirContaRouteImport.update({
+  id: '/excluir-conta',
+  path: '/excluir-conta',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const McpRoute = McpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacidadeRoute = PrivacidadeRouteImport.update({
+  id: '/privacidade',
+  path: '/privacidade',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RecuperarSenhaRoute = RecuperarSenhaRouteImport.update({
+  id: '/recuperar-senha',
+  path: '/recuperar-senha',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermosRoute = TermosRouteImport.update({
+  id: '/termos',
+  path: '/termos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const Char91DotmcpChar93ListToolsRoute =
+  Char91DotmcpChar93ListToolsRouteImport.update({
+    id: '/.mcp/list-tools',
+    path: '/.mcp/list-tools',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const Char91DotwellKnownChar93OauthProtectedResourceRoute =
+  Char91DotwellKnownChar93OauthProtectedResourceRouteImport.update({
+    id: '/.well-known/oauth-protected-resource',
+    path: '/.well-known/oauth-protected-resource',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => AppRoute,
-} as any)
-const AdminIdadeRoute = AdminIdadeRouteImport.update({
-  id: '/admin/idade',
-  path: '/admin/idade',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AppVideosRoute = AppVideosRouteImport.update({
-  id: '/videos',
-  path: '/videos',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppSejaVendedorRoute = AppSejaVendedorRouteImport.update({
-  id: '/seja-vendedor',
-  path: '/seja-vendedor',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppRankingRoute = AppRankingRouteImport.update({
-  id: '/ranking',
-  path: '/ranking',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppPostarRoute = AppPostarRouteImport.update({
-  id: '/postar',
-  path: '/postar',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppPontosRoute = AppPontosRouteImport.update({
-  id: '/pontos',
-  path: '/pontos',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppPlanosRoute = AppPlanosRouteImport.update({
-  id: '/planos',
-  path: '/planos',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppNotificacoesRoute = AppNotificacoesRouteImport.update({
-  id: '/notificacoes',
-  path: '/notificacoes',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppLivesRoute = AppLivesRouteImport.update({
-  id: '/lives',
-  path: '/lives',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppFavoritosRoute = AppFavoritosRouteImport.update({
-  id: '/favoritos',
-  path: '/favoritos',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppContaRoute = AppContaRouteImport.update({
-  id: '/conta',
-  path: '/conta',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppBuscaRoute = AppBuscaRouteImport.update({
-  id: '/busca',
-  path: '/busca',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAdminRoute = AppAdminRouteImport.update({
@@ -204,71 +156,180 @@ const AppAdminRoute = AppAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AppRoute,
 } as any)
-const Char91DotwellKnownChar93OauthProtectedResourceRoute =
-  Char91DotwellKnownChar93OauthProtectedResourceRouteImport.update({
-    id: '/.well-known/oauth-protected-resource',
-    path: '/.well-known/oauth-protected-resource',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const Char91DotmcpChar93ListToolsRoute =
-  Char91DotmcpChar93ListToolsRouteImport.update({
-    id: '/.mcp/list-tools',
-    path: '/.mcp/list-tools',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const AppMensagensIndexRoute = AppMensagensIndexRouteImport.update({
-  id: '/mensagens/',
-  path: '/mensagens/',
+const AppBuscaRoute = AppBuscaRouteImport.update({
+  id: '/busca',
+  path: '/busca',
   getParentRoute: () => AppRoute,
 } as any)
+const AppContaRoute = AppContaRouteImport.update({
+  id: '/conta',
+  path: '/conta',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFavoritosRoute = AppFavoritosRouteImport.update({
+  id: '/favoritos',
+  path: '/favoritos',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppLivesRoute = AppLivesRouteImport.update({
+  id: '/lives',
+  path: '/lives',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppNotificacoesRoute = AppNotificacoesRouteImport.update({
+  id: '/notificacoes',
+  path: '/notificacoes',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPlanosRoute = AppPlanosRouteImport.update({
+  id: '/planos',
+  path: '/planos',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPontosRoute = AppPontosRouteImport.update({
+  id: '/pontos',
+  path: '/pontos',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPostarRoute = AppPostarRouteImport.update({
+  id: '/postar',
+  path: '/postar',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRankingRoute = AppRankingRouteImport.update({
+  id: '/ranking',
+  path: '/ranking',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSejaVendedorRoute = AppSejaVendedorRouteImport.update({
+  id: '/seja-vendedor',
+  path: '/seja-vendedor',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppVideosRoute = AppVideosRouteImport.update({
+  id: '/videos',
+  path: '/videos',
+  getParentRoute: () => AppRoute,
+} as any)
+const AdminIdadeRoute = AdminIdadeRouteImport.update({
+  id: '/admin/idade',
+  path: '/admin/idade',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
+  id: '/.lovable/oauth/consent',
+  path: '/.lovable/oauth/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const Char91DotmcpChar93InvokeToolToolRoute =
+  Char91DotmcpChar93InvokeToolToolRouteImport.update({
+    id: '/.mcp/invoke-tool/$tool',
+    path: '/.mcp/invoke-tool/$tool',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => AppAdminRoute,
 } as any)
-const ApiWebhooksDiditRoute = ApiWebhooksDiditRouteImport.update({
-  id: '/api/webhooks/didit',
-  path: '/api/webhooks/didit',
-  getParentRoute: () => rootRouteImport,
+const AppAdminAiStrategyRoute = AppAdminAiStrategyRouteImport.update({
+  id: '/ai-strategy',
+  path: '/ai-strategy',
+  getParentRoute: () => AppAdminRoute,
 } as any)
-const ApiPublicSendPushRoute = ApiPublicSendPushRouteImport.update({
-  id: '/api/public/send-push',
-  path: '/api/public/send-push',
-  getParentRoute: () => rootRouteImport,
+const AppAdminAnatomyRoute = AppAdminAnatomyRouteImport.update({
+  id: '/anatomy',
+  path: '/anatomy',
+  getParentRoute: () => AppAdminRoute,
 } as any)
-const ApiMobileLivesRoute = ApiMobileLivesRouteImport.update({
-  id: '/api/mobile/lives',
-  path: '/api/mobile/lives',
-  getParentRoute: () => rootRouteImport,
+const AppAdminBannersRoute = AppAdminBannersRouteImport.update({
+  id: '/banners',
+  path: '/banners',
+  getParentRoute: () => AppAdminRoute,
 } as any)
-const ApiMobileCommunityRoute = ApiMobileCommunityRouteImport.update({
-  id: '/api/mobile/community',
-  path: '/api/mobile/community',
-  getParentRoute: () => rootRouteImport,
+const AppAdminCategoriasRoute = AppAdminCategoriasRouteImport.update({
+  id: '/categorias',
+  path: '/categorias',
+  getParentRoute: () => AppAdminRoute,
 } as any)
-const ApiMobileBootstrapRoute = ApiMobileBootstrapRouteImport.update({
-  id: '/api/mobile/bootstrap',
-  path: '/api/mobile/bootstrap',
-  getParentRoute: () => rootRouteImport,
+const AppAdminConfiguracoesRoute = AppAdminConfiguracoesRouteImport.update({
+  id: '/configuracoes',
+  path: '/configuracoes',
+  getParentRoute: () => AppAdminRoute,
 } as any)
-const ApiMobileAdminRoute = ApiMobileAdminRouteImport.update({
-  id: '/api/mobile/admin',
-  path: '/api/mobile/admin',
-  getParentRoute: () => rootRouteImport,
+const AppAdminConteudoRoute = AppAdminConteudoRouteImport.update({
+  id: '/conteudo',
+  path: '/conteudo',
+  getParentRoute: () => AppAdminRoute,
 } as any)
-const ApiMobileAccountRoute = ApiMobileAccountRouteImport.update({
-  id: '/api/mobile/account',
-  path: '/api/mobile/account',
-  getParentRoute: () => rootRouteImport,
+const AppAdminGiftsRoute = AppAdminGiftsRouteImport.update({
+  id: '/gifts',
+  path: '/gifts',
+  getParentRoute: () => AppAdminRoute,
 } as any)
-const AppProdutoIdRoute = AppProdutoIdRouteImport.update({
-  id: '/produto/$id',
-  path: '/produto/$id',
+const AppAdminIaDiretoraRoute = AppAdminIaDiretoraRouteImport.update({
+  id: '/ia-diretora',
+  path: '/ia-diretora',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminMensagensRoute = AppAdminMensagensRouteImport.update({
+  id: '/mensagens',
+  path: '/mensagens',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminNotificacoesRoute = AppAdminNotificacoesRouteImport.update({
+  id: '/notificacoes',
+  path: '/notificacoes',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminNovoRoute = AppAdminNovoRouteImport.update({
+  id: '/novo',
+  path: '/novo',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminPlanosRoute = AppAdminPlanosRouteImport.update({
+  id: '/planos',
+  path: '/planos',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminUsuariosRoute = AppAdminUsuariosRouteImport.update({
+  id: '/usuarios',
+  path: '/usuarios',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminVendedoresRoute = AppAdminVendedoresRouteImport.update({
+  id: '/vendedores',
+  path: '/vendedores',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminVideoRoute = AppAdminVideoRouteImport.update({
+  id: '/video',
+  path: '/video',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminVideosMetricasRoute = AppAdminVideosMetricasRouteImport.update({
+  id: '/videos-metricas',
+  path: '/videos-metricas',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppCategoriaSlugRoute = AppCategoriaSlugRouteImport.update({
+  id: '/categoria/$slug',
+  path: '/categoria/$slug',
   getParentRoute: () => AppRoute,
 } as any)
-const AppPerfilUserIdRoute = AppPerfilUserIdRouteImport.update({
-  id: '/perfil/$userId',
-  path: '/perfil/$userId',
+const AppContaConfiguracoesRoute = AppContaConfiguracoesRouteImport.update({
+  id: '/configuracoes',
+  path: '/configuracoes',
+  getParentRoute: () => AppContaRoute,
+} as any)
+const AppLojaSlugRoute = AppLojaSlugRouteImport.update({
+  id: '/loja/$slug',
+  path: '/loja/$slug',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMensagensIndexRoute = AppMensagensIndexRouteImport.update({
+  id: '/mensagens/',
+  path: '/mensagens/',
   getParentRoute: () => AppRoute,
 } as any)
 const AppMensagensConversationIdRoute =
@@ -277,121 +338,86 @@ const AppMensagensConversationIdRoute =
     path: '/mensagens/$conversationId',
     getParentRoute: () => AppRoute,
   } as any)
-const AppLojaSlugRoute = AppLojaSlugRouteImport.update({
-  id: '/loja/$slug',
-  path: '/loja/$slug',
+const AppPerfilUserIdRoute = AppPerfilUserIdRouteImport.update({
+  id: '/perfil/$userId',
+  path: '/perfil/$userId',
   getParentRoute: () => AppRoute,
 } as any)
-const AppContaConfiguracoesRoute = AppContaConfiguracoesRouteImport.update({
-  id: '/configuracoes',
-  path: '/configuracoes',
-  getParentRoute: () => AppContaRoute,
-} as any)
-const AppCategoriaSlugRoute = AppCategoriaSlugRouteImport.update({
-  id: '/categoria/$slug',
-  path: '/categoria/$slug',
+const AppProdutoIdRoute = AppProdutoIdRouteImport.update({
+  id: '/produto/$id',
+  path: '/produto/$id',
   getParentRoute: () => AppRoute,
 } as any)
-const AppAdminVideosMetricasRoute = AppAdminVideosMetricasRouteImport.update({
-  id: '/videos-metricas',
-  path: '/videos-metricas',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminVideoRoute = AppAdminVideoRouteImport.update({
-  id: '/video',
-  path: '/video',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminVendedoresRoute = AppAdminVendedoresRouteImport.update({
-  id: '/vendedores',
-  path: '/vendedores',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminUsuariosRoute = AppAdminUsuariosRouteImport.update({
-  id: '/usuarios',
-  path: '/usuarios',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminPlanosRoute = AppAdminPlanosRouteImport.update({
-  id: '/planos',
-  path: '/planos',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminNovoRoute = AppAdminNovoRouteImport.update({
-  id: '/novo',
-  path: '/novo',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminNotificacoesRoute = AppAdminNotificacoesRouteImport.update({
-  id: '/notificacoes',
-  path: '/notificacoes',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminMensagensRoute = AppAdminMensagensRouteImport.update({
-  id: '/mensagens',
-  path: '/mensagens',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminIaDiretoraRoute = AppAdminIaDiretoraRouteImport.update({
-  id: '/ia-diretora',
-  path: '/ia-diretora',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminGiftsRoute = AppAdminGiftsRouteImport.update({
-  id: '/gifts',
-  path: '/gifts',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminConteudoRoute = AppAdminConteudoRouteImport.update({
-  id: '/conteudo',
-  path: '/conteudo',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminConfiguracoesRoute = AppAdminConfiguracoesRouteImport.update({
-  id: '/configuracoes',
-  path: '/configuracoes',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminCategoriasRoute = AppAdminCategoriasRouteImport.update({
-  id: '/categorias',
-  path: '/categorias',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminBannersRoute = AppAdminBannersRouteImport.update({
-  id: '/banners',
-  path: '/banners',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminAnatomyRoute = AppAdminAnatomyRouteImport.update({
-  id: '/anatomy',
-  path: '/anatomy',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminAiStrategyRoute = AppAdminAiStrategyRouteImport.update({
-  id: '/ai-strategy',
-  path: '/ai-strategy',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const Char91DotmcpChar93InvokeToolToolRoute =
-  Char91DotmcpChar93InvokeToolToolRouteImport.update({
-    id: '/.mcp/invoke-tool/$tool',
-    path: '/.mcp/invoke-tool/$tool',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
-  id: '/.lovable/oauth/consent',
-  path: '/.lovable/oauth/consent',
+const ApiMobileAccountRoute = ApiMobileAccountRouteImport.update({
+  id: '/api/mobile/account',
+  path: '/api/mobile/account',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicHooksPurgeChatStoriesRoute =
-  ApiPublicHooksPurgeChatStoriesRouteImport.update({
-    id: '/api/public/hooks/purge-chat-stories',
-    path: '/api/public/hooks/purge-chat-stories',
+const ApiMobileAdminRoute = ApiMobileAdminRouteImport.update({
+  id: '/api/mobile/admin',
+  path: '/api/mobile/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMobileBootstrapRoute = ApiMobileBootstrapRouteImport.update({
+  id: '/api/mobile/bootstrap',
+  path: '/api/mobile/bootstrap',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMobileCommunityRoute = ApiMobileCommunityRouteImport.update({
+  id: '/api/mobile/community',
+  path: '/api/mobile/community',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMobileLivesRoute = ApiMobileLivesRouteImport.update({
+  id: '/api/mobile/lives',
+  path: '/api/mobile/lives',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicSendPushRoute = ApiPublicSendPushRouteImport.update({
+  id: '/api/public/send-push',
+  path: '/api/public/send-push',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiWebhooksDiditRoute = ApiWebhooksDiditRouteImport.update({
+  id: '/api/webhooks/didit',
+  path: '/api/webhooks/didit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppAdminIntegracoesMlRoute = AppAdminIntegracoesMlRouteImport.update({
+  id: '/integracoes/ml',
+  path: '/integracoes/ml',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminProdutoIdRoute = AppAdminProdutoIdRouteImport.update({
+  id: '/produto/$id',
+  path: '/produto/$id',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppPerfilUserIdSeguidoresRoute =
+  AppPerfilUserIdSeguidoresRouteImport.update({
+    id: '/seguidores',
+    path: '/seguidores',
+    getParentRoute: () => AppPerfilUserIdRoute,
+  } as any)
+const AppPerfilUserIdSeguindoRoute = AppPerfilUserIdSeguindoRouteImport.update({
+  id: '/seguindo',
+  path: '/seguindo',
+  getParentRoute: () => AppPerfilUserIdRoute,
+} as any)
+const ApiMobileBillingActivateRoute =
+  ApiMobileBillingActivateRouteImport.update({
+    id: '/api/mobile/billing/activate',
+    path: '/api/mobile/billing/activate',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiPublicHooksMlRefreshRoute = ApiPublicHooksMlRefreshRouteImport.update({
-  id: '/api/public/hooks/ml-refresh',
-  path: '/api/public/hooks/ml-refresh',
+const ApiMobileDiditSessionRoute = ApiMobileDiditSessionRouteImport.update({
+  id: '/api/mobile/didit/session',
+  path: '/api/mobile/didit/session',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMobileVipSearchRoute = ApiMobileVipSearchRouteImport.update({
+  id: '/api/mobile/vip/search',
+  path: '/api/mobile/vip/search',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicHooksExpireSubscriptionsRoute =
@@ -400,43 +426,17 @@ const ApiPublicHooksExpireSubscriptionsRoute =
     path: '/api/public/hooks/expire-subscriptions',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiMobileVipSearchRoute = ApiMobileVipSearchRouteImport.update({
-  id: '/api/mobile/vip/search',
-  path: '/api/mobile/vip/search',
+const ApiPublicHooksMlRefreshRoute = ApiPublicHooksMlRefreshRouteImport.update({
+  id: '/api/public/hooks/ml-refresh',
+  path: '/api/public/hooks/ml-refresh',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiMobileDiditSessionRoute = ApiMobileDiditSessionRouteImport.update({
-  id: '/api/mobile/didit/session',
-  path: '/api/mobile/didit/session',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiMobileBillingActivateRoute =
-  ApiMobileBillingActivateRouteImport.update({
-    id: '/api/mobile/billing/activate',
-    path: '/api/mobile/billing/activate',
+const ApiPublicHooksPurgeChatStoriesRoute =
+  ApiPublicHooksPurgeChatStoriesRouteImport.update({
+    id: '/api/public/hooks/purge-chat-stories',
+    path: '/api/public/hooks/purge-chat-stories',
     getParentRoute: () => rootRouteImport,
   } as any)
-const AppPerfilUserIdSeguindoRoute = AppPerfilUserIdSeguindoRouteImport.update({
-  id: '/seguindo',
-  path: '/seguindo',
-  getParentRoute: () => AppPerfilUserIdRoute,
-} as any)
-const AppPerfilUserIdSeguidoresRoute =
-  AppPerfilUserIdSeguidoresRouteImport.update({
-    id: '/seguidores',
-    path: '/seguidores',
-    getParentRoute: () => AppPerfilUserIdRoute,
-  } as any)
-const AppAdminProdutoIdRoute = AppAdminProdutoIdRouteImport.update({
-  id: '/produto/$id',
-  path: '/produto/$id',
-  getParentRoute: () => AppAdminRoute,
-} as any)
-const AppAdminIntegracoesMlRoute = AppAdminIntegracoesMlRouteImport.update({
-  id: '/integracoes/ml',
-  path: '/integracoes/ml',
-  getParentRoute: () => AppAdminRoute,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -902,67 +902,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/termos': {
-      id: '/termos'
-      path: '/termos'
-      fullPath: '/termos'
-      preLoaderRoute: typeof TermosRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sitemap.xml': {
-      id: '/sitemap.xml'
-      path: '/sitemap.xml'
-      fullPath: '/sitemap.xml'
-      preLoaderRoute: typeof SitemapDotxmlRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/reset-password': {
-      id: '/reset-password'
-      path: '/reset-password'
-      fullPath: '/reset-password'
-      preLoaderRoute: typeof ResetPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/recuperar-senha': {
-      id: '/recuperar-senha'
-      path: '/recuperar-senha'
-      fullPath: '/recuperar-senha'
-      preLoaderRoute: typeof RecuperarSenhaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/privacidade': {
-      id: '/privacidade'
-      path: '/privacidade'
-      fullPath: '/privacidade'
-      preLoaderRoute: typeof PrivacidadeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/mcp': {
-      id: '/mcp'
-      path: '/mcp'
-      fullPath: '/mcp'
-      preLoaderRoute: typeof McpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/excluir-conta': {
-      id: '/excluir-conta'
-      path: '/excluir-conta'
-      fullPath: '/excluir-conta'
-      preLoaderRoute: typeof ExcluirContaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/dashboard-vip': {
-      id: '/dashboard-vip'
-      path: '/dashboard-vip'
-      fullPath: '/dashboard-vip'
-      preLoaderRoute: typeof DashboardVipRouteImport
+    '/_app': {
+      id: '/_app'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AppRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cadastro': {
@@ -972,116 +916,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CadastroRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app': {
-      id: '/_app'
-      path: ''
-      fullPath: '/'
-      preLoaderRoute: typeof AppRouteImport
+    '/dashboard-vip': {
+      id: '/dashboard-vip'
+      path: '/dashboard-vip'
+      fullPath: '/dashboard-vip'
+      preLoaderRoute: typeof DashboardVipRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/': {
-      id: '/_app/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof AppIndexRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/admin/idade': {
-      id: '/admin/idade'
-      path: '/admin/idade'
-      fullPath: '/admin/idade'
-      preLoaderRoute: typeof AdminIdadeRouteImport
+    '/excluir-conta': {
+      id: '/excluir-conta'
+      path: '/excluir-conta'
+      fullPath: '/excluir-conta'
+      preLoaderRoute: typeof ExcluirContaRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/videos': {
-      id: '/_app/videos'
-      path: '/videos'
-      fullPath: '/videos'
-      preLoaderRoute: typeof AppVideosRouteImport
-      parentRoute: typeof AppRoute
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/seja-vendedor': {
-      id: '/_app/seja-vendedor'
-      path: '/seja-vendedor'
-      fullPath: '/seja-vendedor'
-      preLoaderRoute: typeof AppSejaVendedorRouteImport
-      parentRoute: typeof AppRoute
+    '/mcp': {
+      id: '/mcp'
+      path: '/mcp'
+      fullPath: '/mcp'
+      preLoaderRoute: typeof McpRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/ranking': {
-      id: '/_app/ranking'
-      path: '/ranking'
-      fullPath: '/ranking'
-      preLoaderRoute: typeof AppRankingRouteImport
-      parentRoute: typeof AppRoute
+    '/privacidade': {
+      id: '/privacidade'
+      path: '/privacidade'
+      fullPath: '/privacidade'
+      preLoaderRoute: typeof PrivacidadeRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/postar': {
-      id: '/_app/postar'
-      path: '/postar'
-      fullPath: '/postar'
-      preLoaderRoute: typeof AppPostarRouteImport
-      parentRoute: typeof AppRoute
+    '/recuperar-senha': {
+      id: '/recuperar-senha'
+      path: '/recuperar-senha'
+      fullPath: '/recuperar-senha'
+      preLoaderRoute: typeof RecuperarSenhaRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/pontos': {
-      id: '/_app/pontos'
-      path: '/pontos'
-      fullPath: '/pontos'
-      preLoaderRoute: typeof AppPontosRouteImport
-      parentRoute: typeof AppRoute
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/planos': {
-      id: '/_app/planos'
-      path: '/planos'
-      fullPath: '/planos'
-      preLoaderRoute: typeof AppPlanosRouteImport
-      parentRoute: typeof AppRoute
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/notificacoes': {
-      id: '/_app/notificacoes'
-      path: '/notificacoes'
-      fullPath: '/notificacoes'
-      preLoaderRoute: typeof AppNotificacoesRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/lives': {
-      id: '/_app/lives'
-      path: '/lives'
-      fullPath: '/lives'
-      preLoaderRoute: typeof AppLivesRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/favoritos': {
-      id: '/_app/favoritos'
-      path: '/favoritos'
-      fullPath: '/favoritos'
-      preLoaderRoute: typeof AppFavoritosRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/conta': {
-      id: '/_app/conta'
-      path: '/conta'
-      fullPath: '/conta'
-      preLoaderRoute: typeof AppContaRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/busca': {
-      id: '/_app/busca'
-      path: '/busca'
-      fullPath: '/busca'
-      preLoaderRoute: typeof AppBuscaRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/admin': {
-      id: '/_app/admin'
-      path: '/admin'
-      fullPath: '/admin'
-      preLoaderRoute: typeof AppAdminRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/.well-known/oauth-protected-resource': {
-      id: '/.well-known/oauth-protected-resource'
-      path: '/.well-known/oauth-protected-resource'
-      fullPath: '/.well-known/oauth-protected-resource'
-      preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRouteImport
+    '/termos': {
+      id: '/termos'
+      path: '/termos'
+      fullPath: '/termos'
+      preLoaderRoute: typeof TermosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/.mcp/list-tools': {
@@ -1091,228 +986,109 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char91DotmcpChar93ListToolsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/mensagens/': {
-      id: '/_app/mensagens/'
-      path: '/mensagens'
-      fullPath: '/mensagens/'
-      preLoaderRoute: typeof AppMensagensIndexRouteImport
-      parentRoute: typeof AppRoute
+    '/.well-known/oauth-protected-resource': {
+      id: '/.well-known/oauth-protected-resource'
+      path: '/.well-known/oauth-protected-resource'
+      fullPath: '/.well-known/oauth-protected-resource'
+      preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/admin/': {
-      id: '/_app/admin/'
+    '/_app/': {
+      id: '/_app/'
       path: '/'
-      fullPath: '/admin/'
-      preLoaderRoute: typeof AppAdminIndexRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/api/webhooks/didit': {
-      id: '/api/webhooks/didit'
-      path: '/api/webhooks/didit'
-      fullPath: '/api/webhooks/didit'
-      preLoaderRoute: typeof ApiWebhooksDiditRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/public/send-push': {
-      id: '/api/public/send-push'
-      path: '/api/public/send-push'
-      fullPath: '/api/public/send-push'
-      preLoaderRoute: typeof ApiPublicSendPushRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/mobile/lives': {
-      id: '/api/mobile/lives'
-      path: '/api/mobile/lives'
-      fullPath: '/api/mobile/lives'
-      preLoaderRoute: typeof ApiMobileLivesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/mobile/community': {
-      id: '/api/mobile/community'
-      path: '/api/mobile/community'
-      fullPath: '/api/mobile/community'
-      preLoaderRoute: typeof ApiMobileCommunityRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/mobile/bootstrap': {
-      id: '/api/mobile/bootstrap'
-      path: '/api/mobile/bootstrap'
-      fullPath: '/api/mobile/bootstrap'
-      preLoaderRoute: typeof ApiMobileBootstrapRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/mobile/admin': {
-      id: '/api/mobile/admin'
-      path: '/api/mobile/admin'
-      fullPath: '/api/mobile/admin'
-      preLoaderRoute: typeof ApiMobileAdminRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/mobile/account': {
-      id: '/api/mobile/account'
-      path: '/api/mobile/account'
-      fullPath: '/api/mobile/account'
-      preLoaderRoute: typeof ApiMobileAccountRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_app/produto/$id': {
-      id: '/_app/produto/$id'
-      path: '/produto/$id'
-      fullPath: '/produto/$id'
-      preLoaderRoute: typeof AppProdutoIdRouteImport
+      fullPath: '/'
+      preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/perfil/$userId': {
-      id: '/_app/perfil/$userId'
-      path: '/perfil/$userId'
-      fullPath: '/perfil/$userId'
-      preLoaderRoute: typeof AppPerfilUserIdRouteImport
+    '/_app/admin': {
+      id: '/_app/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AppAdminRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/mensagens/$conversationId': {
-      id: '/_app/mensagens/$conversationId'
-      path: '/mensagens/$conversationId'
-      fullPath: '/mensagens/$conversationId'
-      preLoaderRoute: typeof AppMensagensConversationIdRouteImport
+    '/_app/busca': {
+      id: '/_app/busca'
+      path: '/busca'
+      fullPath: '/busca'
+      preLoaderRoute: typeof AppBuscaRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/loja/$slug': {
-      id: '/_app/loja/$slug'
-      path: '/loja/$slug'
-      fullPath: '/loja/$slug'
-      preLoaderRoute: typeof AppLojaSlugRouteImport
+    '/_app/conta': {
+      id: '/_app/conta'
+      path: '/conta'
+      fullPath: '/conta'
+      preLoaderRoute: typeof AppContaRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/conta/configuracoes': {
-      id: '/_app/conta/configuracoes'
-      path: '/configuracoes'
-      fullPath: '/conta/configuracoes'
-      preLoaderRoute: typeof AppContaConfiguracoesRouteImport
-      parentRoute: typeof AppContaRoute
-    }
-    '/_app/categoria/$slug': {
-      id: '/_app/categoria/$slug'
-      path: '/categoria/$slug'
-      fullPath: '/categoria/$slug'
-      preLoaderRoute: typeof AppCategoriaSlugRouteImport
+    '/_app/favoritos': {
+      id: '/_app/favoritos'
+      path: '/favoritos'
+      fullPath: '/favoritos'
+      preLoaderRoute: typeof AppFavoritosRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/admin/videos-metricas': {
-      id: '/_app/admin/videos-metricas'
-      path: '/videos-metricas'
-      fullPath: '/admin/videos-metricas'
-      preLoaderRoute: typeof AppAdminVideosMetricasRouteImport
-      parentRoute: typeof AppAdminRoute
+    '/_app/lives': {
+      id: '/_app/lives'
+      path: '/lives'
+      fullPath: '/lives'
+      preLoaderRoute: typeof AppLivesRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/_app/admin/video': {
-      id: '/_app/admin/video'
-      path: '/video'
-      fullPath: '/admin/video'
-      preLoaderRoute: typeof AppAdminVideoRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/_app/admin/vendedores': {
-      id: '/_app/admin/vendedores'
-      path: '/vendedores'
-      fullPath: '/admin/vendedores'
-      preLoaderRoute: typeof AppAdminVendedoresRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/_app/admin/usuarios': {
-      id: '/_app/admin/usuarios'
-      path: '/usuarios'
-      fullPath: '/admin/usuarios'
-      preLoaderRoute: typeof AppAdminUsuariosRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/_app/admin/planos': {
-      id: '/_app/admin/planos'
-      path: '/planos'
-      fullPath: '/admin/planos'
-      preLoaderRoute: typeof AppAdminPlanosRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/_app/admin/novo': {
-      id: '/_app/admin/novo'
-      path: '/novo'
-      fullPath: '/admin/novo'
-      preLoaderRoute: typeof AppAdminNovoRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/_app/admin/notificacoes': {
-      id: '/_app/admin/notificacoes'
+    '/_app/notificacoes': {
+      id: '/_app/notificacoes'
       path: '/notificacoes'
-      fullPath: '/admin/notificacoes'
-      preLoaderRoute: typeof AppAdminNotificacoesRouteImport
-      parentRoute: typeof AppAdminRoute
+      fullPath: '/notificacoes'
+      preLoaderRoute: typeof AppNotificacoesRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/_app/admin/mensagens': {
-      id: '/_app/admin/mensagens'
-      path: '/mensagens'
-      fullPath: '/admin/mensagens'
-      preLoaderRoute: typeof AppAdminMensagensRouteImport
-      parentRoute: typeof AppAdminRoute
+    '/_app/planos': {
+      id: '/_app/planos'
+      path: '/planos'
+      fullPath: '/planos'
+      preLoaderRoute: typeof AppPlanosRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/_app/admin/ia-diretora': {
-      id: '/_app/admin/ia-diretora'
-      path: '/ia-diretora'
-      fullPath: '/admin/ia-diretora'
-      preLoaderRoute: typeof AppAdminIaDiretoraRouteImport
-      parentRoute: typeof AppAdminRoute
+    '/_app/pontos': {
+      id: '/_app/pontos'
+      path: '/pontos'
+      fullPath: '/pontos'
+      preLoaderRoute: typeof AppPontosRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/_app/admin/gifts': {
-      id: '/_app/admin/gifts'
-      path: '/gifts'
-      fullPath: '/admin/gifts'
-      preLoaderRoute: typeof AppAdminGiftsRouteImport
-      parentRoute: typeof AppAdminRoute
+    '/_app/postar': {
+      id: '/_app/postar'
+      path: '/postar'
+      fullPath: '/postar'
+      preLoaderRoute: typeof AppPostarRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/_app/admin/conteudo': {
-      id: '/_app/admin/conteudo'
-      path: '/conteudo'
-      fullPath: '/admin/conteudo'
-      preLoaderRoute: typeof AppAdminConteudoRouteImport
-      parentRoute: typeof AppAdminRoute
+    '/_app/ranking': {
+      id: '/_app/ranking'
+      path: '/ranking'
+      fullPath: '/ranking'
+      preLoaderRoute: typeof AppRankingRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/_app/admin/configuracoes': {
-      id: '/_app/admin/configuracoes'
-      path: '/configuracoes'
-      fullPath: '/admin/configuracoes'
-      preLoaderRoute: typeof AppAdminConfiguracoesRouteImport
-      parentRoute: typeof AppAdminRoute
+    '/_app/seja-vendedor': {
+      id: '/_app/seja-vendedor'
+      path: '/seja-vendedor'
+      fullPath: '/seja-vendedor'
+      preLoaderRoute: typeof AppSejaVendedorRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/_app/admin/categorias': {
-      id: '/_app/admin/categorias'
-      path: '/categorias'
-      fullPath: '/admin/categorias'
-      preLoaderRoute: typeof AppAdminCategoriasRouteImport
-      parentRoute: typeof AppAdminRoute
+    '/_app/videos': {
+      id: '/_app/videos'
+      path: '/videos'
+      fullPath: '/videos'
+      preLoaderRoute: typeof AppVideosRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/_app/admin/banners': {
-      id: '/_app/admin/banners'
-      path: '/banners'
-      fullPath: '/admin/banners'
-      preLoaderRoute: typeof AppAdminBannersRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/_app/admin/anatomy': {
-      id: '/_app/admin/anatomy'
-      path: '/anatomy'
-      fullPath: '/admin/anatomy'
-      preLoaderRoute: typeof AppAdminAnatomyRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/_app/admin/ai-strategy': {
-      id: '/_app/admin/ai-strategy'
-      path: '/ai-strategy'
-      fullPath: '/admin/ai-strategy'
-      preLoaderRoute: typeof AppAdminAiStrategyRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/.mcp/invoke-tool/$tool': {
-      id: '/.mcp/invoke-tool/$tool'
-      path: '/.mcp/invoke-tool/$tool'
-      fullPath: '/.mcp/invoke-tool/$tool'
-      preLoaderRoute: typeof Char91DotmcpChar93InvokeToolToolRouteImport
+    '/admin/idade': {
+      id: '/admin/idade'
+      path: '/admin/idade'
+      fullPath: '/admin/idade'
+      preLoaderRoute: typeof AdminIdadeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/.lovable/oauth/consent': {
@@ -1322,32 +1098,263 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DotlovableOauthConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/hooks/purge-chat-stories': {
-      id: '/api/public/hooks/purge-chat-stories'
-      path: '/api/public/hooks/purge-chat-stories'
-      fullPath: '/api/public/hooks/purge-chat-stories'
-      preLoaderRoute: typeof ApiPublicHooksPurgeChatStoriesRouteImport
+    '/.mcp/invoke-tool/$tool': {
+      id: '/.mcp/invoke-tool/$tool'
+      path: '/.mcp/invoke-tool/$tool'
+      fullPath: '/.mcp/invoke-tool/$tool'
+      preLoaderRoute: typeof Char91DotmcpChar93InvokeToolToolRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/hooks/ml-refresh': {
-      id: '/api/public/hooks/ml-refresh'
-      path: '/api/public/hooks/ml-refresh'
-      fullPath: '/api/public/hooks/ml-refresh'
-      preLoaderRoute: typeof ApiPublicHooksMlRefreshRouteImport
+    '/_app/admin/': {
+      id: '/_app/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AppAdminIndexRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/ai-strategy': {
+      id: '/_app/admin/ai-strategy'
+      path: '/ai-strategy'
+      fullPath: '/admin/ai-strategy'
+      preLoaderRoute: typeof AppAdminAiStrategyRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/anatomy': {
+      id: '/_app/admin/anatomy'
+      path: '/anatomy'
+      fullPath: '/admin/anatomy'
+      preLoaderRoute: typeof AppAdminAnatomyRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/banners': {
+      id: '/_app/admin/banners'
+      path: '/banners'
+      fullPath: '/admin/banners'
+      preLoaderRoute: typeof AppAdminBannersRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/categorias': {
+      id: '/_app/admin/categorias'
+      path: '/categorias'
+      fullPath: '/admin/categorias'
+      preLoaderRoute: typeof AppAdminCategoriasRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/configuracoes': {
+      id: '/_app/admin/configuracoes'
+      path: '/configuracoes'
+      fullPath: '/admin/configuracoes'
+      preLoaderRoute: typeof AppAdminConfiguracoesRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/conteudo': {
+      id: '/_app/admin/conteudo'
+      path: '/conteudo'
+      fullPath: '/admin/conteudo'
+      preLoaderRoute: typeof AppAdminConteudoRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/gifts': {
+      id: '/_app/admin/gifts'
+      path: '/gifts'
+      fullPath: '/admin/gifts'
+      preLoaderRoute: typeof AppAdminGiftsRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/ia-diretora': {
+      id: '/_app/admin/ia-diretora'
+      path: '/ia-diretora'
+      fullPath: '/admin/ia-diretora'
+      preLoaderRoute: typeof AppAdminIaDiretoraRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/mensagens': {
+      id: '/_app/admin/mensagens'
+      path: '/mensagens'
+      fullPath: '/admin/mensagens'
+      preLoaderRoute: typeof AppAdminMensagensRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/notificacoes': {
+      id: '/_app/admin/notificacoes'
+      path: '/notificacoes'
+      fullPath: '/admin/notificacoes'
+      preLoaderRoute: typeof AppAdminNotificacoesRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/novo': {
+      id: '/_app/admin/novo'
+      path: '/novo'
+      fullPath: '/admin/novo'
+      preLoaderRoute: typeof AppAdminNovoRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/planos': {
+      id: '/_app/admin/planos'
+      path: '/planos'
+      fullPath: '/admin/planos'
+      preLoaderRoute: typeof AppAdminPlanosRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/usuarios': {
+      id: '/_app/admin/usuarios'
+      path: '/usuarios'
+      fullPath: '/admin/usuarios'
+      preLoaderRoute: typeof AppAdminUsuariosRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/vendedores': {
+      id: '/_app/admin/vendedores'
+      path: '/vendedores'
+      fullPath: '/admin/vendedores'
+      preLoaderRoute: typeof AppAdminVendedoresRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/video': {
+      id: '/_app/admin/video'
+      path: '/video'
+      fullPath: '/admin/video'
+      preLoaderRoute: typeof AppAdminVideoRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/videos-metricas': {
+      id: '/_app/admin/videos-metricas'
+      path: '/videos-metricas'
+      fullPath: '/admin/videos-metricas'
+      preLoaderRoute: typeof AppAdminVideosMetricasRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/categoria/$slug': {
+      id: '/_app/categoria/$slug'
+      path: '/categoria/$slug'
+      fullPath: '/categoria/$slug'
+      preLoaderRoute: typeof AppCategoriaSlugRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/conta/configuracoes': {
+      id: '/_app/conta/configuracoes'
+      path: '/configuracoes'
+      fullPath: '/conta/configuracoes'
+      preLoaderRoute: typeof AppContaConfiguracoesRouteImport
+      parentRoute: typeof AppContaRoute
+    }
+    '/_app/loja/$slug': {
+      id: '/_app/loja/$slug'
+      path: '/loja/$slug'
+      fullPath: '/loja/$slug'
+      preLoaderRoute: typeof AppLojaSlugRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/mensagens/': {
+      id: '/_app/mensagens/'
+      path: '/mensagens'
+      fullPath: '/mensagens/'
+      preLoaderRoute: typeof AppMensagensIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/mensagens/$conversationId': {
+      id: '/_app/mensagens/$conversationId'
+      path: '/mensagens/$conversationId'
+      fullPath: '/mensagens/$conversationId'
+      preLoaderRoute: typeof AppMensagensConversationIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/perfil/$userId': {
+      id: '/_app/perfil/$userId'
+      path: '/perfil/$userId'
+      fullPath: '/perfil/$userId'
+      preLoaderRoute: typeof AppPerfilUserIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/produto/$id': {
+      id: '/_app/produto/$id'
+      path: '/produto/$id'
+      fullPath: '/produto/$id'
+      preLoaderRoute: typeof AppProdutoIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/api/mobile/account': {
+      id: '/api/mobile/account'
+      path: '/api/mobile/account'
+      fullPath: '/api/mobile/account'
+      preLoaderRoute: typeof ApiMobileAccountRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/hooks/expire-subscriptions': {
-      id: '/api/public/hooks/expire-subscriptions'
-      path: '/api/public/hooks/expire-subscriptions'
-      fullPath: '/api/public/hooks/expire-subscriptions'
-      preLoaderRoute: typeof ApiPublicHooksExpireSubscriptionsRouteImport
+    '/api/mobile/admin': {
+      id: '/api/mobile/admin'
+      path: '/api/mobile/admin'
+      fullPath: '/api/mobile/admin'
+      preLoaderRoute: typeof ApiMobileAdminRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/mobile/vip/search': {
-      id: '/api/mobile/vip/search'
-      path: '/api/mobile/vip/search'
-      fullPath: '/api/mobile/vip/search'
-      preLoaderRoute: typeof ApiMobileVipSearchRouteImport
+    '/api/mobile/bootstrap': {
+      id: '/api/mobile/bootstrap'
+      path: '/api/mobile/bootstrap'
+      fullPath: '/api/mobile/bootstrap'
+      preLoaderRoute: typeof ApiMobileBootstrapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mobile/community': {
+      id: '/api/mobile/community'
+      path: '/api/mobile/community'
+      fullPath: '/api/mobile/community'
+      preLoaderRoute: typeof ApiMobileCommunityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mobile/lives': {
+      id: '/api/mobile/lives'
+      path: '/api/mobile/lives'
+      fullPath: '/api/mobile/lives'
+      preLoaderRoute: typeof ApiMobileLivesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/send-push': {
+      id: '/api/public/send-push'
+      path: '/api/public/send-push'
+      fullPath: '/api/public/send-push'
+      preLoaderRoute: typeof ApiPublicSendPushRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/webhooks/didit': {
+      id: '/api/webhooks/didit'
+      path: '/api/webhooks/didit'
+      fullPath: '/api/webhooks/didit'
+      preLoaderRoute: typeof ApiWebhooksDiditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/admin/integracoes/ml': {
+      id: '/_app/admin/integracoes/ml'
+      path: '/integracoes/ml'
+      fullPath: '/admin/integracoes/ml'
+      preLoaderRoute: typeof AppAdminIntegracoesMlRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/produto/$id': {
+      id: '/_app/admin/produto/$id'
+      path: '/produto/$id'
+      fullPath: '/admin/produto/$id'
+      preLoaderRoute: typeof AppAdminProdutoIdRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/perfil/$userId/seguidores': {
+      id: '/_app/perfil/$userId/seguidores'
+      path: '/seguidores'
+      fullPath: '/perfil/$userId/seguidores'
+      preLoaderRoute: typeof AppPerfilUserIdSeguidoresRouteImport
+      parentRoute: typeof AppPerfilUserIdRoute
+    }
+    '/_app/perfil/$userId/seguindo': {
+      id: '/_app/perfil/$userId/seguindo'
+      path: '/seguindo'
+      fullPath: '/perfil/$userId/seguindo'
+      preLoaderRoute: typeof AppPerfilUserIdSeguindoRouteImport
+      parentRoute: typeof AppPerfilUserIdRoute
+    }
+    '/api/mobile/billing/activate': {
+      id: '/api/mobile/billing/activate'
+      path: '/api/mobile/billing/activate'
+      fullPath: '/api/mobile/billing/activate'
+      preLoaderRoute: typeof ApiMobileBillingActivateRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/mobile/didit/session': {
@@ -1357,40 +1364,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMobileDiditSessionRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/mobile/billing/activate': {
-      id: '/api/mobile/billing/activate'
-      path: '/api/mobile/billing/activate'
-      fullPath: '/api/mobile/billing/activate'
-      preLoaderRoute: typeof ApiMobileBillingActivateRouteImport
+    '/api/mobile/vip/search': {
+      id: '/api/mobile/vip/search'
+      path: '/api/mobile/vip/search'
+      fullPath: '/api/mobile/vip/search'
+      preLoaderRoute: typeof ApiMobileVipSearchRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/perfil/$userId/seguindo': {
-      id: '/_app/perfil/$userId/seguindo'
-      path: '/seguindo'
-      fullPath: '/perfil/$userId/seguindo'
-      preLoaderRoute: typeof AppPerfilUserIdSeguindoRouteImport
-      parentRoute: typeof AppPerfilUserIdRoute
+    '/api/public/hooks/expire-subscriptions': {
+      id: '/api/public/hooks/expire-subscriptions'
+      path: '/api/public/hooks/expire-subscriptions'
+      fullPath: '/api/public/hooks/expire-subscriptions'
+      preLoaderRoute: typeof ApiPublicHooksExpireSubscriptionsRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/perfil/$userId/seguidores': {
-      id: '/_app/perfil/$userId/seguidores'
-      path: '/seguidores'
-      fullPath: '/perfil/$userId/seguidores'
-      preLoaderRoute: typeof AppPerfilUserIdSeguidoresRouteImport
-      parentRoute: typeof AppPerfilUserIdRoute
+    '/api/public/hooks/ml-refresh': {
+      id: '/api/public/hooks/ml-refresh'
+      path: '/api/public/hooks/ml-refresh'
+      fullPath: '/api/public/hooks/ml-refresh'
+      preLoaderRoute: typeof ApiPublicHooksMlRefreshRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/_app/admin/produto/$id': {
-      id: '/_app/admin/produto/$id'
-      path: '/produto/$id'
-      fullPath: '/admin/produto/$id'
-      preLoaderRoute: typeof AppAdminProdutoIdRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/_app/admin/integracoes/ml': {
-      id: '/_app/admin/integracoes/ml'
-      path: '/integracoes/ml'
-      fullPath: '/admin/integracoes/ml'
-      preLoaderRoute: typeof AppAdminIntegracoesMlRouteImport
-      parentRoute: typeof AppAdminRoute
+    '/api/public/hooks/purge-chat-stories': {
+      id: '/api/public/hooks/purge-chat-stories'
+      path: '/api/public/hooks/purge-chat-stories'
+      fullPath: '/api/public/hooks/purge-chat-stories'
+      preLoaderRoute: typeof ApiPublicHooksPurgeChatStoriesRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
