@@ -103,6 +103,7 @@ data class AfiliShopUiState(
     val uploadedImageUrl: String? = null,
     val uploadedImagePath: String? = null,
     val isUploading: Boolean = false,
+    val uploadProgress: Int = 0,
     val billingMessage: String? = null,
     val isAdmin: Boolean = false,
     val effectiveTier: Int = 0,
@@ -1409,6 +1410,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     uploadedImageUrl = if (ok.getOrDefault(false)) null else it.uploadedImageUrl,
                     uploadedImagePath = if (ok.getOrDefault(false)) null else it.uploadedImagePath,
                     uploadUrl = if (ok.getOrDefault(false)) null else it.uploadUrl,
+                    uploadProgress = if (ok.getOrDefault(false)) 0 else it.uploadProgress,
                 )
             }
             if (ok.getOrDefault(false)) refresh()
@@ -1420,12 +1422,22 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         mediaUploadJob?.cancel()
         activeUploadTarget = bucket to path
         mediaUploadJob = viewModelScope.launch {
-            _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
+            _uiState.update {
+                it.copy(
+                    isUploading = true,
+                    uploadProgress = 0,
+                    uploadUrl = null,
+                    publishMessage = null,
+                )
+            }
             try {
-                val url = repository.uploadObject(bucket, path, uri, contentType)
+                val url = repository.uploadObject(bucket, path, uri, contentType) { progress ->
+                    _uiState.update { state -> state.copy(uploadProgress = progress.coerceIn(0, 100)) }
+                }
                 _uiState.update {
                     it.copy(
                         isUploading = false,
+                        uploadProgress = if (url != null) 100 else 0,
                         uploadUrl = url,
                         uploadedVideoUrl = if (mediaType == "video" && url != null) url else it.uploadedVideoUrl,
                         uploadedVideoPath = if (mediaType == "video" && url != null) path else it.uploadedVideoPath,
@@ -1435,10 +1447,25 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     )
                 }
             } catch (cancelled: CancellationException) {
+                repository.cancelVideoUploadNotification()
                 _uiState.update {
-                    it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
+                    it.copy(
+                        isUploading = false,
+                        uploadProgress = 0,
+                        uploadUrl = null,
+                        publishMessage = "Envio cancelado.",
+                    )
                 }
                 throw cancelled
+            } catch (_: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isUploading = false,
+                        uploadProgress = 0,
+                        uploadUrl = null,
+                        publishMessage = "Não foi possível enviar esta mídia.",
+                    )
+                }
             } finally {
                 activeUploadTarget = null
                 mediaUploadJob = null
@@ -1451,8 +1478,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         mediaUploadJob?.cancel()
         mediaUploadJob = null
         activeUploadTarget = null
+        repository.cancelVideoUploadNotification()
         _uiState.update {
-            it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
+            it.copy(
+                isUploading = false,
+                uploadProgress = 0,
+                uploadUrl = null,
+                publishMessage = "Envio cancelado.",
+            )
         }
         target?.let { (bucket, path) ->
             viewModelScope.launch { repository.deleteStorageObject(bucket, path) }
