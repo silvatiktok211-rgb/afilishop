@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
-import { ageMessage, formatBrazilianBirthDate, brazilianBirthDateToIso, type AgeSnapshot } from '@/lib/progressive-age';
+import { ageMessage, ageGateBlocksNavigation, ageSnapshotMatchesAccount, formatBrazilianBirthDate, brazilianBirthDateToIso, type AgeSnapshot } from '@/lib/progressive-age';
+import { Button } from '@/components/ui/button';
 
 // Key this component by account: data and asynchronous requests never cross accounts.
 export function ProgressiveAgeGate({children}: {children: ReactNode}) {
@@ -19,16 +20,22 @@ function AccountAgeGate({userId,children}: {userId:string; children:ReactNode}) 
   const [reason,setReason] = useState('');
   const [appealSent,setAppealSent] = useState(false);
   const [reviewOpen,setReviewOpen] = useState(true);
+  const refreshSequence = useRef(0);
   const refresh = useCallback(async (signal?:AbortSignal) => {
-    const {data,error:rpcError} = await (supabase as any).rpc('progressive_age_snapshot');
-    if(signal?.aborted) return;
-    if(rpcError) {
-      setError('Não foi possível confirmar o acesso desta conta. Tente novamente.');return;
+    const sequence = ++refreshSequence.current;
+    try {
+      const {data,error:rpcError} = await (supabase as any).rpc('progressive_age_snapshot');
+      if(signal?.aborted || sequence !== refreshSequence.current) return;
+      if(rpcError || !ageSnapshotMatchesAccount(data,userId)) {
+        setError('Não foi possível atualizar a confirmação de idade. Tente novamente.');return;
+      }
+      if(data.enabled) localStorage.setItem('afilishop-age-policy-enabled','1');
+      setSnapshot(data);setError(null);
+    } catch {
+      if(!signal?.aborted && sequence === refreshSequence.current) {
+        setError('Não foi possível atualizar a confirmação de idade. Tente novamente.');
+      }
     }
-    if(data?.user_id!==userId || data?.contract_version!==1) {setError('Não foi possível confirmar esta conta.');return;}
-    if(data.enabled) localStorage.setItem('afilishop-age-policy-enabled','1');
-    // A staged or missing policy cannot open the legacy paid workflow.
-    setSnapshot(data);setError(data.enabled ? null : 'O fluxo de idade está aguardando ativação pelo administrador. Não é necessário enviar documento.');
   },[userId]);
   useEffect(()=>{
     const controller=new AbortController();
@@ -38,7 +45,7 @@ function AccountAgeGate({userId,children}: {userId:string; children:ReactNode}) 
     window.addEventListener('focus',poll);
     // Snapshot refresh updates the age cache. Subscribing to that same UPDATE
     // would cause a refresh loop; polling and focus keep access synchronized.
-    return()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',poll);};
+    return()=>{controller.abort();++refreshSequence.current;clearInterval(timer);window.removeEventListener('focus',poll);};
   },[refresh,userId]);
   async function declare() {
     const iso=brazilianBirthDateToIso(dob);if(!iso) {setError('Use o formato 15/08/1997, com uma data válida.');return;}setBusy(true);
@@ -72,9 +79,15 @@ function AccountAgeGate({userId,children}: {userId:string; children:ReactNode}) 
     } catch {setError('Não foi possível enviar a solicitação. Escreva entre 10 e 1.000 caracteres.');}
     finally {setBusy(false);}
   }
-  const mustBlock=!snapshot || !!error || !snapshot.read_allowed ||
-    (snapshot.age_verification_status==='under_review' && reviewOpen && !snapshot.social_allowed);
-  if(!mustBlock) return <>{snapshot?.age_verification_status==='under_review' && <button className="fixed top-2 left-2 z-50 rounded-xl bg-orange-500 p-3 text-white" onClick={()=>setReviewOpen(true)}>Confirmar idade · modo somente leitura</button>}{children}</>;
+  const mustBlock=ageGateBlocksNavigation(snapshot,reviewOpen);
+  if(!mustBlock) return <>
+    {snapshot?.enabled && snapshot.age_verification_status==='under_review' && <button className="fixed top-2 left-2 z-50 rounded-xl bg-orange-500 p-3 text-white" onClick={()=>setReviewOpen(true)}>Confirmar idade · modo somente leitura</button>}
+    {children}
+    {error && <aside role="alert" className="fixed bottom-20 left-4 right-4 z-[100] mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-md border border-border bg-background p-3 text-sm text-foreground shadow-sm">
+      <p className="min-w-0 flex-1">{error}</p>
+      <Button variant="outline" size="sm" onClick={()=>void refresh()}>Tentar novamente</Button>
+    </aside>}
+  </>;
   return <main className="fixed inset-0 z-[100] overflow-y-auto bg-[#fff4e9] px-6 py-10 text-[#18171d]" style={{fontFamily:'"TikTok Sans", Inter, sans-serif'}}>
     <div className="mx-auto max-w-md space-y-6">
       <p className="text-3xl font-extrabold">Afili<span className="text-orange-500">shop</span></p>

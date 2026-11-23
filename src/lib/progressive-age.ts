@@ -8,6 +8,18 @@ export type AgeSnapshot = {
   review_expires_at?: string | null; review_expired?: boolean;
   social_allowed: boolean; adult_allowed: boolean; read_allowed: boolean;
 };
+// Navigation is not authorization: sensitive actions remain guarded on the server.
+export function ageGateBlocksNavigation(snapshot: AgeSnapshot | null, reviewOpen: boolean): boolean {
+  if (!snapshot?.enabled) return false;
+  return snapshot.read_allowed !== true ||
+    (snapshot.age_verification_status === 'under_review' && reviewOpen && !snapshot.social_allowed);
+}
+export function ageSnapshotMatchesAccount(snapshot: AgeSnapshot | null, userId: string): boolean {
+  if (!snapshot || snapshot.contract_version !== 1 || typeof snapshot.enabled !== 'boolean') return false;
+  // A disabled rollout can have no assurance row yet; the authenticated RPC
+  // then returns no user_id. Never accept another account's snapshot.
+  return snapshot.user_id === userId || (!snapshot.enabled && snapshot.user_id == null);
+}
 export function ageMessage(s: AgeSnapshot): string {
   switch (s.age_verification_status) {
     case 'pending_birth_date': return 'Qual é sua data de nascimento? Precisamos dela para oferecer uma experiência adequada à sua idade.';
