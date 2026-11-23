@@ -16,43 +16,70 @@ export type Database = {
     Tables: {
       account_age_assurance: {
         Row: {
+          age: number | null
           age_band: string
           age_lower: number | null
           age_upper: number | null
+          age_verification_status: string
+          age_verified_at: string | null
+          ban_reason: string | null
+          date_of_birth: string | null
           declared_birth_date: string | null
           install_id_hash: string | null
           last_checked_at: string | null
+          last_suspicion_check: string | null
           status: string
+          suspicion_score: number
           updated_at: string
           user_id: string
           verification_provider: string | null
+          verification_requested_at: string | null
           verified_at: string | null
+          verified_birth_date: string | null
         }
         Insert: {
+          age?: number | null
           age_band?: string
           age_lower?: number | null
           age_upper?: number | null
+          age_verification_status?: string
+          age_verified_at?: string | null
+          ban_reason?: string | null
+          date_of_birth?: string | null
           declared_birth_date?: string | null
           install_id_hash?: string | null
           last_checked_at?: string | null
+          last_suspicion_check?: string | null
           status?: string
+          suspicion_score?: number
           updated_at?: string
           user_id: string
           verification_provider?: string | null
+          verification_requested_at?: string | null
           verified_at?: string | null
+          verified_birth_date?: string | null
         }
         Update: {
+          age?: number | null
           age_band?: string
           age_lower?: number | null
           age_upper?: number | null
+          age_verification_status?: string
+          age_verified_at?: string | null
+          ban_reason?: string | null
+          date_of_birth?: string | null
           declared_birth_date?: string | null
           install_id_hash?: string | null
           last_checked_at?: string | null
+          last_suspicion_check?: string | null
           status?: string
+          suspicion_score?: number
           updated_at?: string
           user_id?: string
           verification_provider?: string | null
+          verification_requested_at?: string | null
           verified_at?: string | null
+          verified_birth_date?: string | null
         }
         Relationships: []
       }
@@ -488,6 +515,93 @@ export type Database = {
           unread_b?: number
           user_a?: string
           user_b?: string
+        }
+        Relationships: []
+      }
+      didit_verification_sessions: {
+        Row: {
+          completed_at: string | null
+          created_at: string
+          environment: string | null
+          progressive_attempt_id: string | null
+          session_id: string
+          status: string
+          updated_at: string
+          user_id: string
+          workflow_id: string | null
+        }
+        Insert: {
+          completed_at?: string | null
+          created_at?: string
+          environment?: string | null
+          progressive_attempt_id?: string | null
+          session_id: string
+          status?: string
+          updated_at?: string
+          user_id: string
+          workflow_id?: string | null
+        }
+        Update: {
+          completed_at?: string | null
+          created_at?: string
+          environment?: string | null
+          progressive_attempt_id?: string | null
+          session_id?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+          workflow_id?: string | null
+        }
+        Relationships: []
+      }
+      didit_webhook_events: {
+        Row: {
+          attempts: number
+          decision_sha256: string | null
+          environment: string | null
+          event_id: string
+          first_received_at: string
+          last_error: string | null
+          last_received_at: string
+          payload_sha256: string
+          processed_at: string | null
+          session_id: string | null
+          state: string
+          status: string | null
+          user_id: string | null
+          webhook_type: string
+        }
+        Insert: {
+          attempts?: number
+          decision_sha256?: string | null
+          environment?: string | null
+          event_id: string
+          first_received_at?: string
+          last_error?: string | null
+          last_received_at?: string
+          payload_sha256: string
+          processed_at?: string | null
+          session_id?: string | null
+          state?: string
+          status?: string | null
+          user_id?: string | null
+          webhook_type: string
+        }
+        Update: {
+          attempts?: number
+          decision_sha256?: string | null
+          environment?: string | null
+          event_id?: string
+          first_received_at?: string
+          last_error?: string | null
+          last_received_at?: string
+          payload_sha256?: string
+          processed_at?: string | null
+          session_id?: string | null
+          state?: string
+          status?: string | null
+          user_id?: string | null
+          webhook_type?: string
         }
         Relationships: []
       }
@@ -2364,6 +2478,7 @@ export type Database = {
           is_active: boolean
           is_featured: boolean
           likes_count: number
+          made_for_kids: boolean | null
           moderation_disabled: boolean
           product_external_url: string | null
           product_id: string | null
@@ -2386,6 +2501,7 @@ export type Database = {
           is_active?: boolean
           is_featured?: boolean
           likes_count?: number
+          made_for_kids?: boolean | null
           moderation_disabled?: boolean
           product_external_url?: string | null
           product_id?: string | null
@@ -2408,6 +2524,7 @@ export type Database = {
           is_active?: boolean
           is_featured?: boolean
           likes_count?: number
+          made_for_kids?: boolean | null
           moderation_disabled?: boolean
           product_external_url?: string | null
           product_id?: string | null
@@ -3520,11 +3637,23 @@ export type Database = {
           kind: string
         }[]
       }
+      adult_features_allowed: { Args: { _user_id: string }; Returns: boolean }
       age_band_from_birth_date: {
         Args: { _birth_date: string }
         Returns: string
       }
+      age_moderation_queue: { Args: never; Returns: Json }
       app_activity: { Args: never; Returns: boolean }
+      appeal_age_decision: { Args: { _explanation: string }; Returns: string }
+      apply_didit_age_assurance: {
+        Args: {
+          _didit_status: string
+          _session_id?: string
+          _user_id: string
+          _verified_birth_date?: string
+        }
+        Returns: string
+      }
       apply_play_age_assurance: {
         Args: {
           _age_lower?: number
@@ -3545,12 +3674,33 @@ export type Database = {
         }
         Returns: Json
       }
+      bind_progressive_age_session: {
+        Args: { _attempt: string; _session: string }
+        Returns: undefined
+      }
       block_user: { Args: { target_user_id: string }; Returns: undefined }
       boost_product: {
         Args: { _kind?: string; _product_id: string }
         Returns: string
       }
       can_view_chat_story: { Args: { _owner: string }; Returns: boolean }
+      cancel_progressive_age_attempt: {
+        Args: { _review: string }
+        Returns: undefined
+      }
+      claim_didit_webhook_event: {
+        Args: {
+          _decision_sha256?: string
+          _environment: string
+          _event_id: string
+          _payload_sha256: string
+          _session_id: string
+          _status: string
+          _user_id: string
+          _webhook_type: string
+        }
+        Returns: string
+      }
       claim_profile_cover_audio: {
         Args: { _profile_id: string }
         Returns: boolean
@@ -3603,6 +3753,10 @@ export type Database = {
         }
       }
       delete_user_account: { Args: never; Returns: undefined }
+      dismiss_age_review: {
+        Args: { _reason: string; _review: string }
+        Returns: undefined
+      }
       edit_social_text: {
         Args: { _content: string; _id: string; _kind: string }
         Returns: boolean
@@ -3674,6 +3828,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      import_legacy_verified_age: {
+        Args: { _birth_date: string; _session: string }
+        Returns: undefined
+      }
       increment_live_likes: {
         Args: { _delta: number; _live_id: string }
         Returns: number
@@ -3684,7 +3842,34 @@ export type Database = {
       is_blocked_between: { Args: { _a: string; _b: string }; Returns: boolean }
       is_editor: { Args: { user_id: string }; Returns: boolean }
       is_vip_user: { Args: { _user_id: string }; Returns: boolean }
+      legacy_age_sessions_pending: { Args: { _limit?: number }; Returns: Json }
       mark_conversation_read: { Args: { conv_id: string }; Returns: undefined }
+      moderate_age_report: {
+        Args: { _confirmed: boolean; _report: string }
+        Returns: number
+      }
+      native_profile_history_set: { Args: { _enabled: boolean }; Returns: Json }
+      native_profile_like_set: {
+        Args: { _liked: boolean; _profile_user_id: string }
+        Returns: Json
+      }
+      native_profile_social_get: {
+        Args: { _profile_user_id: string }
+        Returns: Json
+      }
+      native_profile_visit_record: {
+        Args: { _profile_user_id: string }
+        Returns: boolean
+      }
+      native_profile_visitors_get: {
+        Args: { _before?: string; _before_user_id?: string; _limit?: number }
+        Returns: {
+          avatar_url: string
+          display_name: string
+          last_visited_at: string
+          user_id: string
+        }[]
+      }
       notification_route_is_valid: {
         Args: { _link: string; _viewer: string }
         Returns: boolean
@@ -3720,16 +3905,47 @@ export type Database = {
           xp: number
         }[]
       }
+      progressive_age_read_allowed: { Args: never; Returns: boolean }
+      progressive_age_snapshot: { Args: never; Returns: Json }
+      progressive_declare_birth_date: {
+        Args: { _birth_date: string }
+        Returns: Json
+      }
       prune_vip_ai_search_history: {
         Args: { _max_rows?: number; _retention_days?: number; _user_id: string }
         Returns: undefined
+      }
+      record_age_signal: {
+        Args: {
+          _active?: boolean
+          _rule: string
+          _source: string
+          _user: string
+        }
+        Returns: number
       }
       refresh_profile_follow_counts: {
         Args: { target_id: string }
         Returns: undefined
       }
       refresh_smart_notifications: { Args: never; Returns: boolean }
+      register_verified_age_identity: {
+        Args: { _identity_hmac: string; _session: string; _user: string }
+        Returns: undefined
+      }
+      report_underage_account: {
+        Args: { _explanation: string; _target: string }
+        Returns: string
+      }
       reserve_ml_product_slot: { Args: { _user_id: string }; Returns: number }
+      reserve_progressive_age_attempt: {
+        Args: { _user: string }
+        Returns: Json
+      }
+      resolve_age_appeal: {
+        Args: { _allow_verification: boolean; _appeal: string; _reason: string }
+        Returns: undefined
+      }
       set_declared_birth_date: {
         Args: { _birth_date: string }
         Returns: string
