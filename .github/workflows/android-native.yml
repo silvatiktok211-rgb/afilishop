@@ -1,4 +1,4 @@
-name: Android Canonical APK
+name: Android Canonical APK 1.4.24
 
 on:
   workflow_dispatch:
@@ -15,143 +15,42 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: android-canonical-1-4-24
+  cancel-in-progress: false
+
 jobs:
   verify-and-publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
 
     steps:
-      - name: Checkout current feature branch
+      - name: Checkout canonical main source (never the stale feature branch)
         uses: actions/checkout@v4
         with:
-          ref: feat/creator-analytics-dashboard
+          ref: main
           fetch-depth: 0
 
-      - name: Expose video boost to user and company
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          app = Path("android-native/source/app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt")
-          text = app.read_text(encoding="utf-8")
-          if "import com.afilishop.app.ui.screens.VideoBoostScreen" not in text:
-              text = text.replace(
-                  "import com.afilishop.app.ui.screens.UploadScreen\nimport com.afilishop.app.ui.screens.VideosScreen\n",
-                  "import com.afilishop.app.ui.screens.UploadScreen\nimport com.afilishop.app.ui.screens.VideoBoostScreen\nimport com.afilishop.app.ui.screens.VideosScreen\n",
-                  1,
-              )
-          if 'onBoost = { navController.navigate("video-boost") }' not in text:
-              old = '                    onCompanyAnalytics = { navController.navigate("company-analytics") },\n                    onNotifications = { navController.navigate("notifications") },'
-              new = '                    onCompanyAnalytics = { navController.navigate("company-analytics") },\n                    onBoost = { navController.navigate("video-boost") },\n                    onNotifications = { navController.navigate("notifications") },'
-              if old not in text:
-                  raise SystemExit("Account boost navigation marker not found")
-              text = text.replace(old, new, 1)
-          if 'composable("video-boost")' not in text:
-              marker = '            composable("settings") {\n'
-              if marker not in text:
-                  raise SystemExit("Settings route marker not found")
-              route = '''            composable("video-boost") {
-                if (state.user == null) {
-                    LaunchedEffect("video-boost-login-required") {
-                        pendingPrivateRoute = "video-boost"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else {
-                    VideoBoostScreen(
-                        viewModel = viewModel,
-                        padding = padding,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-            }
-          '''
-              text = text.replace(marker, route + marker, 1)
-          app.write_text(text, encoding="utf-8")
-
-          account = Path("android-native/source/app/src/main/java/com/afilishop/app/ui/screens/AccountScreen.kt")
-          text = account.read_text(encoding="utf-8")
-          if "import androidx.compose.material.icons.filled.RocketLaunch" not in text:
-              text = text.replace(
-                  "import androidx.compose.material.icons.filled.BusinessCenter\n",
-                  "import androidx.compose.material.icons.filled.BusinessCenter\nimport androidx.compose.material.icons.filled.RocketLaunch\n",
-                  1,
-              )
-          if "    onBoost: () -> Unit," not in text:
-              old = "    onCreatorAnalytics: () -> Unit,\n    onCompanyAnalytics: () -> Unit,\n    onNotifications: () -> Unit,"
-              new = "    onCreatorAnalytics: () -> Unit,\n    onCompanyAnalytics: () -> Unit,\n    onBoost: () -> Unit,\n    onNotifications: () -> Unit,"
-              if old not in text:
-                  raise SystemExit("Account callback marker not found")
-              text = text.replace(old, new, 1)
-
-          if '"Impulsionar um vídeo"' not in text:
-              marker = 'title = "Área profissional / Empresa",'
-              idx = text.find(marker)
-              if idx < 0:
-                  raise SystemExit("Professional area title marker not found")
-              section_start = text.rfind("SectionTitle(", 0, idx)
-              if section_start < 0:
-                  raise SystemExit("Professional area section start not found")
-              line_start = text.rfind(chr(10), 0, section_start) + 1
-              indent = text[line_start:section_start]
-              button_lines = [
-                  indent + "OutlinedButton(",
-                  indent + "    onClick = onBoost,",
-                  indent + "    modifier = Modifier.fillMaxWidth(),",
-                  indent + "    shape = RoundedCornerShape(16.dp),",
-                  indent + ") {",
-                  indent + "    Icon(Icons.Default.RocketLaunch, null, modifier = Modifier.size(19.dp))",
-                  indent + '    Text("Impulsionar um vídeo", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)',
-                  indent + "}",
-                  ""
-              ]
-              text = text[:section_start] + chr(10).join(button_lines) + text[section_start:]
-          if '"Criar campanha patrocinada"' not in text:
-              profile_click = text.rfind("onClick = onProfile,")
-              if profile_click < 0:
-                  raise SystemExit("Company profile CTA insertion point not found")
-              button_start = text.rfind("OutlinedButton(", 0, profile_click)
-              if button_start < 0:
-                  raise SystemExit("Company profile button start not found")
-              line_start = text.rfind(chr(10), 0, button_start) + 1
-              indent = text[line_start:button_start]
-              button_lines = [
-                  indent + "OutlinedButton(",
-                  indent + "    onClick = onBoost,",
-                  indent + "    modifier = Modifier.fillMaxWidth(),",
-                  indent + "    shape = RoundedCornerShape(16.dp),",
-                  indent + ") {",
-                  indent + "    Icon(Icons.Default.RocketLaunch, null)",
-                  indent + '    Text("Criar campanha patrocinada", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)',
-                  indent + "}",
-                  ""
-              ]
-              text = text[:button_start] + chr(10).join(button_lines) + text[button_start:]
-          account.write_text(text, encoding="utf-8")
-
-          app_text = app.read_text(encoding="utf-8")
-          account_text = account.read_text(encoding="utf-8")
-          required_app = ('VideoBoostScreen', 'composable("video-boost")', 'onBoost = { navController.navigate("video-boost") }')
-          required_account = ('"Impulsionar um vídeo"', '"Criar campanha patrocinada"', 'onBoost: () -> Unit')
-          for marker in required_app:
-              if marker not in app_text:
-                  raise SystemExit(f"Hidden boost navigation: {marker}")
-          for marker in required_account:
-              if marker not in account_text:
-                  raise SystemExit(f"Hidden boost CTA: {marker}")
-          PY
-
-      - name: Persist boost navigation on feature branch
+      - name: Verify canonical AfiliShop version before compiling
         run: |
           set -euo pipefail
-          git config user.name "AfiliShop Build"
-          git config user.email "actions@users.noreply.github.com"
-          git add android-native/source/app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt \
-                  android-native/source/app/src/main/java/com/afilishop/app/ui/screens/AccountScreen.kt
-          if ! git diff --cached --quiet; then
-            git commit -m "feat(android): expose video boost for users and businesses"
-            git push origin HEAD:feat/creator-analytics-dashboard
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
 
-      - name: Configure AfiliShop backend
+          gradle = Path("android-native/source/app/build.gradle").read_text(encoding="utf-8")
+          checks = {
+              "applicationId": r'applicationId\s+"com\.afilishop\.app"',
+              "versionCode": r'versionCode\s+24\b',
+              "versionName": r'versionName\s+"1\.4\.24"',
+          }
+          for name, pattern in checks.items():
+              if not re.search(pattern, gradle):
+                  raise SystemExit(f"Refusing to build: canonical {name} check failed")
+          print("Source verified: com.afilishop.app / version 1.4.24 / versionCode 24")
+          PY
+
+      - name: Configure AfiliShop public backend
         run: |
           set -euo pipefail
           read_env_value() {
@@ -179,32 +78,43 @@ jobs:
           cache: gradle
           cache-dependency-path: android-native/source/**/*.gradle*
 
-      - name: Build actual updated APK
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run preview tests, lint and build the canonical 1.4.24 APK
         working-directory: android-native/source
         run: |
+          set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew clean assembleDebug --stacktrace
+          ./gradlew clean testPreviewUnitTest lintPreview assemblePreview --stacktrace
 
-      - name: Verify and name APK
+      - name: Verify APK package and version before publication
         run: |
           set -euo pipefail
-          apk="$(find android-native/source/app/build/outputs/apk/debug -type f -name '*.apk' | head -n 1)"
+          apk="$(find android-native/source/app/build/outputs/apk/preview -type f -name '*.apk' | head -n 1)"
           test -n "$apk" && test -s "$apk"
-          cp "$apk" AfiliShop-Atualizado-Teste.apk
-          ls -lh AfiliShop-Atualizado-Teste.apk
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -n "$aapt"
+          badging="$("$aapt" dump badging "$apk")"
+          printf '%s\n' "$badging" | grep -F "package: name='com.afilishop.app.debug' versionCode='24' versionName='1.4.24-preview'"
+          cp "$apk" AfiliShop-1.4.24-Preview.apk
+          sha256sum AfiliShop-1.4.24-Preview.apk | tee AfiliShop-1.4.24-Preview.sha256
+          ls -lh AfiliShop-1.4.24-Preview.apk
 
-      - name: Publish direct-download test APK
+      - name: Publish verified canonical APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="android-feature-preview"
+          tag="android-main-v1.4.24-preview"
+          notes="APK preview compilado da branch main, versão 1.4.24 (versionCode 24). O workflow valida pacote, versão, testes unitários e lint antes da publicação. Commit: ${GITHUB_SHA}."
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" AfiliShop-Atualizado-Teste.apk --clobber
+            gh release upload "$tag" AfiliShop-1.4.24-Preview.apk AfiliShop-1.4.24-Preview.sha256 --clobber
+            gh release edit "$tag" --title "AfiliShop 1.4.24 — Preview canônico" --notes "$notes" --prerelease
           else
-            gh release create "$tag" AfiliShop-Atualizado-Teste.apk \
-              --title "AfiliShop Atualizado - Teste" \
-              --notes "APK de teste com câmera nova, verificados, Analytics do criador, painel empresarial, notificações reformadas e acesso ao impulsionamento." \
+            gh release create "$tag" AfiliShop-1.4.24-Preview.apk AfiliShop-1.4.24-Preview.sha256 \
+              --title "AfiliShop 1.4.24 — Preview canônico" \
+              --notes "$notes" \
               --prerelease \
-              --target feat/creator-analytics-dashboard
+              --target main
           fi
