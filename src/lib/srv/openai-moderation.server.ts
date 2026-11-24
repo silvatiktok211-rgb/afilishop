@@ -151,7 +151,7 @@ export async function moderateCommunityText(input: {
   const hasReviewCategory = REVIEW_CATEGORIES.some((category) => result.categories?.[category] === true);
   const decision: ModerationDecision = hasBlockCategory
     ? "block"
-    : hasReviewCategory
+    : hasReviewCategory || (Boolean(result.flagged) && categories.length > 0)
       ? "review"
       : "allow";
 
