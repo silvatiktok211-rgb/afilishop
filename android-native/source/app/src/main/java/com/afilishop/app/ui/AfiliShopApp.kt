@@ -61,6 +61,7 @@ import com.afilishop.app.ui.screens.SettingsScreen
 import com.afilishop.app.ui.screens.StoreScreen
 import com.afilishop.app.ui.screens.TermsScreen
 import com.afilishop.app.ui.screens.UploadScreen
+import com.afilishop.app.ui.screens.VideoBoostScreen
 import com.afilishop.app.ui.screens.VideosScreen
 import com.afilishop.app.ui.screens.VipAssistantScreen
 import com.afilishop.app.ui.screens.VipScreen
@@ -348,6 +349,7 @@ fun AfiliShopApp(
                     onProfile = { navController.navigate("profile") },
                     onCreatorAnalytics = { navController.navigate("creator-analytics") },
                     onCompanyAnalytics = { navController.navigate("company-analytics") },
+                    onBoost = { navController.navigate("video-boost") },
                     onNotifications = { navController.navigate("notifications") },
                     onCommunity = { navController.navigate("community") },
                     onLives = { navController.navigate("lives") },
@@ -388,6 +390,20 @@ fun AfiliShopApp(
                     )
                 }
             }
+            composable("video-boost") {
+      if (state.user == null) {
+          LaunchedEffect("video-boost-login-required") {
+              pendingPrivateRoute = "video-boost"
+              navController.navigate("login") { launchSingleTop = true }
+          }
+      } else {
+          VideoBoostScreen(
+              viewModel = viewModel,
+              padding = padding,
+              onBack = { navController.popBackStack() },
+          )
+      }
+  }
             composable("settings") {
                 if (state.user == null) {
                     LaunchedEffect("settings-login-required") {
