@@ -193,15 +193,6 @@ jobs:
           cp "$apk" AfiliShop-Atualizado-Teste.apk
           ls -lh AfiliShop-Atualizado-Teste.apk
 
-      - name: Upload updated APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: AfiliShop-Atualizado-Teste
-          path: AfiliShop-Atualizado-Teste.apk
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
       - name: Publish direct-download test APK
         env:
           GH_TOKEN: ${{ github.token }}
