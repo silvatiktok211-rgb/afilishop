@@ -143,25 +143,35 @@ export const listProductComments = createServerFn({ method: "GET" })
 
 export const addProductComment = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ productId: z.string().uuid(), content: z.string().max(1000).default(""), rating: z.number().min(1).max(5).nullable().optional(), parentId: z.string().uuid().nullable().optional(), imageUrl: z.string().url().nullable().optional() }).parse(input))
+  .inputValidator((input: unknown) =>
+    z.object({
+      productId: z.string().uuid(),
+      content: z.string().max(1000).default(""),
+      rating: z.number().min(1).max(5).nullable().optional(),
+      parentId: z.string().uuid().nullable().optional(),
+      imageUrl: z.string().url().nullable().optional(),
+    }).parse(input),
+  )
   .handler(async ({ data, context }) => {
-    if (!data.content.trim() && !data.imageUrl) throw new Error("Escreva um comentário ou selecione uma foto.");
-    const moderation = data.content.trim() ? await moderateCommunityText({
-      text: data.content,
-      surface: "comment",
-      userId: context.userId,
-    }) : { decision: "allow" as const };
-    if (moderation.decision !== "allow") {
-      surface: "comment",
-      userId: context.userId,
-    });
-    if (moderation.decision !== "allow") {
-      throw new Error("Seu comentário foi encaminhado para revisão por conter conteúdo que pode violar as regras da comunidade.");
+    if (!data.content.trim() && !data.imageUrl) {
+      throw new Error("Escreva um comentário ou selecione uma foto.");
     }
+
+    if (data.content.trim()) {
+      const moderation = await moderateCommunityText({
+        text: data.content,
+        surface: "comment",
+        userId: context.userId,
+      });
+      if (moderation.decision !== "allow") {
+        throw new Error("Seu comentário foi encaminhado para revisão por conter conteúdo que pode violar as regras da comunidade.");
+      }
+    }
+
     const { error } = await context.supabase.from("product_comments").insert({
       product_id: data.productId,
       user_id: context.userId,
-      content: data.content,
+      content: data.content.trim(),
       rating: data.rating ?? null,
       parent_id: data.parentId ?? null,
       image_url: data.imageUrl ?? null,
