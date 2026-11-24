@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 import type { Database } from "@/integrations/supabase/types";
+import { moderateCommunityText } from "@/lib/srv/openai-moderation.server";
 
 const ML_BASE = "https://api.mercadolibre.com";
 
@@ -144,6 +145,14 @@ export const addProductComment = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ productId: z.string().uuid(), content: z.string().min(1).max(1000), rating: z.number().min(1).max(5) }).parse(input))
   .handler(async ({ data, context }) => {
+    const moderation = await moderateCommunityText({
+      text: data.content,
+      surface: "comment",
+      userId: context.userId,
+    });
+    if (moderation.decision !== "allow") {
+      throw new Error("Seu comentário foi encaminhado para revisão por conter conteúdo que pode violar as regras da comunidade.");
+    }
     const { error } = await context.supabase.from("product_comments").insert({
       product_id: data.productId,
       user_id: context.userId,
