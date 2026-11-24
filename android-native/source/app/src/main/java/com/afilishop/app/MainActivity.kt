@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
                         viewModel = appViewModel,
                         initialIntent = incomingIntent,
                         onIntentConsumed = {
-                            setIntent(Intent(this, MainActivity::class.java))
+                            setIntent(Intent(this@MainActivity, MainActivity::class.java))
                             incomingIntent = null
                         },
                         themeMode = themeMode,
