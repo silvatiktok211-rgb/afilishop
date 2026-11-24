@@ -255,12 +255,16 @@ class CommunityRepository(context: Context) {
     suspend fun sendMessage(conversationId: String, content: String): Boolean {
         if (!configured || conversationId.isBlank() || content.isBlank()) return false
         val session = sessionStore.read() ?: return false
-        val userId = session.user?.id ?: return false
-        val response = client.post("$supabaseUrl/rest/v1/messages") {
+        val apiBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (apiBaseUrl.isBlank()) return false
+        val response = client.post("$apiBaseUrl/api/mobile/community") {
             commonHeaders(session.accessToken)
             header("Content-Type", "application/json")
-            header("Prefer", "return=minimal")
-            setBody(CommunityMessageInsert(conversationId, userId, content.trim()))
+            setBody(mapOf(
+                "action" to "send_message",
+                "conversationId" to conversationId,
+                "content" to content.trim(),
+            ))
         }
         return response.status.value in 200..299
     }
