@@ -687,8 +687,9 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun addProductComment(userId: String, productId: String, content: String, parentId: String? = null): Boolean {
-        if (content.isBlank() || session?.user?.id != userId) return false
+        if (content.isBlank()) return false
         val current = session ?: sessionStore.read() ?: return false
+        if (current.user?.id != userId) return false
         val apiBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
         if (apiBaseUrl.isBlank()) return false
         return runCatching {
