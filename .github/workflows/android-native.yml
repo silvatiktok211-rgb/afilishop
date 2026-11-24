@@ -90,7 +90,7 @@ jobs:
               section_start = text.rfind("SectionTitle(", 0, idx)
               if section_start < 0:
                   raise SystemExit("Professional area section start not found")
-              line_start = text.rfind("\\n", 0, section_start) + 1
+              line_start = text.rfind(chr(10), 0, section_start) + 1
               indent = text[line_start:section_start]
               button_lines = [
                   indent + "OutlinedButton(",
@@ -99,11 +99,11 @@ jobs:
                   indent + "    shape = RoundedCornerShape(16.dp),",
                   indent + ") {",
                   indent + "    Icon(Icons.Default.RocketLaunch, null, modifier = Modifier.size(19.dp))",
-                  indent + "    Text(\\"Impulsionar um vídeo\\", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)",
+                  indent + '    Text("Impulsionar um vídeo", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)',
                   indent + "}",
                   ""
               ]
-              text = text[:section_start] + "\\n".join(button_lines) + text[section_start:]
+              text = text[:section_start] + chr(10).join(button_lines) + text[section_start:]
           if '"Criar campanha patrocinada"' not in text:
               profile_click = text.rfind("onClick = onProfile,")
               if profile_click < 0:
@@ -111,7 +111,7 @@ jobs:
               button_start = text.rfind("OutlinedButton(", 0, profile_click)
               if button_start < 0:
                   raise SystemExit("Company profile button start not found")
-              line_start = text.rfind("\\n", 0, button_start) + 1
+              line_start = text.rfind(chr(10), 0, button_start) + 1
               indent = text[line_start:button_start]
               button_lines = [
                   indent + "OutlinedButton(",
@@ -120,11 +120,11 @@ jobs:
                   indent + "    shape = RoundedCornerShape(16.dp),",
                   indent + ") {",
                   indent + "    Icon(Icons.Default.RocketLaunch, null)",
-                  indent + "    Text(\\"Criar campanha patrocinada\\", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)",
+                  indent + '    Text("Criar campanha patrocinada", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)',
                   indent + "}",
                   ""
               ]
-              text = text[:button_start] + "\\n".join(button_lines) + text[button_start:]
+              text = text[:button_start] + chr(10).join(button_lines) + text[button_start:]
           account.write_text(text, encoding="utf-8")
 
           app_text = app.read_text(encoding="utf-8")
