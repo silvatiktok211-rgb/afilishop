@@ -194,6 +194,37 @@ export const Route = createFileRoute("/api/mobile/community")({
         try {
           const raw = await request.json();
           const action = typeof raw?.action === "string" ? raw.action : "";
+          if (action === "add_video_comment" || action === "add_product_comment") {
+            const content = typeof raw?.content === "string" ? raw.content.trim() : "";
+            const videoId = typeof raw?.videoId === "string" ? raw.videoId : "";
+            const productId = typeof raw?.productId === "string" ? raw.productId : "";
+            const parentId = typeof raw?.parentId === "string" ? raw.parentId : null;
+            if (!content || content.length > 1000 ||
+              (action === "add_video_comment" && !videoId) ||
+              (action === "add_product_comment" && !productId)) {
+              return Response.json({ ok: false, error: "invalid_comment" }, { status: 400 });
+            }
+            const moderation = await moderateCommunityText({
+              text: content,
+              surface: "comment",
+              userId: auth.userId,
+            });
+            if (moderation.decision !== "allow") {
+              return Response.json(
+                { ok: false, error: moderation.error === "provider_unavailable" ? "moderation_unavailable" : "comment_needs_review" },
+                { status: 422 },
+              );
+            }
+
+            const table = action === "add_video_comment" ? "video_comments" : "product_comments";
+            const payload = action === "add_video_comment"
+              ? { video_id: videoId, user_id: auth.userId, content, parent_id: parentId }
+              : { product_id: productId, user_id: auth.userId, content, parent_id: parentId };
+            const { error } = await auth.supabase.from(table).insert(payload as any);
+            if (error) throw error;
+            return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+          }
+
           if (action !== "send_message") {
             return Response.json({ ok: false, error: "unsupported_action" }, { status: 400 });
           }
