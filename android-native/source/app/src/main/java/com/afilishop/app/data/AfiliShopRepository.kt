@@ -687,8 +687,24 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun addProductComment(userId: String, productId: String, content: String, parentId: String? = null): Boolean {
-        if (content.isBlank()) return false
-        return postTable("product_comments", ProductCommentInsert(productId, userId, content, parentId))
+        if (content.isBlank() || session?.user?.id != userId) return false
+        val current = session ?: sessionStore.read() ?: return false
+        val apiBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (apiBaseUrl.isBlank()) return false
+        return runCatching {
+            val response = client.post("$apiBaseUrl/api/mobile/community") {
+                header("apikey", anonKey)
+                bearerAuth(current.accessToken)
+                header("Content-Type", "application/json")
+                setBody(mapOf(
+                    "action" to "add_product_comment",
+                    "productId" to productId,
+                    "content" to content.trim(),
+                    "parentId" to parentId,
+                ))
+            }
+            response.status.value in 200..299
+        }.getOrDefault(false)
     }
 
     suspend fun listVideoComments(videoId: String): List<VideoComment> {
@@ -717,8 +733,24 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun addVideoComment(userId: String, videoId: String, content: String, parentId: String? = null): Boolean {
-        if (content.isBlank()) return false
-        return postTable("video_comments", VideoCommentInsert(videoId, userId, content, parentId))
+        if (content.isBlank() || session?.user?.id != userId) return false
+        val current = session ?: sessionStore.read() ?: return false
+        val apiBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (apiBaseUrl.isBlank()) return false
+        return runCatching {
+            val response = client.post("$apiBaseUrl/api/mobile/community") {
+                header("apikey", anonKey)
+                bearerAuth(current.accessToken)
+                header("Content-Type", "application/json")
+                setBody(mapOf(
+                    "action" to "add_video_comment",
+                    "videoId" to videoId,
+                    "content" to content.trim(),
+                    "parentId" to parentId,
+                ))
+            }
+            response.status.value in 200..299
+        }.getOrDefault(false)
     }
 
     suspend fun deleteOwnVideoComment(commentId: String): Boolean {
