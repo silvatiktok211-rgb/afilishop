@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
 import { adultAccessDeniedResponse, hasAgeReadAccess, hasSocialAccess } from "@/lib/srv/age-assurance.server";
+import { moderateCommunityText } from "@/lib/srv/openai-moderation.server";
 
 function createUserClient(accessToken: string) {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -203,6 +204,31 @@ export const Route = createFileRoute("/api/mobile/community")({
             typeof raw?.content === "string" ? raw.content.trim() : "";
           if (!conversationId || !content || content.length > 5000) {
             return Response.json({ ok: false, error: "invalid_message" }, { status: 400 });
+          }
+
+          const { data: conversation, error: conversationError } = await auth.supabase
+            .from("conversations")
+            .select("id,user_a,user_b,status")
+            .eq("id", conversationId)
+            .maybeSingle();
+          if (conversationError || !conversation ||
+            (conversation.user_a !== auth.userId && conversation.user_b !== auth.userId)) {
+            return Response.json({ ok: false, error: "conversation_not_found" }, { status: 404 });
+          }
+          if (conversation.status !== "accepted") {
+            return Response.json({ ok: false, error: "conversation_not_accepted" }, { status: 403 });
+          }
+
+          const moderation = await moderateCommunityText({
+            text: content,
+            surface: "direct_message",
+            userId: auth.userId,
+          });
+          if (moderation.decision !== "allow") {
+            return Response.json(
+              { ok: false, error: moderation.error === "provider_unavailable" ? "moderation_unavailable" : "message_needs_review" },
+              { status: 422 },
+            );
           }
 
           const { data, error } = await auth.supabase
