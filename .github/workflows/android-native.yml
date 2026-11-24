@@ -82,23 +82,16 @@ jobs:
                   raise SystemExit("Account callback marker not found")
               text = text.replace(old, new, 1)
 
-          creator_button = '''                    Button(
-                        onClick = onCreatorAnalytics,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Icon(Icons.Default.TrendingUp, null, modifier = Modifier.size(19.dp))
-                        Text(
-                            "Abrir Analytics do criador",
-                            modifier = Modifier.padding(start = 8.dp),
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-          '''
           if '"Impulsionar um vídeo"' not in text:
-              if creator_button not in text:
-                  raise SystemExit("Creator analytics CTA marker not found")
-              text = text.replace(creator_button, creator_button + '''
+              creator_marker = '''                    }
+                }
+            }
+
+            SectionTitle(
+                title = "Área profissional / Empresa",'''
+              if creator_marker not in text:
+                  raise SystemExit("Creator analytics insertion point not found")
+              boost_button = '''                    }
                     OutlinedButton(
                         onClick = onBoost,
                         modifier = Modifier.fillMaxWidth(),
@@ -111,20 +104,19 @@ jobs:
                             fontWeight = FontWeight.Bold,
                         )
                     }
-          ''', 1)
+                }
+            }
 
-          company_profile = '''                    OutlinedButton(
-                        onClick = onProfile,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.Storefront, null)
-                        Text("Ver vitrine e perfil", modifier = Modifier.padding(start = 8.dp))
-                    }
-          '''
+            SectionTitle(
+                title = "Área profissional / Empresa",'''
+              text = text.replace(creator_marker, boost_button, 1)
+
           if '"Criar campanha patrocinada"' not in text:
-              if company_profile not in text:
-                  raise SystemExit("Company profile CTA marker not found")
-              text = text.replace(company_profile, '''                    OutlinedButton(
+              company_marker = '''                    OutlinedButton(
+                        onClick = onProfile,'''
+              if company_marker not in text:
+                  raise SystemExit("Company profile CTA insertion point not found")
+              boost_button = '''                    OutlinedButton(
                         onClick = onBoost,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -137,7 +129,9 @@ jobs:
                         )
                     }
 
-          ''' + company_profile, 1)
+                    OutlinedButton(
+                        onClick = onProfile,'''
+              text = text.replace(company_marker, boost_button, 1)
           account.write_text(text, encoding="utf-8")
 
           app_text = app.read_text(encoding="utf-8")
