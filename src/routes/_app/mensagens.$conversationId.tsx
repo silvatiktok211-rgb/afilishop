@@ -46,7 +46,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useServerFn } from "@tanstack/react-start";
-import { moderateChatMessage } from "@/lib/srv/chat-moderation.functions";
+import { preflightChatMessage } from "@/lib/srv/chat-moderation.functions";
 import { SharedProductCard } from "@/components/chat/SharedProductCard";
 import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 
@@ -104,7 +104,7 @@ function ChatPage() {
   const { conversationId } = Route.useParams();
   const { user, profile, loading: authLoading } = useAuth();
   const navigate = useNavigate();
-  const moderate = useServerFn(moderateChatMessage);
+  const preflightModeration = useServerFn(preflightChatMessage);
 
   const [conv, setConv] = useState<any>(null);
   const [other, setOther] = useState<any>(null);
@@ -458,32 +458,27 @@ function ChatPage() {
     }
     setSending(true);
     const content = input.trim().slice(0, 4000);
-    const { data, error } = await supabase
+    try {
+      await preflightModeration({ data: { conversationId, content } });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível verificar a mensagem.");
+      setSending(false);
+      return;
+    }
+    const { error } = await supabase
       .from("messages")
       .insert({
         conversation_id: conversationId,
         sender_id: user.id,
         content,
         reply_to_id: replyTo?.id ?? null,
-      })
-      .select("id")
-      .single();
+      });
     if (error) {
       toast.error(error.message.includes("bloqueado") ? "Não é possível enviar — usuário bloqueado." : error.message);
     } else {
       setInput("");
       setReplyTo(null);
       broadcastTyping(true);
-      if (data?.id) {
-        moderate({
-          data: {
-            messageId: data.id,
-            conversationId,
-            senderId: user.id,
-            content,
-          },
-        }).catch(() => {});
-      }
     }
     setSending(false);
   };
