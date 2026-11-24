@@ -81,7 +81,7 @@ export const Route = createFileRoute("/api/mobile/lives")({
 
           if (payload.action === "join") {
             const { data: live } = await supabaseAdmin.from("lives").select("*").eq("id", payload.liveId).maybeSingle();
-            if (!live || !live.is_live) return Response.json({ ok: false, error: "live_not_active" }, { status: 404 });
+            if (!live || !live.is_live || Date.parse(live.started_at) < Date.now() - 4 * 3600 * 1000) return Response.json({ ok: false, error: "live_not_active" }, { status: 404 });
             const uid = secureUid();
             const agora = await buildLiveToken(live.channel, uid, ROLE_SUBSCRIBER);
             const { data: membership } = await supabaseAdmin

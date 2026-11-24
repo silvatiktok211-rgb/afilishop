@@ -105,7 +105,7 @@ export const joinLive = createServerFn({ method: "POST" })
     if (!(await hasVerifiedAdultAccess(context.supabase,context.userId))) throw new Error("Este recurso exige 18 anos ou mais.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: live } = await supabaseAdmin.from("lives").select("*").eq("id", data.liveId).maybeSingle();
-    if (!live || !live.is_live) throw new Error("Live não está mais no ar");
+    if (!live || !live.is_live || Date.parse(live.started_at) < Date.now() - 4 * 3600 * 1000) throw new Error("Live não está mais no ar");
     const uid = secureUid();
     const { appId, token } = await buildLiveToken(live.channel, uid, ROLE_SUBSCRIBER);
     const newCount = (live.viewers_count || 0) + 1;
