@@ -9,6 +9,7 @@ import {
   MessageCircle,
   RefreshCw,
   Share2,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -146,6 +147,39 @@ function AdminVideoMetrics() {
       shares: Number(v.shares_count || 0),
       saves: Number(v.saves_count || 0),
     });
+  };
+
+  const [deleteVideo, setDeleteVideo] = useState<VideoRow | null>(null);
+  const [deleteReason, setDeleteReason] = useState("Conteúdo inadequado para a plataforma");
+  const [deletingVideo, setDeletingVideo] = useState(false);
+
+  const confirmDelete = async () => {
+    if (!deleteVideo) return;
+    const reason = deleteReason.trim();
+    if (!reason) {
+      toast.error("Informe o motivo da remoção");
+      return;
+    }
+    setDeletingVideo(true);
+    const { error } = await supabase.rpc("admin_delete_video", {
+      _video_id: deleteVideo.id,
+      _reason: reason,
+    });
+    if (error) {
+      setDeletingVideo(false);
+      toast.error(error.message);
+      return;
+    }
+    const marker = "/storage/v1/object/public/videos/";
+    const idx = deleteVideo.video_url.indexOf(marker);
+    if (idx !== -1) {
+      const path = decodeURIComponent(deleteVideo.video_url.slice(idx + marker.length).split("?")[0] ?? "");
+      if (path) void supabase.storage.from("videos").remove([path]);
+    }
+    setRows((prev) => (prev ?? []).filter((item) => item.id !== deleteVideo.id));
+    setDeletingVideo(false);
+    setDeleteVideo(null);
+    toast.success("Vídeo excluído do site e do aplicativo");
   };
 
   const saveMetrics = async () => {
@@ -301,11 +335,49 @@ function AdminVideoMetrics() {
                 >
                   <BarChart3 className="h-4 w-4" />
                 </Button>
+                <Button
+                  size="icon"
+                  variant="destructive"
+                  className="shrink-0"
+                  aria-label="Excluir vídeo"
+                  onClick={() => setDeleteVideo(row)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
               </div>
             </article>
           ))}
         </div>
       )}
+
+      <Dialog open={!!deleteVideo} onOpenChange={(o) => !o && !deletingVideo && setDeleteVideo(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Excluir vídeo?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            O vídeo de {deleteVideo?.author_name || "usuário"} será removido do site e do aplicativo
+            permanentemente. O autor será avisado com o motivo.
+          </p>
+          <div className="space-y-1.5">
+            <Label htmlFor="delete-reason">Motivo</Label>
+            <Input
+              id="delete-reason"
+              value={deleteReason}
+              maxLength={500}
+              onChange={(e) => setDeleteReason(e.target.value)}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" disabled={deletingVideo} onClick={() => setDeleteVideo(null)}>
+              Cancelar
+            </Button>
+            <Button variant="destructive" disabled={deletingVideo} onClick={() => void confirmDelete()}>
+              {deletingVideo ? "Excluindo..." : "Excluir"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!metricsVideo} onOpenChange={(o) => !o && setMetricsVideo(null)}>
         <DialogContent className="max-w-sm">
