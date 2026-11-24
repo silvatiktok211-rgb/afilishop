@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { addVideoComment } from "@/lib/srv/comments.functions";
 import { Link } from "@tanstack/react-router";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { supabase } from "@/integrations/supabase/client";
@@ -32,6 +34,7 @@ export function CommentsSheet({
   onOpenChange: (o: boolean) => void;
 }) {
   const { user, isAdmin } = useAuth();
+  const publishComment = useServerFn(addVideoComment);
   const [items, setItems] = useState<Comment[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -87,14 +90,19 @@ export function CommentsSheet({
     if (!user) return toast.error("Faça login");
     if (!text.trim() || !videoId) return;
     setBusy(true);
-    const { error } = await supabase.from("video_comments").insert({
-      video_id: videoId,
-      user_id: user.id,
-      content: text.trim(),
-      parent_id: replyTo?.id ?? null,
-    });
+    try {
+      await publishComment({
+        data: {
+          videoId,
+          content: text.trim(),
+          parentId: replyTo?.id ?? null,
+        },
+      });
+    } catch (error) {
+      setBusy(false);
+      return toast.error(error instanceof Error ? error.message : "Não foi possível publicar o comentário.");
+    }
     setBusy(false);
-    if (error) return toast.error(error.message);
     setText("");
     setReplyTo(null);
     load();
