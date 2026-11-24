@@ -83,34 +83,26 @@ jobs:
               text = text.replace(old, new, 1)
 
           if '"Impulsionar um vídeo"' not in text:
-              creator_marker = '''                    }
-                }
-            }
-
-            SectionTitle(
+              creator_marker = '''            SectionTitle(
                 title = "Área profissional / Empresa",'''
               if creator_marker not in text:
                   raise SystemExit("Creator analytics insertion point not found")
-              boost_button = '''                    }
-                    OutlinedButton(
-                        onClick = onBoost,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Icon(Icons.Default.RocketLaunch, null, modifier = Modifier.size(19.dp))
-                        Text(
-                            "Impulsionar um vídeo",
-                            modifier = Modifier.padding(start = 8.dp),
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
+              boost_button = '''            OutlinedButton(
+                onClick = onBoost,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Icon(Icons.Default.RocketLaunch, null, modifier = Modifier.size(19.dp))
+                Text(
+                    "Impulsionar um vídeo",
+                    modifier = Modifier.padding(start = 8.dp),
+                    fontWeight = FontWeight.Bold,
+                )
             }
 
             SectionTitle(
                 title = "Área profissional / Empresa",'''
               text = text.replace(creator_marker, boost_button, 1)
-
           if '"Criar campanha patrocinada"' not in text:
               company_marker = '''                    OutlinedButton(
                         onClick = onProfile,'''
