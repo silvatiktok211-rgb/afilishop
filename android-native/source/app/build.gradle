@@ -1,3 +1,4 @@
+// Canonical 1.4.24 preview build: versionCode 24; android-native.yml validates the packaged identity.
 import groovy.json.JsonSlurper
 
 plugins {
