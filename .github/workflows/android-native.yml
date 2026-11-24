@@ -63,7 +63,7 @@ jobs:
                     )
                 }
             }
-'''
+          '''
               text = text.replace(marker, route + marker, 1)
           app.write_text(text, encoding="utf-8")
 
@@ -94,7 +94,7 @@ jobs:
                             fontWeight = FontWeight.Bold,
                         )
                     }
-'''
+          '''
           if '"Impulsionar um vídeo"' not in text:
               if creator_button not in text:
                   raise SystemExit("Creator analytics CTA marker not found")
@@ -111,7 +111,7 @@ jobs:
                             fontWeight = FontWeight.Bold,
                         )
                     }
-''', 1)
+          ''', 1)
 
           company_profile = '''                    OutlinedButton(
                         onClick = onProfile,
@@ -120,7 +120,7 @@ jobs:
                         Icon(Icons.Default.Storefront, null)
                         Text("Ver vitrine e perfil", modifier = Modifier.padding(start = 8.dp))
                     }
-'''
+          '''
           if '"Criar campanha patrocinada"' not in text:
               if company_profile not in text:
                   raise SystemExit("Company profile CTA marker not found")
@@ -137,7 +137,7 @@ jobs:
                         )
                     }
 
-''' + company_profile, 1)
+          ''' + company_profile, 1)
           account.write_text(text, encoding="utf-8")
 
           app_text = app.read_text(encoding="utf-8")
