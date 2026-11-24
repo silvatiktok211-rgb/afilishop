@@ -1178,7 +1178,23 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun sendMessage(conversationId: String, senderId: String, content: String): Boolean {
         if (!configured || conversationId.isBlank() || senderId.isBlank() || content.isBlank()) return false
-        return postTable("messages", ChatMessageInsert(conversationId, senderId, content))
+        val current = session ?: sessionStore.read() ?: return false
+        if (current.user?.id != senderId) return false
+        val apiBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (apiBaseUrl.isBlank()) return false
+        return runCatching {
+            val response = client.post("$apiBaseUrl/api/mobile/community") {
+                header("apikey", anonKey)
+                bearerAuth(current.accessToken)
+                header("Content-Type", "application/json")
+                setBody(mapOf(
+                    "action" to "send_message",
+                    "conversationId" to conversationId,
+                    "content" to content.trim(),
+                ))
+            }
+            response.status.value in 200..299
+        }.getOrDefault(false)
     }
 
     suspend fun listLiveRooms(): List<LiveRoom> {
