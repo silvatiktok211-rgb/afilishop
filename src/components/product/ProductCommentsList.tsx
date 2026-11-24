@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { addProductComment } from "@/lib/product-detail.functions";
 import { AnimatePresence, motion } from "framer-motion";
 import { Heart, ImagePlus, MessageCircle, Pin, Send, Trash2 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
@@ -58,6 +60,7 @@ function CommentComposer({
   compact?: boolean;
 }) {
   const { user } = useAuth();
+  const publishComment = useServerFn(addProductComment);
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,14 +72,14 @@ function CommentComposer({
     try {
       let imageUrl: string | null = null;
       if (file) imageUrl = await uploadProductMedia(file, user.id);
-      const { error } = await supabase.from("product_comments").insert({
-        product_id: productId,
-        user_id: user.id,
-        parent_id: parentId ?? null,
-        content: text.trim(),
-        image_url: imageUrl,
+      await publishComment({
+        data: {
+          productId,
+          parentId: parentId ?? null,
+          content: text.trim(),
+          imageUrl,
+        },
       });
-      if (error) throw new Error(error.message);
       setText("");
       setFile(null);
       onDone();
