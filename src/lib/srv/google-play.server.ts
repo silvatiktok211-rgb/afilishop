@@ -12,6 +12,15 @@ type GoogleSubscription = {
   }>;
 };
 
+type GoogleProductPurchase = {
+  purchaseState?: number;
+  consumptionState?: number;
+  acknowledgementState?: number;
+  orderId?: string;
+  purchaseTimeMillis?: string;
+  purchaseType?: number;
+};
+
 const PLAY_SCOPE = "https://www.googleapis.com/auth/androidpublisher";
 const PLAY_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const ACTIVE_STATES = new Set([
@@ -92,5 +101,32 @@ export async function verifyGooglePlaySubscription(purchaseToken: string, expect
     expiresAt: expiresAt!.toISOString(),
     orderId: purchase.latestOrderId || null,
     autoRenewing: Boolean(lineItem.autoRenewingPlan?.autoRenewEnabled),
+  };
+}
+
+/**
+ * Valida uma compra avulsa INAPP antes de ativar um impulsionamento. O produto
+ * é consumido pelo Android somente depois que esta validação server-side passa.
+ */
+export async function verifyGooglePlayProduct(purchaseToken: string, expectedSku: string) {
+  const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME;
+  if (!packageName) throw new Error("Nome do pacote Google Play não configurado no servidor.");
+  if (!expectedSku) throw new Error("SKU de impulsionamento inválido.");
+
+  const accessToken = await getGoogleAccessToken();
+  const endpoint = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/purchases/products/${encodeURIComponent(expectedSku)}/tokens/${encodeURIComponent(purchaseToken)}`;
+  const response = await fetch(endpoint, {
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  const purchase = await response.json().catch(() => ({})) as GoogleProductPurchase;
+  if (!response.ok) throw new Error("A compra avulsa não foi validada pelo Google Play.");
+  if (purchase.purchaseState !== 0) throw new Error("A compra ainda não está concluída.");
+  if (purchase.consumptionState === 1) throw new Error("Esta compra já foi consumida.");
+
+  return {
+    orderId: purchase.orderId || null,
+    purchaseTimeMillis: purchase.purchaseTimeMillis || null,
+    acknowledgementState: purchase.acknowledgementState ?? null,
   };
 }

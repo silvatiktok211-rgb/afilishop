@@ -19,6 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Favorite
@@ -27,7 +30,6 @@ import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -107,6 +110,12 @@ fun NotificationsScreen(
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
             }
+            return
+        }
+
+        // Compatibilidade com avisos antigos de ativação que foram salvos sem link.
+        if (notification.type == "admin" && notification.title.contains("plano", ignoreCase = true)) {
+            onNavigate("vip")
         }
     }
 
@@ -116,14 +125,20 @@ fun NotificationsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Notificações", fontWeight = FontWeight.Bold)
-                        if (unreadCount > 0) {
-                            Text(
-                                "$unreadCount não ${if (unreadCount == 1) "lida" else "lidas"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+                        Text("Notificações", fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            if (unreadCount > 0) {
+                                "$unreadCount ${if (unreadCount == 1) "nova" else "novas"}"
+                            } else {
+                                "Tudo em dia"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (unreadCount > 0) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
                     }
                 },
                 navigationIcon = {
@@ -133,13 +148,9 @@ fun NotificationsScreen(
                 },
                 actions = {
                     if (unreadCount > 0) {
-                        TextButton(
-                            onClick = {
-                                viewModel.markAllNotificationsRead()
-                            },
-                        ) {
+                        TextButton(onClick = viewModel::markAllNotificationsRead) {
                             Icon(Icons.Default.DoneAll, null, modifier = Modifier.size(18.dp))
-                            Text("Todas", modifier = Modifier.padding(start = 4.dp))
+                            Text("Ler todas", modifier = Modifier.padding(start = 5.dp))
                         }
                     }
                 },
@@ -176,8 +187,8 @@ fun NotificationsScreen(
 
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(inner),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 item(key = "native-push-status") {
                     PushRegistrationCard()
@@ -207,13 +218,17 @@ private fun NotificationCard(
 ) {
     val unread = !notification.isRead
     val icon = notificationIcon(notification.type)
+    val actionLabel = notificationActionLabel(notification)
+    val actionable = actionLabel != null
 
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
-        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (actionable) Modifier.clickable(onClick = onOpen) else Modifier),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (unread) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f)
             } else {
                 MaterialTheme.colorScheme.surface
             },
@@ -221,24 +236,25 @@ private fun NotificationCard(
         elevation = CardDefaults.cardElevation(defaultElevation = if (unread) 1.dp else 0.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(
-                        if (unread) MaterialTheme.colorScheme.primary
+                        if (unread) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                         else MaterialTheme.colorScheme.surfaceVariant,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     icon,
-                    null,
-                    tint = if (unread) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    contentDescription = null,
+                    tint = if (unread) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(21.dp),
                 )
             }
@@ -247,8 +263,9 @@ private fun NotificationCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         notification.title,
+                        style = MaterialTheme.typography.bodyLarge,
                         fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
@@ -259,6 +276,7 @@ private fun NotificationCard(
                         modifier = Modifier.padding(start = 8.dp),
                     )
                 }
+
                 notification.body?.takeIf { it.isNotBlank() }?.let {
                     Text(
                         it,
@@ -269,28 +287,82 @@ private fun NotificationCard(
                         modifier = Modifier.padding(top = 3.dp),
                     )
                 }
-                if (unread) {
-                    Text(
-                        "Nova",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 5.dp),
-                    )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (unread) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.11f),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                                )
+                                Text(
+                                    "Nova",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(start = 5.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Box(Modifier.weight(1f))
+
+                    if (actionLabel != null) {
+                        TextButton(
+                            onClick = onOpen,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(actionLabel, fontWeight = FontWeight.Bold)
+                            Icon(
+                                Icons.Default.ArrowForward,
+                                contentDescription = null,
+                                modifier = Modifier.padding(start = 4.dp).size(16.dp),
+                            )
+                        }
+                    }
                 }
             }
 
             if (!notification.isSystemProtected) {
-                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                     Icon(
                         Icons.Default.Delete,
                         "Apagar notificação",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        modifier = Modifier.size(17.dp),
                     )
                 }
             }
         }
+    }
+}
+
+private fun notificationActionLabel(notification: NotificationItem): String? {
+    val hasTarget = !notification.productId.isNullOrBlank() || !notification.link.isNullOrBlank()
+    return when (notification.type) {
+        "new_message" -> if (hasTarget) "Abrir conversa" else null
+        "video_like", "video_comment", "video_reply", "video_save" -> if (hasTarget) "Ver vídeo" else null
+        "live_started" -> if (hasTarget) "Assistir" else null
+        "promo", "favorite_discount", "price_drop", "price_reduction" -> if (hasTarget) "Ver produto" else null
+        "follow" -> if (hasTarget) "Ver perfil" else null
+        "admin" -> when {
+            hasTarget -> "Ver detalhes"
+            notification.title.contains("plano", ignoreCase = true) -> "Ver plano"
+            else -> null
+        }
+        else -> if (hasTarget) "Ver" else null
     }
 }
 
@@ -299,6 +371,7 @@ private fun notificationIcon(type: String?): ImageVector = when (type) {
     "price_drop", "price_reduction" -> Icons.Default.TrendingDown
     "follow" -> Icons.Default.PersonAdd
     "video_like" -> Icons.Default.Favorite
+    "video_save" -> Icons.Default.Bookmark
     "video_comment", "video_reply", "new_message" -> Icons.Default.ChatBubbleOutline
     "live_started" -> Icons.Default.Radio
     else -> Icons.Default.NotificationsNone

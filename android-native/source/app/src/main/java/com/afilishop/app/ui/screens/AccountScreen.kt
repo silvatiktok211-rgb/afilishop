@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.BusinessCenter
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Inventory2
@@ -66,6 +67,9 @@ fun AccountScreen(
     padding: PaddingValues,
     onLogin: () -> Unit,
     onProfile: () -> Unit,
+    onCreatorAnalytics: () -> Unit,
+    onCompanyAnalytics: () -> Unit,
+    onBoost: () -> Unit,
     onNotifications: () -> Unit,
     onCommunity: () -> Unit,
     onLives: () -> Unit,
@@ -332,10 +336,31 @@ fun AccountScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
+
+                    Button(
+                        onClick = onCreatorAnalytics,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Icon(Icons.Default.TrendingUp, null, modifier = Modifier.size(19.dp))
+                        Text(
+                            "Abrir Analytics do criador",
+                            modifier = Modifier.padding(start = 8.dp),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
 
-            SectionTitle(
+                        OutlinedButton(
+                onClick = onBoost,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Icon(Icons.Default.RocketLaunch, null, modifier = Modifier.size(19.dp))
+                Text("Impulsionar um vídeo", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)
+            }
+SectionTitle(
                 title = "Área profissional / Empresa",
                 subtitle = "Conteúdo comercial e catálogo sem misturar com sua conta pessoal",
             )
@@ -414,7 +439,28 @@ fun AccountScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    OutlinedButton(
+                    Button(
+                        onClick = onCompanyAnalytics,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Icon(Icons.Default.BusinessCenter, null)
+                        Text(
+                            "Abrir painel da empresa",
+                            modifier = Modifier.padding(start = 8.dp),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                                        OutlinedButton(
+                        onClick = onBoost,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Icon(Icons.Default.RocketLaunch, null)
+                        Text("Criar campanha patrocinada", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)
+                    }
+OutlinedButton(
                         onClick = onProfile,
                         modifier = Modifier.fillMaxWidth(),
                     ) {

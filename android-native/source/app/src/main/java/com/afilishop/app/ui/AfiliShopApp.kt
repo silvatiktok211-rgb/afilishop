@@ -43,7 +43,9 @@ import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.CommunityScreen
+import com.afilishop.app.ui.screens.CompanyAnalyticsScreen
 import com.afilishop.app.ui.screens.ConversationScreen
+import com.afilishop.app.ui.screens.CreatorAnalyticsScreen
 import com.afilishop.app.ui.screens.ExploreScreen
 import com.afilishop.app.ui.screens.EditProfileSettingsScreen
 import com.afilishop.app.ui.screens.FavoritesScreen
@@ -59,6 +61,7 @@ import com.afilishop.app.ui.screens.SettingsScreen
 import com.afilishop.app.ui.screens.StoreScreen
 import com.afilishop.app.ui.screens.TermsScreen
 import com.afilishop.app.ui.screens.UploadScreen
+import com.afilishop.app.ui.screens.VideoBoostScreen
 import com.afilishop.app.ui.screens.VideosScreen
 import com.afilishop.app.ui.screens.VipAssistantScreen
 import com.afilishop.app.ui.screens.VipScreen
@@ -82,7 +85,6 @@ fun AfiliShopApp(
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val bottomRoutes = setOf("home", "videos", "upload", "vip", "account")
     val loginRequiredBottomRoutes = setOf("upload", "vip")
-    // A mesma função effective_tier do site decide VIP, expiração e papéis.
     val hasVipFeatureAccess = state.effectiveTier >= 1
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
@@ -345,6 +347,9 @@ fun AfiliShopApp(
                         navController.navigate("login")
                     },
                     onProfile = { navController.navigate("profile") },
+                    onCreatorAnalytics = { navController.navigate("creator-analytics") },
+                    onCompanyAnalytics = { navController.navigate("company-analytics") },
+                    onBoost = { navController.navigate("video-boost") },
                     onNotifications = { navController.navigate("notifications") },
                     onCommunity = { navController.navigate("community") },
                     onLives = { navController.navigate("lives") },
@@ -354,6 +359,51 @@ fun AfiliShopApp(
                     onSettings = { navController.navigate("settings") },
                 )
             }
+            composable("creator-analytics") {
+                if (state.user == null) {
+                    LaunchedEffect("creator-analytics-login-required") {
+                        pendingPrivateRoute = "creator-analytics"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    CreatorAnalyticsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onVideo = { userId, videoId ->
+                            navController.navigate("creator-videos/$userId/$videoId")
+                        },
+                    )
+                }
+            }
+            composable("company-analytics") {
+                if (state.user == null) {
+                    LaunchedEffect("company-analytics-login-required") {
+                        pendingPrivateRoute = "company-analytics"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    CompanyAnalyticsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+            composable("video-boost") {
+      if (state.user == null) {
+          LaunchedEffect("video-boost-login-required") {
+              pendingPrivateRoute = "video-boost"
+              navController.navigate("login") { launchSingleTop = true }
+          }
+      } else {
+          VideoBoostScreen(
+              viewModel = viewModel,
+              padding = padding,
+              onBack = { navController.popBackStack() },
+          )
+      }
+  }
             composable("settings") {
                 if (state.user == null) {
                     LaunchedEffect("settings-login-required") {
