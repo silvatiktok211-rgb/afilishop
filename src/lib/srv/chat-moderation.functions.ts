@@ -112,3 +112,45 @@ export const moderateChatMessage = createServerFn({ method: "POST" })
 
     return { flagged: true, severity: verdict.severity, category: verdict.category };
   });
+
+
+const PreflightInput = z.object({
+  conversationId: z.string().uuid(),
+  content: z.string().trim().min(1).max(4000),
+});
+
+export const preflightChatMessage = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) => PreflightInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: conversation, error } = await context.supabase
+      .from("conversations")
+      .select("id,user_a,user_b,status")
+      .eq("id", data.conversationId)
+      .maybeSingle();
+
+    if (error || !conversation ||
+      (conversation.user_a !== context.userId && conversation.user_b !== context.userId)) {
+      throw new Error("Conversa não encontrada ou acesso não permitido.");
+    }
+
+    if (conversation.status !== "accepted") {
+      throw new Error("Aceite a solicitação de conversa antes de enviar mensagens.");
+    }
+
+    const moderation = await moderateCommunityText({
+      text: data.content,
+      surface: "direct_message",
+      userId: context.userId,
+    });
+
+    if (moderation.decision !== "allow") {
+      throw new Error(
+        moderation.error === "provider_unavailable"
+          ? "A verificação de segurança está temporariamente indisponível. Tente novamente."
+          : "Sua mensagem não foi enviada porque precisa passar por uma revisão de segurança.",
+      );
+    }
+
+    return { allowed: true as const };
+  });
