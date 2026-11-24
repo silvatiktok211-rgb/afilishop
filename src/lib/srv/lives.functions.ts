@@ -83,11 +83,7 @@ export const startLive = createServerFn({ method: "POST" })
       }
     }
 
-    await supabaseAdmin
-      .from("lives")
-      .update({ is_live: false, ended_at: new Date().toISOString() })
-      .eq("host_id", userId)
-      .eq("is_live", true);
+    await supabaseAdmin.from("lives").delete().eq("host_id", userId);
 
     const channel = secureChannel(userId);
     const { data: row, error } = await supabaseAdmin
@@ -144,11 +140,10 @@ export const endLive = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ liveId: z.string().uuid() }).parse(input))
   .handler(async ({ context, data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin
-      .from("lives")
-      .update({ is_live: false, ended_at: new Date().toISOString() })
-      .eq("id", data.liveId)
-      .eq("host_id", context.userId);
+    // Ended lives leave no history; admins may end anyone's live.
+    let q = supabaseAdmin.from("lives").delete().eq("id", data.liveId);
+    if (!(await isAdmin(context.supabase, context.userId))) q = q.eq("host_id", context.userId);
+    const { error } = await q;
     if (error) throw error;
     return { ok: true };
   });
@@ -159,6 +154,7 @@ export const listActiveLives = createServerFn({ method: "GET" }).handler(async (
     .from("lives")
     .select("*")
     .eq("is_live", true)
+    .gte("started_at", new Date(Date.now() - TOKEN_TTL_SECONDS * 1000).toISOString())
     .order("started_at", { ascending: false })
     .limit(40);
   const list = lives || [];

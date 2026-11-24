@@ -65,7 +65,7 @@ export const Route = createFileRoute("/api/mobile/lives")({
               return Response.json({ ok: false, error: "live_permission_required" }, { status: 403 });
             }
 
-            await supabaseAdmin.from("lives").update({ is_live: false, ended_at: new Date().toISOString() }).eq("host_id", userId).eq("is_live", true);
+            await supabaseAdmin.from("lives").delete().eq("host_id", userId);
             const channel = secureChannel(userId);
             const { data: live, error } = await supabaseAdmin
               .from("lives")
@@ -112,7 +112,10 @@ export const Route = createFileRoute("/api/mobile/lives")({
           }
 
           if (payload.action === "end") {
-            const { error } = await supabaseAdmin.from("lives").update({ is_live: false, ended_at: new Date().toISOString() }).eq("id", payload.liveId).eq("host_id", userId);
+            const { data: adminRole } = await supabase.from("user_roles").select("role").eq("user_id", userId).eq("role", "admin").maybeSingle();
+            let del = supabaseAdmin.from("lives").delete().eq("id", payload.liveId);
+            if (adminRole?.role !== "admin") del = del.eq("host_id", userId);
+            const { error } = await del;
             if (error) throw error;
             return Response.json({ ok: true });
           }
