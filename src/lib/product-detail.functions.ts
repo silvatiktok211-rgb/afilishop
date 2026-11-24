@@ -143,10 +143,15 @@ export const listProductComments = createServerFn({ method: "GET" })
 
 export const addProductComment = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ productId: z.string().uuid(), content: z.string().min(1).max(1000), rating: z.number().min(1).max(5) }).parse(input))
+  .inputValidator((input: unknown) => z.object({ productId: z.string().uuid(), content: z.string().max(1000).default(""), rating: z.number().min(1).max(5).nullable().optional(), parentId: z.string().uuid().nullable().optional(), imageUrl: z.string().url().nullable().optional() }).parse(input))
   .handler(async ({ data, context }) => {
-    const moderation = await moderateCommunityText({
+    if (!data.content.trim() && !data.imageUrl) throw new Error("Escreva um comentário ou selecione uma foto.");
+    const moderation = data.content.trim() ? await moderateCommunityText({
       text: data.content,
+      surface: "comment",
+      userId: context.userId,
+    }) : { decision: "allow" as const };
+    if (moderation.decision !== "allow") {
       surface: "comment",
       userId: context.userId,
     });
@@ -157,7 +162,9 @@ export const addProductComment = createServerFn({ method: "POST" })
       product_id: data.productId,
       user_id: context.userId,
       content: data.content,
-      rating: data.rating,
+      rating: data.rating ?? null,
+      parent_id: data.parentId ?? null,
+      image_url: data.imageUrl ?? null,
     });
     if (error) throw new Error(error.message);
     return { ok: true };
