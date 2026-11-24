@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
+import { moderateCommunityText } from "@/lib/srv/openai-moderation.server";
 
 const commentSchema = z.object({
   productId: z.string().uuid(),
@@ -15,6 +16,8 @@ export const addComment = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => commentSchema.parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    const moderation = await moderateCommunityText({ text: data.content, surface: "comment", userId });
+    if (moderation.decision !== "allow") throw new Error("Seu comentário foi encaminhado para revisão por conter conteúdo que pode violar as regras da comunidade.");
     const { error } = await supabase.from("product_comments").insert({
       product_id: data.productId,
       user_id: userId,
@@ -80,6 +83,35 @@ export const deleteComment = createServerFn({ method: "POST" })
     if (comment?.user_id !== userId && !role) throw new Error("Forbidden");
 
     const { error } = await supabase.from("product_comments").delete().eq("id", data.commentId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+
+const videoCommentSchema = z.object({
+  videoId: z.string().uuid(),
+  content: z.string().trim().min(1).max(500),
+  parentId: z.string().uuid().nullable().optional(),
+});
+
+export const addVideoComment = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) => videoCommentSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const moderation = await moderateCommunityText({
+      text: data.content,
+      surface: "comment",
+      userId: context.userId,
+    });
+    if (moderation.decision !== "allow") {
+      throw new Error("Seu comentário foi encaminhado para revisão por conter conteúdo que pode violar as regras da comunidade.");
+    }
+    const { error } = await context.supabase.from("video_comments").insert({
+      video_id: data.videoId,
+      user_id: context.userId,
+      content: data.content,
+      parent_id: data.parentId ?? null,
+    });
     if (error) throw new Error(error.message);
     return { ok: true };
   });
