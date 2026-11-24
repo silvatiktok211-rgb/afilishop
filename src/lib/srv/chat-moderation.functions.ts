@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
+import { moderateCommunityText } from "@/lib/srv/openai-moderation.server";
 
 const Input = z.object({
   messageId: z.string().uuid(),
@@ -51,52 +52,25 @@ export const moderateChatMessage = createServerFn({ method: "POST" })
     const senderId = context.userId;
     const content = message.content;
 
-    // Fast path: heuristics
+    // Heurística local continua como fallback rápido; OpenAI classifica o restante.
     let verdict: Verdict | null = quickHeuristics(content);
-
-    // AI path (only for non-trivial / longer messages, to save credits)
-    if (!verdict && content.trim().length >= 12) {
-      const key = process.env.LOVABLE_API_KEY;
-      if (key) {
-        try {
-          const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Lovable-API-Key": key,
-            },
-            body: JSON.stringify({
-              model: "google/gemini-3-flash-preview",
-              messages: [
-                {
-                  role: "system",
-                  content:
-                    "Você é um moderador de chat. Classifique a mensagem do usuário e responda APENAS com JSON válido no formato: {\"flagged\":bool,\"severity\":\"low|medium|high\",\"category\":\"ofensa|assedio|golpe|spam|conteudo_sexual|nenhum\",\"reason\":\"curto\"}. Marque flagged=true apenas para: ofensas graves, assédio, golpes/pedidos de dinheiro suspeitos, spam claro, ou conteúdo sexual explícito.",
-                },
-                { role: "user", content },
-              ],
-              response_format: { type: "json_object" },
-              temperature: 0.1,
-            }),
-          });
-          if (resp.ok) {
-            const json = await resp.json();
-            const txt = json?.choices?.[0]?.message?.content;
-            if (txt) {
-              const parsed = JSON.parse(txt);
-              if (parsed?.flagged) {
-                verdict = {
-                  flagged: true,
-                  severity: ["low", "medium", "high"].includes(parsed.severity) ? parsed.severity : "medium",
-                  category: String(parsed.category || "nenhum").slice(0, 40),
-                  reason: String(parsed.reason || "").slice(0, 240),
-                };
-              }
-            }
-          }
-        } catch (e) {
-          console.error("[moderation] AI error", e);
-        }
+    if (!verdict) {
+      const ai = await moderateCommunityText({
+        text: content,
+        surface: "direct_message",
+        userId: senderId,
+        contentId: messageId,
+      });
+      if (ai.decision !== "allow") {
+        const severity = ai.decision === "block" ? "high" : "medium";
+        verdict = {
+          flagged: true,
+          severity,
+          category: ai.categories[0] || "revisao_openai",
+          reason: ai.error
+            ? "A moderação automática não pôde concluir a análise; encaminhada para revisão."
+            : `Conteúdo sinalizado pela moderação OpenAI: ${ai.categories.join(", ") || "revisão necessária"}`,
+        };
       }
     }
 
