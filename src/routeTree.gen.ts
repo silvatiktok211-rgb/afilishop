@@ -67,6 +67,7 @@ import { Route as ApiMobileAdminRouteImport } from './routes/api/mobile/admin'
 import { Route as ApiMobileBootstrapRouteImport } from './routes/api/mobile/bootstrap'
 import { Route as ApiMobileCommunityRouteImport } from './routes/api/mobile/community'
 import { Route as ApiMobileLivesRouteImport } from './routes/api/mobile/lives'
+import { Route as ApiPublicAiModerationRouteImport } from './routes/api/public/ai-moderation'
 import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-push'
 import { Route as ApiWebhooksDiditRouteImport } from './routes/api/webhooks/didit'
 import { Route as AppAdminIntegracoesMlRouteImport } from './routes/_app/admin/integracoes.ml'
@@ -373,6 +374,11 @@ const ApiMobileLivesRoute = ApiMobileLivesRouteImport.update({
   path: '/api/mobile/lives',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicAiModerationRoute = ApiPublicAiModerationRouteImport.update({
+  id: '/api/public/ai-moderation',
+  path: '/api/public/ai-moderation',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicSendPushRoute = ApiPublicSendPushRouteImport.update({
   id: '/api/public/send-push',
   path: '/api/public/send-push',
@@ -494,6 +500,7 @@ export interface FileRoutesByFullPath {
   '/api/mobile/bootstrap': typeof ApiMobileBootstrapRoute
   '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
+  '/api/public/ai-moderation': typeof ApiPublicAiModerationRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
   '/admin/': typeof AppAdminIndexRoute
@@ -564,6 +571,7 @@ export interface FileRoutesByTo {
   '/api/mobile/bootstrap': typeof ApiMobileBootstrapRoute
   '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
+  '/api/public/ai-moderation': typeof ApiPublicAiModerationRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
   '/admin': typeof AppAdminIndexRoute
@@ -637,6 +645,7 @@ export interface FileRoutesById {
   '/api/mobile/bootstrap': typeof ApiMobileBootstrapRoute
   '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
+  '/api/public/ai-moderation': typeof ApiPublicAiModerationRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
   '/_app/admin/': typeof AppAdminIndexRoute
@@ -710,6 +719,7 @@ export interface FileRouteTypes {
     | '/api/mobile/bootstrap'
     | '/api/mobile/community'
     | '/api/mobile/lives'
+    | '/api/public/ai-moderation'
     | '/api/public/send-push'
     | '/api/webhooks/didit'
     | '/admin/'
@@ -780,6 +790,7 @@ export interface FileRouteTypes {
     | '/api/mobile/bootstrap'
     | '/api/mobile/community'
     | '/api/mobile/lives'
+    | '/api/public/ai-moderation'
     | '/api/public/send-push'
     | '/api/webhooks/didit'
     | '/admin'
@@ -852,6 +863,7 @@ export interface FileRouteTypes {
     | '/api/mobile/bootstrap'
     | '/api/mobile/community'
     | '/api/mobile/lives'
+    | '/api/public/ai-moderation'
     | '/api/public/send-push'
     | '/api/webhooks/didit'
     | '/_app/admin/'
@@ -890,6 +902,7 @@ export interface RootRouteChildren {
   ApiMobileBootstrapRoute: typeof ApiMobileBootstrapRoute
   ApiMobileCommunityRoute: typeof ApiMobileCommunityRoute
   ApiMobileLivesRoute: typeof ApiMobileLivesRoute
+  ApiPublicAiModerationRoute: typeof ApiPublicAiModerationRoute
   ApiPublicSendPushRoute: typeof ApiPublicSendPushRoute
   ApiWebhooksDiditRoute: typeof ApiWebhooksDiditRoute
   ApiMobileBillingActivateRoute: typeof ApiMobileBillingActivateRoute
@@ -1308,6 +1321,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMobileLivesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/ai-moderation': {
+      id: '/api/public/ai-moderation'
+      path: '/api/public/ai-moderation'
+      fullPath: '/api/public/ai-moderation'
+      preLoaderRoute: typeof ApiPublicAiModerationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/send-push': {
       id: '/api/public/send-push'
       path: '/api/public/send-push'
@@ -1538,6 +1558,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMobileBootstrapRoute: ApiMobileBootstrapRoute,
   ApiMobileCommunityRoute: ApiMobileCommunityRoute,
   ApiMobileLivesRoute: ApiMobileLivesRoute,
+  ApiPublicAiModerationRoute: ApiPublicAiModerationRoute,
   ApiPublicSendPushRoute: ApiPublicSendPushRoute,
   ApiWebhooksDiditRoute: ApiWebhooksDiditRoute,
   ApiMobileBillingActivateRoute: ApiMobileBillingActivateRoute,

@@ -119,6 +119,138 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_moderation_events: {
+        Row: {
+          action: string
+          author_id: string | null
+          categories: string[]
+          confidence: number | null
+          content_hash: string
+          content_id: string
+          content_type: string
+          cost_usd: number
+          created_at: string
+          error: string | null
+          excerpt: string | null
+          id: string
+          input_tokens: number
+          model: string | null
+          output_tokens: number
+          provider: string | null
+          reason: string | null
+          reused_from: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          risk_level: string | null
+          status: string
+        }
+        Insert: {
+          action?: string
+          author_id?: string | null
+          categories?: string[]
+          confidence?: number | null
+          content_hash: string
+          content_id: string
+          content_type: string
+          cost_usd?: number
+          created_at?: string
+          error?: string | null
+          excerpt?: string | null
+          id?: string
+          input_tokens?: number
+          model?: string | null
+          output_tokens?: number
+          provider?: string | null
+          reason?: string | null
+          reused_from?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          risk_level?: string | null
+          status?: string
+        }
+        Update: {
+          action?: string
+          author_id?: string | null
+          categories?: string[]
+          confidence?: number | null
+          content_hash?: string
+          content_id?: string
+          content_type?: string
+          cost_usd?: number
+          created_at?: string
+          error?: string | null
+          excerpt?: string | null
+          id?: string
+          input_tokens?: number
+          model?: string | null
+          output_tokens?: number
+          provider?: string | null
+          reason?: string | null
+          reused_from?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          risk_level?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
+      ai_moderation_settings: {
+        Row: {
+          abuse_threshold: number
+          alert_from_level: string
+          analyze_comments: boolean
+          analyze_messages: boolean
+          daily_request_limit: number
+          enabled: boolean
+          endpoint_url: string | null
+          hide_from_level: string
+          id: number
+          model: string
+          paused_reason: string | null
+          price_input_per_mtok: number
+          price_output_per_mtok: number
+          provider: string
+          retention_days: number
+          updated_at: string
+        }
+        Insert: {
+          abuse_threshold?: number
+          alert_from_level?: string
+          analyze_comments?: boolean
+          analyze_messages?: boolean
+          daily_request_limit?: number
+          enabled?: boolean
+          endpoint_url?: string | null
+          hide_from_level?: string
+          id?: number
+          model?: string
+          paused_reason?: string | null
+          price_input_per_mtok?: number
+          price_output_per_mtok?: number
+          provider?: string
+          retention_days?: number
+          updated_at?: string
+        }
+        Update: {
+          abuse_threshold?: number
+          alert_from_level?: string
+          analyze_comments?: boolean
+          analyze_messages?: boolean
+          daily_request_limit?: number
+          enabled?: boolean
+          endpoint_url?: string | null
+          hide_from_level?: string
+          id?: number
+          model?: string
+          paused_reason?: string | null
+          price_input_per_mtok?: number
+          price_output_per_mtok?: number
+          provider?: string
+          retention_days?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       ai_notification_dispatch: {
         Row: {
           clicked_at: string | null
@@ -1748,6 +1880,7 @@ export type Database = {
       }
       product_comments: {
         Row: {
+          ai_hidden: boolean
           content: string
           created_at: string
           edited_at: string | null
@@ -1762,6 +1895,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          ai_hidden?: boolean
           content: string
           created_at?: string
           edited_at?: string | null
@@ -1776,6 +1910,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          ai_hidden?: boolean
           content?: string
           created_at?: string
           edited_at?: string | null
@@ -2956,6 +3091,7 @@ export type Database = {
       }
       video_comments: {
         Row: {
+          ai_hidden: boolean
           content: string
           created_at: string
           edited_at: string | null
@@ -2966,6 +3102,7 @@ export type Database = {
           video_id: string
         }
         Insert: {
+          ai_hidden?: boolean
           content: string
           created_at?: string
           edited_at?: string | null
@@ -2976,6 +3113,7 @@ export type Database = {
           video_id: string
         }
         Update: {
+          ai_hidden?: boolean
           content?: string
           created_at?: string
           edited_at?: string | null
