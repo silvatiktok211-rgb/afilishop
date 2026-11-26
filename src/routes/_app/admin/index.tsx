@@ -179,6 +179,13 @@ function AdminDashboard() {
           <p className="font-bold">Mensagens</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Push e Globais</p>
         </Link>
+        <Link to="/admin/moderacao-ia" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
+          <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <Megaphone className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Moderação IA</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Comentários e chat</p>
+        </Link>
         <Link to="/admin/configuracoes" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
           <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
             <SettingsIcon className="h-6 w-6" />

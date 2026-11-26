@@ -48,6 +48,7 @@ import { Route as AppAdminConteudoRouteImport } from './routes/_app/admin/conteu
 import { Route as AppAdminGiftsRouteImport } from './routes/_app/admin/gifts'
 import { Route as AppAdminIaDiretoraRouteImport } from './routes/_app/admin/ia-diretora'
 import { Route as AppAdminMensagensRouteImport } from './routes/_app/admin/mensagens'
+import { Route as AppAdminModeracaoIaRouteImport } from './routes/_app/admin/moderacao-ia'
 import { Route as AppAdminNotificacoesRouteImport } from './routes/_app/admin/notificacoes'
 import { Route as AppAdminNovoRouteImport } from './routes/_app/admin/novo'
 import { Route as AppAdminPlanosRouteImport } from './routes/_app/admin/planos'
@@ -278,6 +279,11 @@ const AppAdminMensagensRoute = AppAdminMensagensRouteImport.update({
   path: '/mensagens',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppAdminModeracaoIaRoute = AppAdminModeracaoIaRouteImport.update({
+  id: '/moderacao-ia',
+  path: '/moderacao-ia',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 const AppAdminNotificacoesRoute = AppAdminNotificacoesRouteImport.update({
   id: '/notificacoes',
   path: '/notificacoes',
@@ -482,6 +488,7 @@ export interface FileRoutesByFullPath {
   '/admin/gifts': typeof AppAdminGiftsRoute
   '/admin/ia-diretora': typeof AppAdminIaDiretoraRoute
   '/admin/mensagens': typeof AppAdminMensagensRoute
+  '/admin/moderacao-ia': typeof AppAdminModeracaoIaRoute
   '/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/admin/novo': typeof AppAdminNovoRoute
   '/admin/planos': typeof AppAdminPlanosRoute
@@ -553,6 +560,7 @@ export interface FileRoutesByTo {
   '/admin/gifts': typeof AppAdminGiftsRoute
   '/admin/ia-diretora': typeof AppAdminIaDiretoraRoute
   '/admin/mensagens': typeof AppAdminMensagensRoute
+  '/admin/moderacao-ia': typeof AppAdminModeracaoIaRoute
   '/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/admin/novo': typeof AppAdminNovoRoute
   '/admin/planos': typeof AppAdminPlanosRoute
@@ -627,6 +635,7 @@ export interface FileRoutesById {
   '/_app/admin/gifts': typeof AppAdminGiftsRoute
   '/_app/admin/ia-diretora': typeof AppAdminIaDiretoraRoute
   '/_app/admin/mensagens': typeof AppAdminMensagensRoute
+  '/_app/admin/moderacao-ia': typeof AppAdminModeracaoIaRoute
   '/_app/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/_app/admin/novo': typeof AppAdminNovoRoute
   '/_app/admin/planos': typeof AppAdminPlanosRoute
@@ -701,6 +710,7 @@ export interface FileRouteTypes {
     | '/admin/gifts'
     | '/admin/ia-diretora'
     | '/admin/mensagens'
+    | '/admin/moderacao-ia'
     | '/admin/notificacoes'
     | '/admin/novo'
     | '/admin/planos'
@@ -772,6 +782,7 @@ export interface FileRouteTypes {
     | '/admin/gifts'
     | '/admin/ia-diretora'
     | '/admin/mensagens'
+    | '/admin/moderacao-ia'
     | '/admin/notificacoes'
     | '/admin/novo'
     | '/admin/planos'
@@ -845,6 +856,7 @@ export interface FileRouteTypes {
     | '/_app/admin/gifts'
     | '/_app/admin/ia-diretora'
     | '/_app/admin/mensagens'
+    | '/_app/admin/moderacao-ia'
     | '/_app/admin/notificacoes'
     | '/_app/admin/novo'
     | '/_app/admin/planos'
@@ -1188,6 +1200,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminMensagensRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/moderacao-ia': {
+      id: '/_app/admin/moderacao-ia'
+      path: '/moderacao-ia'
+      fullPath: '/admin/moderacao-ia'
+      preLoaderRoute: typeof AppAdminModeracaoIaRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/notificacoes': {
       id: '/_app/admin/notificacoes'
       path: '/notificacoes'
@@ -1425,6 +1444,7 @@ interface AppAdminRouteChildren {
   AppAdminGiftsRoute: typeof AppAdminGiftsRoute
   AppAdminIaDiretoraRoute: typeof AppAdminIaDiretoraRoute
   AppAdminMensagensRoute: typeof AppAdminMensagensRoute
+  AppAdminModeracaoIaRoute: typeof AppAdminModeracaoIaRoute
   AppAdminNotificacoesRoute: typeof AppAdminNotificacoesRoute
   AppAdminNovoRoute: typeof AppAdminNovoRoute
   AppAdminPlanosRoute: typeof AppAdminPlanosRoute
@@ -1447,6 +1467,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminGiftsRoute: AppAdminGiftsRoute,
   AppAdminIaDiretoraRoute: AppAdminIaDiretoraRoute,
   AppAdminMensagensRoute: AppAdminMensagensRoute,
+  AppAdminModeracaoIaRoute: AppAdminModeracaoIaRoute,
   AppAdminNotificacoesRoute: AppAdminNotificacoesRoute,
   AppAdminNovoRoute: AppAdminNovoRoute,
   AppAdminPlanosRoute: AppAdminPlanosRoute,
