@@ -138,3 +138,17 @@ export const moderateFlaggedUser = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
+/** Called by the post screen before uploading: blocks adult videos automatically. */
+export const checkVideoBeforePublish = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      text: z.string().max(5000).default(""),
+      image: z.string().max(3_000_000).regex(/^data:image\/(jpeg|png|webp);base64,/).nullable(),
+    }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { checkVideoAdultContent } = await import("./ai-moderation.server");
+    return checkVideoAdultContent(data.text, data.image);
+  });

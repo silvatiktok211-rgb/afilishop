@@ -263,3 +263,56 @@ export async function analyzeContent(type: ContentType, id: string, opts: { forc
   if (riskRank(verdict.risk_level) >= riskRank(s.alert_from_level)) await alertAdmins(db, type, verdict);
   return { id: saved.id, verdict, action };
 }
+
+const ADULT_PROMPT = `Você verifica vídeos antes de serem publicados no AfiliShop, uma loja de achados para todas as idades.
+Recebe a descrição/hashtags e um quadro do vídeo. Bloqueie (adult=true) se houver: nudez, partes íntimas expostas, ato sexual, pornografia, erotismo explícito, poses sexuais, ou texto que divulgue conteúdo adulto (OnlyFans, Privacy, "conteúdo +18", "nudes", etc.).
+NÃO bloqueie roupas de banho, lingerie mostrada como produto de forma comum, academia, maquiagem ou moda normal.
+Explique o motivo em português, em até 120 caracteres.`;
+
+const ADULT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["adult", "reason"],
+  properties: { adult: { type: "boolean" }, reason: { type: "string" } },
+};
+
+/** Pre-publish adult-content check (description + one frame). Fails open on AI errors so posting never breaks. */
+export async function checkVideoAdultContent(text: string, imageDataUrl: string | null) {
+  const key = process.env["LOVABLE_API_KEY"];
+  if (!key) return { adult: false, reason: "", checked: false };
+  const content: unknown[] = [{ type: "input_text", text: `Descrição: ${text.slice(0, 2000) || "(vazia)"}` }];
+  if (imageDataUrl) content.push({ type: "input_image", image_url: imageDataUrl, detail: "low" });
+  try {
+    const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Lovable-API-Key": key, "X-Lovable-AIG-SDK": "fetch" },
+      body: JSON.stringify({
+        model: "openai/gpt-6.1-sol",
+        store: false,
+        reasoning: { effort: "low" },
+        instructions: ADULT_PROMPT,
+        input: [{ role: "user", content }],
+        text: { format: { type: "json_schema", name: "adult_check", strict: true, schema: ADULT_SCHEMA } },
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      // The provider's own safety filter rejecting the input is itself a strong adult-content signal.
+      if (/content (management )?policy|content_filter|content_policy/i.test(body)) {
+        return { adult: true, reason: "Bloqueado pelo filtro de segurança da IA", checked: true };
+      }
+      console.error("[adult-check] gateway", res.status, body.slice(0, 300));
+      return { adult: false, reason: "", checked: false };
+    }
+    const json = await res.json();
+    let out = typeof json.output_text === "string" ? json.output_text : "";
+    if (!out) {
+      for (const item of json.output ?? []) for (const c of item.content ?? []) if (c.type === "output_text") out += c.text ?? "";
+    }
+    const parsed = JSON.parse(out);
+    return { adult: Boolean(parsed.adult), reason: String(parsed.reason ?? "").slice(0, 200), checked: true };
+  } catch (e) {
+    console.error("[adult-check] failed", e);
+    return { adult: false, reason: "", checked: false };
+  }
+}

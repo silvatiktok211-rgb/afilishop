@@ -29,6 +29,29 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { useServerFn } from "@tanstack/react-start";
+import { checkVideoBeforePublish } from "@/lib/srv/ai-moderation.functions";
+
+/** Grabs one small JPEG frame (~1s in) from a local video file for the safety check. */
+async function captureFrame(src: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = src;
+    const done = (r: string | null) => { v.removeAttribute("src"); resolve(r); };
+    v.onerror = () => done(null);
+    v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 2); };
+    v.onseeked = () => {
+      try {
+        const scale = Math.min(1, 512 / Math.max(v.videoWidth, v.videoHeight));
+        const c = document.createElement("canvas");
+        c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
+        c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
+        done(c.toDataURL("image/jpeg", 0.7));
+      } catch { done(null); }
+    };
+    setTimeout(() => done(null), 8000);
+  });
+}
 
 export const Route = createFileRoute("/_app/postar")({
   component: PostarPage,
@@ -98,6 +121,7 @@ function PostarPage() {
   const { user, loading: authLoading } = useAuth();
   const { isVip, loading: vipLoading } = useVip();
   const navigate = useNavigate();
+  const checkVideo = useServerFn(checkVideoBeforePublish);
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -196,6 +220,14 @@ function PostarPage() {
 
     setUploading(true);
     try {
+      setProgress(5);
+      const fullText = [title.trim(), description.trim(), hashtags.trim()].filter(Boolean).join("\n");
+      const frame = preview ? await captureFrame(preview) : null;
+      const verdict = await checkVideo({ data: { text: fullText, image: frame } });
+      if (verdict.adult) {
+        toast.error("Este vídeo não pôde ser publicado por violar as diretrizes da comunidade (conteúdo adulto/inadequado).");
+        return;
+      }
       const ext = file.name.split(".").pop() || "mp4";
       const path = `${user.id}/${Date.now()}.${ext}`;
       setProgress(20);
