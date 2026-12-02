@@ -1400,6 +1400,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         val videoUrl = _uiState.value.uploadedVideoUrl ?: return
         val thumbnailUrl = _uiState.value.uploadedImageUrl
         viewModelScope.launch {
+            _uiState.update { it.copy(publishMessage = "Verificando o vídeo...") }
+            val (allowed, blockMessage) = repository.checkVideoBeforePublish(description, videoUrl, thumbnailUrl)
+            if (!allowed) {
+                _uiState.update { it.copy(publishMessage = blockMessage.ifBlank { "Este vídeo não pôde ser publicado por violar as diretrizes da comunidade (conteúdo adulto/inadequado)." }) }
+                return@launch
+            }
             val ok = repository.publishVideo(SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, thumbnailUrl))
             _uiState.update {
                 it.copy(

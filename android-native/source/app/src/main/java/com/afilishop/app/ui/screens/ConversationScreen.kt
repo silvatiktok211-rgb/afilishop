@@ -647,6 +647,16 @@ fun ConversationScreen(
                                     repository = repository,
                                     onProduct = onProduct,
                                 )
+                                if (!own && message.isFlagged) {
+                                    ScamWarning(
+                                        blocked = blocked,
+                                        onBlock = { showBlockDialog = true },
+                                        onReport = {
+                                            reportReason = "Possível golpe: \"${(message.content ?: "").take(300)}\""
+                                            showReportDialog = true
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -1521,4 +1531,31 @@ private fun chatLastSeen(lastSeen: String?): String {
             else -> "visto há " + (minutes / 1_440) + "d"
         }
     }.getOrDefault("")
+}
+
+
+@Composable
+private fun ScamWarning(blocked: Boolean, onBlock: () -> Unit, onReport: () -> Unit) {
+    Card(
+        modifier = Modifier.padding(start = 41.dp, top = 6.dp, end = 24.dp).widthIn(max = 315.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF3A2E05)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("⚠️ Aviso de segurança AfiliShop", color = Color(0xFFFFD54F), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(
+                "Esta mensagem parece suspeita (possível golpe ou spam).",
+                color = Color.White, fontSize = 14.sp,
+            )
+            Text(
+                "• Não faça PIX ou pagamento por fora da plataforma\n• Nunca passe senhas ou códigos\n• Desconfie de links e convites para o WhatsApp",
+                color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, lineHeight = 18.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!blocked) TextButton(onClick = onBlock) { Text("Bloquear usuário", color = Color(0xFFFFD54F)) }
+                TextButton(onClick = onReport) { Text("Denunciar", color = Color(0xFFFFD54F)) }
+            }
+        }
+    }
 }

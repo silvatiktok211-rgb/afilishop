@@ -817,6 +817,46 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
+    /** Adult-content check before publishing (same rule as the site). Fails open: any error allows posting. */
+    suspend fun checkVideoBeforePublish(text: String, videoUrl: String?, thumbnailUrl: String?): Pair<Boolean, String> {
+        val token = session?.accessToken ?: return true to ""
+        return runCatching {
+            val image = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { captureFrameDataUrl(videoUrl, thumbnailUrl) }
+            val payload = JsonObject(mapOf("text" to JsonPrimitive(text.take(5000)), "image" to (image?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)))
+            val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-check") {
+                bearerAuth(token)
+                header("Content-Type", "application/json")
+                setBody(payload)
+                timeout { requestTimeoutMillis = 30_000 }
+            }
+            if (response.status.value !in 200..299) return@runCatching true to ""
+            val body = Json.parseToJsonElement(response.bodyAsText()) as JsonObject
+            val allowed = (body["allowed"] as? JsonPrimitive)?.booleanOrNull ?: true
+            allowed to ((body["message"] as? JsonPrimitive)?.contentOrNull ?: "")
+        }.getOrElse { true to "" }
+    }
+
+    private fun captureFrameDataUrl(videoUrl: String?, thumbnailUrl: String?): String? {
+        var bitmap: android.graphics.Bitmap? = null
+        if (!videoUrl.isNullOrBlank()) {
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(videoUrl, HashMap())
+                bitmap = retriever.getFrameAtTime(1_000_000, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } catch (_: Exception) {
+            } finally { runCatching { retriever.release() } }
+        }
+        if (bitmap == null && !thumbnailUrl.isNullOrBlank()) {
+            bitmap = runCatching { java.net.URL(thumbnailUrl).openStream().use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
+        }
+        val src = bitmap ?: return null
+        val scale = 512f / maxOf(src.width, src.height).coerceAtLeast(1)
+        val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * scale).toInt().coerceAtLeast(1), (src.height * scale).toInt().coerceAtLeast(1), true) else src
+        val out = java.io.ByteArrayOutputStream()
+        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, out)
+        return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
     suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
 
     suspend fun deleteOwnVideo(videoId: String): Boolean {
