@@ -27,6 +27,7 @@ import {
   Star,
   EyeOff,
   Eye,
+  ShieldAlert,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -862,6 +863,35 @@ function ChatPage() {
                     <Reply className="h-3.5 w-3.5" />
                   </button>
                 </div>
+
+                {!mine && m.is_flagged && (
+                  <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 max-w-xs">
+                    <p className="flex items-center gap-1.5 font-semibold">
+                      <ShieldAlert className="h-4 w-4 shrink-0" /> Aviso de segurança AfiliShop
+                    </p>
+                    <p className="mt-1">
+                      Esta mensagem parece suspeita{m.flag_reason ? `: ${m.flag_reason}` : "."}
+                    </p>
+                    <ul className="mt-1 list-disc pl-4 space-y-0.5">
+                      <li>Nunca faça PIX ou pagamento por fora da plataforma.</li>
+                      <li>Não informe senhas, códigos ou dados bancários.</li>
+                      <li>Desconfie de links e de pedidos para ir ao WhatsApp.</li>
+                    </ul>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {!blocked && (
+                        <button onClick={toggleBlock} className="inline-flex items-center gap-1 rounded-full bg-white border border-amber-300 px-2.5 py-1 font-medium">
+                          <Ban className="h-3 w-3" /> Bloquear usuário
+                        </button>
+                      )}
+                      <button
+                        onClick={() => { setReportReason(`Mensagem suspeita de golpe: "${(m.content || "").slice(0, 200)}"`); setReportOpen(true); }}
+                        className="inline-flex items-center gap-1 rounded-full bg-white border border-amber-300 px-2.5 py-1 font-medium"
+                      >
+                        <Flag className="h-3 w-3" /> Denunciar
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {reactingFor === m.id && (
                   <div className={`flex gap-1 ${mine ? "justify-end" : ""}`}>
