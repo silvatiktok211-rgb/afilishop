@@ -68,6 +68,7 @@ import { Route as ApiMobileAdminRouteImport } from './routes/api/mobile/admin'
 import { Route as ApiMobileBootstrapRouteImport } from './routes/api/mobile/bootstrap'
 import { Route as ApiMobileCommunityRouteImport } from './routes/api/mobile/community'
 import { Route as ApiMobileLivesRouteImport } from './routes/api/mobile/lives'
+import { Route as ApiMobileVideoCheckRouteImport } from './routes/api/mobile/video-check'
 import { Route as ApiPublicAiModerationRouteImport } from './routes/api/public/ai-moderation'
 import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-push'
 import { Route as ApiWebhooksDiditRouteImport } from './routes/api/webhooks/didit'
@@ -380,6 +381,11 @@ const ApiMobileLivesRoute = ApiMobileLivesRouteImport.update({
   path: '/api/mobile/lives',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMobileVideoCheckRoute = ApiMobileVideoCheckRouteImport.update({
+  id: '/api/mobile/video-check',
+  path: '/api/mobile/video-check',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicAiModerationRoute = ApiPublicAiModerationRouteImport.update({
   id: '/api/public/ai-moderation',
   path: '/api/public/ai-moderation',
@@ -507,6 +513,7 @@ export interface FileRoutesByFullPath {
   '/api/mobile/bootstrap': typeof ApiMobileBootstrapRoute
   '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
+  '/api/mobile/video-check': typeof ApiMobileVideoCheckRoute
   '/api/public/ai-moderation': typeof ApiPublicAiModerationRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
@@ -579,6 +586,7 @@ export interface FileRoutesByTo {
   '/api/mobile/bootstrap': typeof ApiMobileBootstrapRoute
   '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
+  '/api/mobile/video-check': typeof ApiMobileVideoCheckRoute
   '/api/public/ai-moderation': typeof ApiPublicAiModerationRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
@@ -654,6 +662,7 @@ export interface FileRoutesById {
   '/api/mobile/bootstrap': typeof ApiMobileBootstrapRoute
   '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
+  '/api/mobile/video-check': typeof ApiMobileVideoCheckRoute
   '/api/public/ai-moderation': typeof ApiPublicAiModerationRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
@@ -729,6 +738,7 @@ export interface FileRouteTypes {
     | '/api/mobile/bootstrap'
     | '/api/mobile/community'
     | '/api/mobile/lives'
+    | '/api/mobile/video-check'
     | '/api/public/ai-moderation'
     | '/api/public/send-push'
     | '/api/webhooks/didit'
@@ -801,6 +811,7 @@ export interface FileRouteTypes {
     | '/api/mobile/bootstrap'
     | '/api/mobile/community'
     | '/api/mobile/lives'
+    | '/api/mobile/video-check'
     | '/api/public/ai-moderation'
     | '/api/public/send-push'
     | '/api/webhooks/didit'
@@ -875,6 +886,7 @@ export interface FileRouteTypes {
     | '/api/mobile/bootstrap'
     | '/api/mobile/community'
     | '/api/mobile/lives'
+    | '/api/mobile/video-check'
     | '/api/public/ai-moderation'
     | '/api/public/send-push'
     | '/api/webhooks/didit'
@@ -914,6 +926,7 @@ export interface RootRouteChildren {
   ApiMobileBootstrapRoute: typeof ApiMobileBootstrapRoute
   ApiMobileCommunityRoute: typeof ApiMobileCommunityRoute
   ApiMobileLivesRoute: typeof ApiMobileLivesRoute
+  ApiMobileVideoCheckRoute: typeof ApiMobileVideoCheckRoute
   ApiPublicAiModerationRoute: typeof ApiPublicAiModerationRoute
   ApiPublicSendPushRoute: typeof ApiPublicSendPushRoute
   ApiWebhooksDiditRoute: typeof ApiWebhooksDiditRoute
@@ -1340,6 +1353,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMobileLivesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mobile/video-check': {
+      id: '/api/mobile/video-check'
+      path: '/api/mobile/video-check'
+      fullPath: '/api/mobile/video-check'
+      preLoaderRoute: typeof ApiMobileVideoCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/ai-moderation': {
       id: '/api/public/ai-moderation'
       path: '/api/public/ai-moderation'
@@ -1579,6 +1599,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMobileBootstrapRoute: ApiMobileBootstrapRoute,
   ApiMobileCommunityRoute: ApiMobileCommunityRoute,
   ApiMobileLivesRoute: ApiMobileLivesRoute,
+  ApiMobileVideoCheckRoute: ApiMobileVideoCheckRoute,
   ApiPublicAiModerationRoute: ApiPublicAiModerationRoute,
   ApiPublicSendPushRoute: ApiPublicSendPushRoute,
   ApiWebhooksDiditRoute: ApiWebhooksDiditRoute,
