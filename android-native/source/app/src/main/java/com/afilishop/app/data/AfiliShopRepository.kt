@@ -854,8 +854,13 @@ class AfiliShopRepository(context: Context) {
         if (localVideoUri != null || !videoUrl.isNullOrBlank()) {
             val retriever = android.media.MediaMetadataRetriever()
             try {
-                if (localVideoUri != null) retriever.setDataSource(appContext, localVideoUri)
-                else retriever.setDataSource(videoUrl, HashMap())
+                when {
+                    localVideoUri?.scheme == "file" -> retriever.setDataSource(localVideoUri.path)
+                    localVideoUri != null -> appContext.contentResolver.openFileDescriptor(localVideoUri, "r")
+                        ?.use { pfd -> retriever.setDataSource(pfd.fileDescriptor) }
+                        ?: retriever.setDataSource(appContext, localVideoUri)
+                    else -> retriever.setDataSource(videoUrl, HashMap())
+                }
                 val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 2_000L
                 val timesMs = listOf(200L, durationMs / 2, (durationMs - 500L).coerceAtLeast(200L)).distinct()
                 for (timeMs in timesMs) {
@@ -1153,7 +1158,8 @@ class AfiliShopRepository(context: Context) {
         if (!configured || bucket.isBlank() || path.isBlank()) return null
         val resolvedContentType = runCatching { ContentType.parse(contentType) }
             .getOrDefault(ContentType.Application.OctetStream)
-        val objectLength = runCatching {
+        val localFile = if (contentUri.scheme == "file") contentUri.path?.let(::java.io.File) else null
+        val objectLength = localFile?.length()?.takeIf { it > 0 } ?: runCatching {
             appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
                 ?.use { descriptor -> descriptor.length.takeIf { it >= 0 } }
         }.getOrNull()
@@ -1171,7 +1177,7 @@ class AfiliShopRepository(context: Context) {
                     override val contentLength: Long? = objectLength
 
                     override fun readFrom(): ByteReadChannel {
-                        val stream = appContext.contentResolver.openInputStream(contentUri)
+                        val stream = localFile?.inputStream() ?: appContext.contentResolver.openInputStream(contentUri)
                             ?: error("Não foi possível abrir a mídia selecionada.")
                         return stream.toByteReadChannel()
                     }

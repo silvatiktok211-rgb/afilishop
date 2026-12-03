@@ -1427,6 +1427,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
         mediaUploadJob = viewModelScope.launch {
             try {
+                if (mediaType == "video" && bucket == "videos") {
+                    val uid = _uiState.value.user?.id.orEmpty()
+                    val tier = maxOf(_uiState.value.effectiveTier, repository.loadEffectiveTier(uid))
+                    if (tier < 2) {
+                        _uiState.update { it.copy(isUploading = false, publishMessage = "Postar vídeos é exclusivo para assinantes VIP. Veja os planos na aba VIP.") }
+                        return@launch
+                    }
+                }
                 if (mediaType == "video") {
                     _uiState.update { it.copy(publishMessage = "Verificando o vídeo antes de enviar...") }
                     val (allowed, blockMessage) = repository.checkVideoBeforePublish(

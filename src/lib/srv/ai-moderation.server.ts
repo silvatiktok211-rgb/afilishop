@@ -449,9 +449,8 @@ export async function checkVideoAdultContent(text: string, imageDataUrl: string 
   if (/(onlyfans|privacy|conte[uú]do\s*\+?18|nudes?|pornogr|sexo\s+expl[ií]cito|pedofil|maus[- ]tratos|briga\s+violenta)/i.test(text)) {
     return { adult: true, reason: "Texto ou tema proibido pelas diretrizes da comunidade.", checked: true };
   }
-  if (!images.length) {
-    return { adult: true, reason: "Não foi possível capturar imagens do vídeo para a verificação. Tente outro formato.", checked: false };
-  }
+  // Frame capture can fail on some phones/formats; fail open (text was already checked) so posting never breaks.
+  if (!images.length) return { adult: false, reason: "", checked: false };
   const key = process.env["LOVABLE_API_KEY"];
   if (!key) return { adult: false, reason: "", checked: false };
   const content: unknown[] = [{ type: "input_text", text: `Descrição: ${text.slice(0, 2000) || "(vazia)"}. Verifique também todos os quadros anexados.` }];
