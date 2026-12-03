@@ -291,7 +291,7 @@ class CommunityRepository(context: Context) {
             }
             val result = runCatching { response.body<CommunityModerationResult>() }.getOrNull()
                 ?: CommunityModerationResult(notice = "Não foi possível enviar a mensagem.")
-            if (result.notice.isBlank() && !result.error.isNullOrBlank()) result.copy(notice = result.error) else result
+            if (result.notice.isBlank() && !result.error.isNullOrBlank()) result.copy(notice = result.error.orEmpty()) else result
         }.getOrElse {
             CommunityModerationResult(notice = "Não foi possível verificar a mensagem. Tente novamente.")
         }

@@ -300,10 +300,14 @@ fun UploadScreen(
         }
     }
 
-    LaunchedEffect(state.uploadedVideoUrl, waitingForVideoUpload) {
+    LaunchedEffect(state.uploadedVideoUrl, state.isUploading, state.publishMessage, waitingForVideoUpload) {
         if (waitingForVideoUpload && !state.uploadedVideoUrl.isNullOrBlank()) {
             waitingForVideoUpload = false
             viewModel.publishVideo(description.trim(), selectedProduct)
+        } else if (waitingForVideoUpload && !state.isUploading &&
+            !state.publishMessage.isNullOrBlank() && state.uploadedVideoUrl.isNullOrBlank()
+        ) {
+            waitingForVideoUpload = false
         }
     }
 

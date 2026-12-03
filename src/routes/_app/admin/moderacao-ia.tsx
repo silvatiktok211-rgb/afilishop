@@ -152,7 +152,7 @@ function AiModerationPage() {
                   <Button size="sm" variant="destructive" disabled={!!busy} onClick={() => act(e.id, "remove")}><Trash2 className="h-3 w-3 mr-1" /> Remover</Button>
                 </>
               )}
-              <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => act(e.id, "reanalyze")}><RefreshCw className="h-3 w-3 mr-1" /> Reanalisar</Button>
+              {e.action !== "blocked" && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => act(e.id, "reanalyze")}><RefreshCw className="h-3 w-3 mr-1" /> Reanalisar</Button>}
             </div>
           </div>
         ))}

@@ -1424,8 +1424,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String, moderationText: String = "") {
         mediaUploadJob?.cancel()
         activeUploadTarget = bucket to path
+        _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
         mediaUploadJob = viewModelScope.launch {
-            _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
             try {
                 if (mediaType == "video") {
                     _uiState.update { it.copy(publishMessage = "Verificando o vídeo antes de enviar...") }

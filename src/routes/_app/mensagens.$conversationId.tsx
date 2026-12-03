@@ -647,8 +647,9 @@ function ChatPage() {
     return () => window.clearInterval(interval);
   }, [moderationActive]);
 
+  const effectiveModerationClock = moderationClock || Date.now();
   const secondsLeft = (value: string | null) => value
-    ? Math.max(0, Math.ceil((new Date(value).getTime() - moderationClock) / 1000))
+    ? Math.max(0, Math.ceil((new Date(value).getTime() - effectiveModerationClock) / 1000))
     : 0;
   const ownCooldownSeconds = secondsLeft(ownCooldownUntil);
   const conversationPauseSeconds = secondsLeft(conversationPausedUntil);
