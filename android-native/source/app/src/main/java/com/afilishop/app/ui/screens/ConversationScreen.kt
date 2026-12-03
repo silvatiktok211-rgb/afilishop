@@ -109,6 +109,7 @@ import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
 import com.afilishop.app.data.CommunityConversation
 import com.afilishop.app.data.CommunityMessage
+import com.afilishop.app.data.CommunityModerationStatus
 import com.afilishop.app.data.CommunityProfile
 import com.afilishop.app.data.CommunityRepository
 import com.afilishop.app.ui.AfiliShopViewModel
@@ -164,6 +165,8 @@ fun ConversationScreen(
     var searchMode by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var blocked by remember { mutableStateOf(false) }
+    var moderationStatus by remember { mutableStateOf(CommunityModerationStatus()) }
+    var moderationNow by remember { mutableStateOf(System.currentTimeMillis()) }
     var showBlockDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
@@ -187,7 +190,9 @@ fun ConversationScreen(
     }
 
     val sendAttachment: (Uri, String, String, String) -> Unit = { uri, mime, type, ext ->
-        if (!uploading) {
+        val pauseActive = chatPauseSeconds(moderationStatus.ownCooldownUntil, System.currentTimeMillis()) > 0 ||
+            chatPauseSeconds(moderationStatus.conversationPausedUntil, System.currentTimeMillis()) > 0
+        if (!uploading && !pauseActive) {
             uploading = true
             scope.launch {
                 repository.sendAttachment(
@@ -302,16 +307,24 @@ fun ConversationScreen(
 
     val sendText: () -> Unit = {
         val text = content.trim()
-        val canSendNow = conversation?.status == "accepted" && !blocked
+        val canSendNow = conversation?.status == "accepted" && !blocked &&
+            chatPauseSeconds(moderationStatus.ownCooldownUntil, moderationNow) <= 0 &&
+            chatPauseSeconds(moderationStatus.conversationPausedUntil, moderationNow) <= 0
         if (text.isNotBlank() && canSendNow && !sending && !uploading) {
             sending = true
             scope.launch {
-                if (repository.sendMessage(conversationId, text)) {
+                val result = repository.sendMessage(conversationId, text)
+                moderationStatus = moderationStatus.copy(
+                    ownCooldownUntil = result.cooldownUntil ?: moderationStatus.ownCooldownUntil,
+                    conversationPausedUntil = result.conversationPausedUntil ?: moderationStatus.conversationPausedUntil,
+                )
+                moderationNow = System.currentTimeMillis()
+                if (result.allowed) {
                     content = ""
                     messages = repository.loadMessages(conversationId)
                     if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
                 } else {
-                    snackbarHostState.showSnackbar("Não foi possível enviar a mensagem.")
+                    snackbarHostState.showSnackbar(result.notice.ifBlank { "Mensagem não enviada. Mantenha uma conversa respeitosa." })
                 }
                 sending = false
             }
@@ -334,6 +347,8 @@ fun ConversationScreen(
         while (true) {
             conversation = repository.loadConversation(conversationId)
             messages = repository.loadMessages(conversationId)
+            moderationStatus = repository.loadModerationStatus(conversationId)
+            moderationNow = System.currentTimeMillis()
             repository.markRead(conversationId)
             loading = false
             delay(3_000)
@@ -346,13 +361,26 @@ fun ConversationScreen(
         }
     }
 
+    LaunchedEffect(moderationStatus) {
+        while (chatPauseSeconds(moderationStatus.ownCooldownUntil, System.currentTimeMillis()) > 0 ||
+            chatPauseSeconds(moderationStatus.conversationPausedUntil, System.currentTimeMillis()) > 0
+        ) {
+            moderationNow = System.currentTimeMillis()
+            delay(1_000)
+        }
+        moderationNow = System.currentTimeMillis()
+    }
+
     val userId = currentUserId
     val otherId = userId?.let { conversation?.otherUserId(it) }
     val other = conversation?.otherProfile
     val online = isChatOnline(other?.lastSeenAt)
     val incomingPending = conversation?.status == "pending" && conversation?.requestedBy != userId
     val pinned = conversation?.pinned == true
-    val canSend = conversation?.status == "accepted" && !blocked
+    val ownPauseSeconds = chatPauseSeconds(moderationStatus.ownCooldownUntil, moderationNow)
+    val sharedPauseSeconds = chatPauseSeconds(moderationStatus.conversationPausedUntil, moderationNow)
+    val sendingPaused = ownPauseSeconds > 0 || sharedPauseSeconds > 0
+    val canSend = conversation?.status == "accepted" && !blocked && !sendingPaused
     val clearedMessages = if (clearedAt <= 0L) {
         messages
     } else {
@@ -566,6 +594,25 @@ fun ConversationScreen(
                 }
             }
 
+            if (sendingPaused) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = ConversationInput,
+                ) {
+                    Text(
+                        if (sharedPauseSeconds > 0) {
+                            "Conversa pausada por ${sharedPauseSeconds}s para ambos. Respirem e retomem com respeito."
+                        } else {
+                            "Envio pausado por ${ownPauseSeconds}s. Mantenha um diálogo saudável e respeitoso."
+                        },
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+                    )
+                }
+            }
+
             if (incomingPending) {
                 Card(
                     modifier = Modifier
@@ -685,6 +732,8 @@ fun ConversationScreen(
                             Text(
                                 when {
                                     blocked -> "Usuário bloqueado"
+                                    sharedPauseSeconds > 0 -> "Conversa pausada: ${sharedPauseSeconds}s"
+                                    ownPauseSeconds > 0 -> "Envio pausado: ${ownPauseSeconds}s"
                                     canSend -> "Mensagem..."
                                     else -> "Aceite a conversa para responder"
                                 },
@@ -1478,6 +1527,11 @@ private fun extensionForMime(mime: String, fallback: String): String {
         ?.lowercase()
         ?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) }
         ?: fallback
+}
+
+private fun chatPauseSeconds(value: String?, now: Long): Long {
+    val until = messageEpochMillis(value)
+    return if (until > now) ((until - now + 999L) / 1000L) else 0L
 }
 
 private fun messageEpochMillis(value: String?): Long {

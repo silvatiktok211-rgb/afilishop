@@ -102,6 +102,30 @@ private data class CommunityMessageInsert(
 )
 
 @Serializable
+data class CommunityModerationResult(
+    val allowed: Boolean = false,
+    val notice: String = "",
+    val error: String? = null,
+    @SerialName("cooldownUntil") val cooldownUntil: String? = null,
+    @SerialName("conversationPausedUntil") val conversationPausedUntil: String? = null,
+)
+
+data class CommunityModerationStatus(
+    val ownCooldownUntil: String? = null,
+    val conversationPausedUntil: String? = null,
+)
+
+@Serializable
+private data class CommunityUserCooldownRow(
+    @SerialName("cooldown_until") val cooldownUntil: String? = null,
+)
+
+@Serializable
+private data class CommunityConversationPauseRow(
+    @SerialName("paused_until") val pausedUntil: String? = null,
+)
+
+@Serializable
 private data class CommunityBlockRow(
     val id: String,
 )
@@ -252,17 +276,52 @@ class CommunityRepository(context: Context) {
         }.getOrElse { emptyList() }
     }
 
-    suspend fun sendMessage(conversationId: String, content: String): Boolean {
-        if (!configured || conversationId.isBlank() || content.isBlank()) return false
-        val session = sessionStore.read() ?: return false
-        val userId = session.user?.id ?: return false
-        val response = client.post("$supabaseUrl/rest/v1/messages") {
-            commonHeaders(session.accessToken)
-            header("Content-Type", "application/json")
-            header("Prefer", "return=minimal")
-            setBody(CommunityMessageInsert(conversationId, userId, content.trim()))
+    suspend fun sendMessage(conversationId: String, content: String): CommunityModerationResult {
+        if (!configured || conversationId.isBlank() || content.isBlank()) {
+            return CommunityModerationResult(notice = "Não foi possível enviar a mensagem.")
         }
-        return response.status.value in 200..299
+        val session = sessionStore.read()
+            ?: return CommunityModerationResult(notice = "Faça login para enviar mensagens.")
+        return runCatching {
+            val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/messages") {
+                bearerAuth(session.accessToken)
+                header("Content-Type", "application/json")
+                timeout { requestTimeoutMillis = 30_000 }
+                setBody(mapOf("conversationId" to conversationId, "content" to content.trim().take(4_000)))
+            }
+            val result = runCatching { response.body<CommunityModerationResult>() }.getOrNull()
+                ?: CommunityModerationResult(notice = "Não foi possível enviar a mensagem.")
+            if (result.notice.isBlank() && !result.error.isNullOrBlank()) result.copy(notice = result.error) else result
+        }.getOrElse {
+            CommunityModerationResult(notice = "Não foi possível verificar a mensagem. Tente novamente.")
+        }
+    }
+
+    suspend fun loadModerationStatus(conversationId: String): CommunityModerationStatus {
+        if (!configured || conversationId.isBlank()) return CommunityModerationStatus()
+        val session = sessionStore.read() ?: return CommunityModerationStatus()
+        val userId = session.user?.id ?: return CommunityModerationStatus()
+        return runCatching {
+            val ownRequest = client.get("$supabaseUrl/rest/v1/chat_user_moderation") {
+                commonHeaders(session.accessToken)
+                url.parameters.append("select", "cooldown_until")
+                url.parameters.append("user_id", "eq.$userId")
+                url.parameters.append("limit", "1")
+            }
+            val sharedRequest = client.get("$supabaseUrl/rest/v1/chat_conversation_moderation") {
+                commonHeaders(session.accessToken)
+                url.parameters.append("select", "paused_until")
+                url.parameters.append("conversation_id", "eq.$conversationId")
+                url.parameters.append("limit", "1")
+            }
+            val own = if (ownRequest.status.value in 200..299) {
+                ownRequest.body<List<CommunityUserCooldownRow>>().firstOrNull()?.cooldownUntil
+            } else null
+            val shared = if (sharedRequest.status.value in 200..299) {
+                sharedRequest.body<List<CommunityConversationPauseRow>>().firstOrNull()?.pausedUntil
+            } else null
+            CommunityModerationStatus(ownCooldownUntil = own, conversationPausedUntil = shared)
+        }.getOrElse { CommunityModerationStatus() }
     }
 
     suspend fun sendAttachment(

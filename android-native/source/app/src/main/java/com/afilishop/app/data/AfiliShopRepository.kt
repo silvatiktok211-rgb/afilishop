@@ -82,6 +82,7 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -817,44 +818,68 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
-    /** Adult-content check before publishing (same rule as the site). Fails open: any error allows posting. */
-    suspend fun checkVideoBeforePublish(text: String, videoUrl: String?, thumbnailUrl: String?): Pair<Boolean, String> {
+    /** Safety check before upload/publish. Three frames catch violations outside the opening. */
+    suspend fun checkVideoBeforePublish(
+        text: String,
+        videoUrl: String?,
+        thumbnailUrl: String?,
+        localVideoUri: Uri? = null,
+    ): Pair<Boolean, String> {
         val token = session?.accessToken ?: return true to ""
         return runCatching {
-            val image = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { captureFrameDataUrl(videoUrl, thumbnailUrl) }
-            val payload = JsonObject(mapOf("text" to JsonPrimitive(text.take(5000)), "image" to (image?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)))
+            val images = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                captureFrameDataUrls(videoUrl, thumbnailUrl, localVideoUri)
+            }
+            val payload = JsonObject(mapOf(
+                "text" to JsonPrimitive(text.take(5000)),
+                "images" to JsonArray(images.map(::JsonPrimitive)),
+            ))
             val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-check") {
                 bearerAuth(token)
                 header("Content-Type", "application/json")
                 setBody(payload)
-                timeout { requestTimeoutMillis = 30_000 }
+                timeout { requestTimeoutMillis = 45_000 }
             }
             if (response.status.value !in 200..299) return@runCatching true to ""
             val body = Json.parseToJsonElement(response.bodyAsText()) as JsonObject
             val allowed = (body["allowed"] as? JsonPrimitive)?.booleanOrNull ?: true
-            allowed to ((body["message"] as? JsonPrimitive)?.contentOrNull ?: "")
+            val reason = (body["reason"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val message = (body["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            allowed to reason.ifBlank { message }
         }.getOrElse { true to "" }
     }
 
-    private fun captureFrameDataUrl(videoUrl: String?, thumbnailUrl: String?): String? {
-        var bitmap: android.graphics.Bitmap? = null
-        if (!videoUrl.isNullOrBlank()) {
+    private fun captureFrameDataUrls(videoUrl: String?, thumbnailUrl: String?, localVideoUri: Uri?): List<String> {
+        val bitmaps = mutableListOf<android.graphics.Bitmap>()
+        if (localVideoUri != null || !videoUrl.isNullOrBlank()) {
             val retriever = android.media.MediaMetadataRetriever()
             try {
-                retriever.setDataSource(videoUrl, HashMap())
-                bitmap = retriever.getFrameAtTime(1_000_000, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                if (localVideoUri != null) retriever.setDataSource(appContext, localVideoUri)
+                else retriever.setDataSource(videoUrl, HashMap())
+                val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 2_000L
+                val timesMs = listOf(200L, durationMs / 2, (durationMs - 500L).coerceAtLeast(200L)).distinct()
+                for (timeMs in timesMs) {
+                    retriever.getFrameAtTime(timeMs * 1_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?.let(bitmaps::add)
+                }
             } catch (_: Exception) {
             } finally { runCatching { retriever.release() } }
         }
-        if (bitmap == null && !thumbnailUrl.isNullOrBlank()) {
-            bitmap = runCatching { java.net.URL(thumbnailUrl).openStream().use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
+        if (bitmaps.isEmpty() && !thumbnailUrl.isNullOrBlank()) {
+            runCatching { java.net.URL(thumbnailUrl).openStream().use { android.graphics.BitmapFactory.decodeStream(it) } }
+                .getOrNull()?.let(bitmaps::add)
         }
-        val src = bitmap ?: return null
-        val scale = 512f / maxOf(src.width, src.height).coerceAtLeast(1)
-        val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * scale).toInt().coerceAtLeast(1), (src.height * scale).toInt().coerceAtLeast(1), true) else src
-        val out = java.io.ByteArrayOutputStream()
-        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, out)
-        return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        return bitmaps.take(3).mapNotNull(::bitmapToDataUrl)
+    }
+
+    private fun bitmapToDataUrl(src: android.graphics.Bitmap): String? {
+        return runCatching {
+            val scale = 512f / maxOf(src.width, src.height).coerceAtLeast(1)
+            val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * scale).toInt().coerceAtLeast(1), (src.height * scale).toInt().coerceAtLeast(1), true) else src
+            val out = java.io.ByteArrayOutputStream()
+            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, out)
+            "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        }.getOrNull()
     }
 
     suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
@@ -1185,7 +1210,19 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun sendMessage(conversationId: String, senderId: String, content: String): Boolean {
         if (!configured || conversationId.isBlank() || senderId.isBlank() || content.isBlank()) return false
-        return postTable("messages", ChatMessageInsert(conversationId, senderId, content))
+        val currentSession = session ?: return false
+        if (currentSession.user?.id != senderId) return false
+        return runCatching {
+            val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/messages") {
+                bearerAuth(currentSession.accessToken)
+                header("Content-Type", "application/json")
+                timeout { requestTimeoutMillis = 30_000 }
+                setBody(mapOf("conversationId" to conversationId, "content" to content.trim().take(4_000)))
+            }
+            if (response.status.value !in 200..299) return@runCatching false
+            val body = Json.parseToJsonElement(response.bodyAsText()) as JsonObject
+            (body["allowed"] as? JsonPrimitive)?.booleanOrNull == true
+        }.getOrDefault(false)
     }
 
     suspend fun listLiveRooms(): List<LiveRoom> {

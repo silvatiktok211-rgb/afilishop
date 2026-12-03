@@ -5,6 +5,7 @@ import { z } from "zod";
 const schema = z.object({
   text: z.string().max(5000).default(""),
   image: z.string().max(3_000_000).regex(/^data:image\/(jpeg|png|webp);base64,/).nullable().default(null),
+  images: z.array(z.string().max(3_000_000).regex(/^data:image\/(jpeg|png|webp);base64,/)).max(3).default([]),
 });
 
 /** Android pre-publish adult-content check. Same logic as the web post screen; fails open. */
@@ -26,7 +27,11 @@ export const Route = createFileRoute("/api/mobile/video-check")({
         const parsed = schema.safeParse(raw);
         if (!parsed.success) return Response.json({ ok: false, error: "invalid_payload" }, { status: 400 });
         const { checkVideoAdultContent } = await import("@/lib/srv/ai-moderation.server");
-        const r = await checkVideoAdultContent(parsed.data.text, parsed.data.image);
+        const r = await checkVideoAdultContent(
+          parsed.data.text,
+          parsed.data.image ?? parsed.data.images[0] ?? null,
+          parsed.data.image ? parsed.data.images : parsed.data.images.slice(1),
+        );
         return Response.json({
           ok: true,
           allowed: !r.adult,

@@ -30,7 +30,7 @@ export const Route = createFileRoute("/_app/admin/moderacao-ia")({
 
 const RISK_LABEL: Record<string, string> = { low: "Baixo", medium: "Médio", high: "Alto", critical: "Crítico" };
 const RISK_VARIANT: Record<string, "secondary" | "outline" | "destructive" | "default"> = { low: "secondary", medium: "outline", high: "destructive", critical: "destructive" };
-const ACTION_LABEL: Record<string, string> = { approved: "Aprovado", pending_review: "Em análise", released: "Liberado", removed: "Removido", blocked: "Bloqueado" };
+const ACTION_LABEL: Record<string, string> = { approved: "Aprovado", pending_review: "Em análise", released: "Liberado", removed: "Removido", blocked: "Bloqueado automaticamente", flagged: "Sinalizado automaticamente" };
 const TYPE_LABEL: Record<string, string> = { product_comment: "Comentário (produto)", video_comment: "Comentário (vídeo)", message: "Mensagem privada" };
 
 type Dash = Awaited<ReturnType<typeof getAiModerationDashboard>>;
@@ -41,7 +41,7 @@ function AiModerationPage() {
   const test = useServerFn(testAiModeration);
   const review = useServerFn(reviewAiModerationEvent);
   const modUser = useServerFn(moderateFlaggedUser);
-  const [filter, setFilter] = useState("pending_review");
+  const [filter, setFilter] = useState("all");
   const [dash, setDash] = useState<Dash | null>(null);
   const [form, setForm] = useState<any>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -197,16 +197,18 @@ function AiModerationPage() {
                 <option value="medium">Médio</option><option value="high">Alto</option><option value="critical">Crítico</option>
               </select>
             </div>
-            <div><Label>Alertar administradores a partir de</Label>
-              <select className="w-full h-10 rounded-xl border bg-background px-3 mt-1" value={form.alert_from_level} onChange={(e) => setForm({ ...form, alert_from_level: e.target.value })}>
-                <option value="medium">Médio</option><option value="high">Alto</option><option value="critical">Crítico</option>
-              </select>
+            <div className="rounded-xl border bg-secondary/30 p-3 text-xs text-muted-foreground">
+              <strong className="block text-foreground">Ações automáticas</strong>
+              O administrador não recebe alertas. O usuário é orientado e recebe pausas de 30s, 2min ou 15min.
             </div>
             <div><Label>Limite diário de análises</Label><Input type="number" value={form.daily_request_limit} onChange={(e) => setForm({ ...form, daily_request_limit: e.target.value })} /></div>
             <div><Label>Guardar histórico por (dias)</Label><Input type="number" value={form.retention_days} onChange={(e) => setForm({ ...form, retention_days: e.target.value })} /></div>
             <div><Label>Preço entrada (US$ / 1M tokens)</Label><Input type="number" step="0.01" value={form.price_input_per_mtok} onChange={(e) => setForm({ ...form, price_input_per_mtok: e.target.value })} /></div>
             <div><Label>Preço saída (US$ / 1M tokens)</Label><Input type="number" step="0.01" value={form.price_output_per_mtok} onChange={(e) => setForm({ ...form, price_output_per_mtok: e.target.value })} /></div>
-            <div><Label>Limitar envio após N mensagens de alto risco/hora (0 = desligado)</Label><Input type="number" value={form.abuse_threshold} onChange={(e) => setForm({ ...form, abuse_threshold: e.target.value })} /></div>
+            <div className="rounded-xl border bg-secondary/30 p-3 text-xs text-muted-foreground sm:col-span-2">
+              <strong className="block text-foreground">Pausa mútua</strong>
+              Se ambos se ofenderem, a conversa inteira pausa por 3 minutos para os dois participantes.
+            </div>
           </div>
           <Button onClick={onSave} disabled={busy === "save"} className="rounded-full">{busy === "save" ? "Salvando..." : "Salvar configurações"}</Button>
         </div>

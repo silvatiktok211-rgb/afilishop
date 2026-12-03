@@ -1341,7 +1341,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun sendMessage(conversationId: String, content: String) {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            if (repository.sendMessage(conversationId, userId, content)) loadConversation(conversationId)
+            if (repository.sendMessage(conversationId, userId, content)) {
+                loadConversation(conversationId)
+            } else {
+                _uiState.update { it.copy(error = "Mensagem não enviada. Verifique a pausa de convivência e mantenha o respeito.") }
+            }
         }
     }
 
@@ -1400,12 +1404,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         val videoUrl = _uiState.value.uploadedVideoUrl ?: return
         val thumbnailUrl = _uiState.value.uploadedImageUrl
         viewModelScope.launch {
-            _uiState.update { it.copy(publishMessage = "Verificando o vídeo...") }
-            val (allowed, blockMessage) = repository.checkVideoBeforePublish(description, videoUrl, thumbnailUrl)
-            if (!allowed) {
-                _uiState.update { it.copy(publishMessage = blockMessage.ifBlank { "Este vídeo não pôde ser publicado por violar as diretrizes da comunidade (conteúdo adulto/inadequado)." }) }
-                return@launch
-            }
+            _uiState.update { it.copy(publishMessage = "Criando publicação...") }
             val ok = repository.publishVideo(SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, thumbnailUrl))
             _uiState.update {
                 it.copy(
@@ -1422,12 +1421,31 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String) {
+    fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String, moderationText: String = "") {
         mediaUploadJob?.cancel()
         activeUploadTarget = bucket to path
         mediaUploadJob = viewModelScope.launch {
             _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
             try {
+                if (mediaType == "video") {
+                    _uiState.update { it.copy(publishMessage = "Verificando o vídeo antes de enviar...") }
+                    val (allowed, blockMessage) = repository.checkVideoBeforePublish(
+                        text = moderationText,
+                        videoUrl = null,
+                        thumbnailUrl = null,
+                        localVideoUri = uri,
+                    )
+                    if (!allowed) {
+                        _uiState.update {
+                            it.copy(
+                                isUploading = false,
+                                publishMessage = blockMessage.ifBlank { "Este vídeo viola as diretrizes da comunidade e não foi enviado." },
+                            )
+                        }
+                        return@launch
+                    }
+                    _uiState.update { it.copy(publishMessage = "Vídeo aprovado. Enviando publicação...") }
+                }
                 val url = repository.uploadObject(bucket, path, uri, contentType)
                 _uiState.update {
                     it.copy(

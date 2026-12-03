@@ -47,7 +47,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useServerFn } from "@tanstack/react-start";
-import { moderateChatMessage } from "@/lib/srv/chat-moderation.functions";
+import { sendModeratedChatMessage } from "@/lib/srv/chat-moderation.functions";
 import { SharedProductCard } from "@/components/chat/SharedProductCard";
 import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 
@@ -105,7 +105,7 @@ function ChatPage() {
   const { conversationId } = Route.useParams();
   const { user, profile, loading: authLoading } = useAuth();
   const navigate = useNavigate();
-  const moderate = useServerFn(moderateChatMessage);
+  const sendModerated = useServerFn(sendModeratedChatMessage);
 
   const [conv, setConv] = useState<any>(null);
   const [other, setOther] = useState<any>(null);
@@ -124,6 +124,9 @@ function ChatPage() {
   const [otherLastSeen, setOtherLastSeen] = useState<string | null>(null);
   const [otherPresent, setOtherPresent] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const [ownCooldownUntil, setOwnCooldownUntil] = useState<string | null>(null);
+  const [conversationPausedUntil, setConversationPausedUntil] = useState<string | null>(null);
+  const [moderationClock, setModerationClock] = useState(0);
   const [search, setSearch] = useState("");
   const [showSearch, setShowSearch] = useState(false);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -154,6 +157,10 @@ function ChatPage() {
 
   const uploadMedia = useCallback(async (file: File) => {
     if (!user) return;
+    if ([ownCooldownUntil, conversationPausedUntil].some((value) => value && new Date(value).getTime() > Date.now())) {
+      toast.error("Aguarde a pausa de convivência terminar antes de enviar.");
+      return;
+    }
     const isImage = file.type.startsWith("image/");
     const isVideo = file.type.startsWith("video/");
     if (!isImage && !isVideo) {
@@ -186,8 +193,25 @@ function ChatPage() {
     });
     setUploadingMedia(false);
     if (insErr) toast.error(insErr.message);
+  }, [conversationId, user, ownCooldownUntil, conversationPausedUntil]);
+
+  const refreshModeration = useCallback(async () => {
+    if (!user) return;
+    const [{ data: own }, { data: shared }] = await Promise.all([
+      supabase.from("chat_user_moderation").select("cooldown_until").eq("user_id", user.id).maybeSingle(),
+      supabase.from("chat_conversation_moderation").select("paused_until").eq("conversation_id", conversationId).maybeSingle(),
+    ]);
+    setOwnCooldownUntil(own?.cooldown_until ?? null);
+    setConversationPausedUntil(shared?.paused_until ?? null);
   }, [conversationId, user]);
 
+  useEffect(() => {
+    setOwnCooldownUntil(null);
+    setConversationPausedUntil(null);
+    void refreshModeration();
+    const interval = window.setInterval(() => void refreshModeration(), 4000);
+    return () => window.clearInterval(interval);
+  }, [refreshModeration]);
 
   useEffect(() => {
     if (!authLoading && !user) navigate({ to: "/login" });
@@ -459,34 +483,25 @@ function ChatPage() {
     }
     setSending(true);
     const content = input.trim().slice(0, 4000);
-    const { data, error } = await supabase
-      .from("messages")
-      .insert({
-        conversation_id: conversationId,
-        sender_id: user.id,
-        content,
-        reply_to_id: replyTo?.id ?? null,
-      })
-      .select("id")
-      .single();
-    if (error) {
-      toast.error(error.message.includes("bloqueado") ? "Não é possível enviar — usuário bloqueado." : error.message);
-    } else {
+    try {
+      const result = await sendModerated({
+        data: { conversationId, content, replyToId: replyTo?.id ?? null },
+      });
+      if (!result.allowed) {
+        setOwnCooldownUntil(result.cooldownUntil ?? null);
+        setConversationPausedUntil(result.conversationPausedUntil ?? null);
+        setModerationClock(Date.now());
+        toast.error(result.notice || "Mensagem não enviada. Mantenha uma conversa respeitosa.");
+        return;
+      }
       setInput("");
       setReplyTo(null);
       broadcastTyping(true);
-      if (data?.id) {
-        moderate({
-          data: {
-            messageId: data.id,
-            conversationId,
-            senderId: user.id,
-            content,
-          },
-        }).catch(() => {});
-      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível enviar a mensagem.");
+    } finally {
+      setSending(false);
     }
-    setSending(false);
   };
 
   const accept = async () => {
@@ -623,6 +638,21 @@ function ChatPage() {
     return map;
   }, [reactions]);
 
+  const moderationActive = [ownCooldownUntil, conversationPausedUntil]
+    .some((value) => value && new Date(value).getTime() > moderationClock);
+  useEffect(() => {
+    if (!moderationActive) return;
+    setModerationClock(Date.now());
+    const interval = window.setInterval(() => setModerationClock(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, [moderationActive]);
+
+  const secondsLeft = (value: string | null) => value
+    ? Math.max(0, Math.ceil((new Date(value).getTime() - moderationClock) / 1000))
+    : 0;
+  const ownCooldownSeconds = secondsLeft(ownCooldownUntil);
+  const conversationPauseSeconds = secondsLeft(conversationPausedUntil);
+  const sendingPaused = ownCooldownSeconds > 0 || conversationPauseSeconds > 0;
 
   if (!user || loading) {
     return (
@@ -760,9 +790,26 @@ function ChatPage() {
             <span>
               As mensagens são privadas. Apenas você e{" "}
               <strong>{other?.display_name || "seu contato"}</strong> podem ler esta conversa. Não compartilhe dados sensíveis.
+              Mantenha um diálogo saudável: ofensas podem pausar o envio para ambos.
             </span>
           </div>
         </div>
+        {conversationPauseSeconds > 0 && (
+          <div role="status" className="mb-3 flex justify-center">
+            <div className="max-w-[90%] rounded-xl border border-border bg-secondary px-4 py-3 text-center text-xs text-secondary-foreground shadow-sm">
+              <p className="font-semibold">Conversa pausada por {conversationPauseSeconds}s</p>
+              <p className="mt-1">A pausa vale para ambos. Respirem fundo e retomem o diálogo com respeito.</p>
+            </div>
+          </div>
+        )}
+        {conversationPauseSeconds === 0 && ownCooldownSeconds > 0 && (
+          <div role="status" className="mb-3 flex justify-center">
+            <div className="max-w-[90%] rounded-xl border border-border bg-secondary px-4 py-3 text-center text-xs text-secondary-foreground shadow-sm">
+              <p className="font-semibold">Envio pausado por {ownCooldownSeconds}s</p>
+              <p className="mt-1">Use essa pausa para manter uma conversa saudável e respeitosa.</p>
+            </div>
+          </div>
+        )}
         {filteredMessages.length === 0 && (
           <p className="text-center text-xs text-[#6B7280] py-8">
             {search ? "Nada encontrado" : "Nenhuma mensagem ainda. Diga olá! 👋"}
@@ -1003,7 +1050,7 @@ function ChatPage() {
             />
             <DropdownMenu>
               <DropdownMenuTrigger
-                disabled={uploadingMedia}
+                disabled={uploadingMedia || sendingPaused}
                 className="h-10 w-10 rounded-full bg-[#FFF1E6] hover:bg-[#FF6B00]/20 text-[#FF6B00] flex items-center justify-center flex-shrink-0 disabled:opacity-50"
                 aria-label="Anexar"
               >
@@ -1025,7 +1072,12 @@ function ChatPage() {
                 setInput(e.target.value);
                 broadcastTyping();
               }}
-              placeholder="Mensagem…"
+              placeholder={conversationPauseSeconds > 0
+                ? `Conversa pausada: ${conversationPauseSeconds}s`
+                : ownCooldownSeconds > 0
+                  ? `Envio pausado: ${ownCooldownSeconds}s`
+                  : "Mensagem…"}
+              disabled={sendingPaused}
               rows={1}
               maxLength={4000}
               className="flex-1 resize-none rounded-2xl bg-[#F5F5F5] border-transparent focus-visible:ring-[#FF6B00] focus-visible:bg-white min-h-10 max-h-32"
@@ -1038,7 +1090,7 @@ function ChatPage() {
             />
             <Button
               onClick={send}
-              disabled={sending || !input.trim()}
+              disabled={sending || sendingPaused || !input.trim()}
               className="h-10 w-10 p-0 rounded-full bg-[#FF6B00] hover:bg-[#FF7F24] disabled:opacity-40"
             >
               {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

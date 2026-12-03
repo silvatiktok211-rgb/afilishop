@@ -145,10 +145,11 @@ export const checkVideoBeforePublish = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z.object({
       text: z.string().max(5000).default(""),
-      image: z.string().max(3_000_000).regex(/^data:image\/(jpeg|png|webp);base64,/).nullable(),
+      image: z.string().max(3_000_000).regex(/^data:image\/(jpeg|png|webp);base64,/).nullable().default(null),
+      images: z.array(z.string().max(3_000_000).regex(/^data:image\/(jpeg|png|webp);base64,/)).max(3).default([]),
     }).parse(d),
   )
   .handler(async ({ data }) => {
     const { checkVideoAdultContent } = await import("./ai-moderation.server");
-    return checkVideoAdultContent(data.text, data.image);
+    return checkVideoAdultContent(data.text, data.image ?? data.images[0] ?? null, data.image ? data.images : data.images.slice(1));
   });

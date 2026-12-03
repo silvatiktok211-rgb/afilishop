@@ -32,25 +32,42 @@ import { Switch } from "@/components/ui/switch";
 import { useServerFn } from "@tanstack/react-start";
 import { checkVideoBeforePublish } from "@/lib/srv/ai-moderation.functions";
 
-/** Grabs one small JPEG frame (~1s in) from a local video file for the safety check. */
-async function captureFrame(src: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    const v = document.createElement("video");
-    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = src;
-    const done = (r: string | null) => { v.removeAttribute("src"); resolve(r); };
-    v.onerror = () => done(null);
-    v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 2); };
-    v.onseeked = () => {
-      try {
-        const scale = Math.min(1, 512 / Math.max(v.videoWidth, v.videoHeight));
-        const c = document.createElement("canvas");
-        c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
-        c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
-        done(c.toDataURL("image/jpeg", 0.7));
-      } catch { done(null); }
-    };
-    setTimeout(() => done(null), 8000);
-  });
+/** Grabs up to three small JPEG frames so a violation in the middle/end is not missed. */
+async function captureFrames(src: string): Promise<string[]> {
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  video.src = src;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(() => reject(new Error("metadata timeout")), 8000);
+      video.onloadedmetadata = () => { window.clearTimeout(timer); resolve(); };
+      video.onerror = () => { window.clearTimeout(timer); reject(new Error("video error")); };
+    });
+    const duration = Number.isFinite(video.duration) ? video.duration : 2;
+    const times = [...new Set([0.2, duration / 2, Math.max(0.2, duration - 0.5)].map((time) => time.toFixed(2)))].map(Number);
+    const frames: string[] = [];
+    for (const time of times) {
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, 4000);
+        video.onseeked = () => { window.clearTimeout(timer); resolve(); };
+        video.currentTime = time;
+      });
+      const scale = Math.min(1, 512 / Math.max(video.videoWidth, video.videoHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const frame = canvas.toDataURL("image/jpeg", 0.7);
+      if (frame.length > 100) frames.push(frame);
+    }
+    return frames;
+  } catch {
+    return [];
+  } finally {
+    video.removeAttribute("src");
+  }
 }
 
 export const Route = createFileRoute("/_app/postar")({
@@ -222,10 +239,10 @@ function PostarPage() {
     try {
       setProgress(5);
       const fullText = [title.trim(), description.trim(), hashtags.trim()].filter(Boolean).join("\n");
-      const frame = preview ? await captureFrame(preview) : null;
-      const verdict = await checkVideo({ data: { text: fullText, image: frame } });
+      const frames = preview ? await captureFrames(preview) : [];
+      const verdict = await checkVideo({ data: { text: fullText, images: frames } });
       if (verdict.adult) {
-        toast.error("Este vídeo não pôde ser publicado por violar as diretrizes da comunidade (conteúdo adulto/inadequado).");
+        toast.error(verdict.reason || "Este vídeo viola as diretrizes da comunidade e não foi publicado.");
         return;
       }
       const ext = file.name.split(".").pop() || "mp4";
