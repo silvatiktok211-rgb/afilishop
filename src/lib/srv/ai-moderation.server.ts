@@ -216,13 +216,8 @@ async function applyChatPenalty(db: any, author: string, conversationId: string,
   const body = conversationPausedUntil
     ? "Detectamos ofensas dos dois lados. O envio foi pausado para ambos por 3 minutos. Respirem e retomem o diálogo com respeito."
     : `${delivered ? "Sua mensagem foi sinalizada" : "Sua mensagem não foi enviada"}. ${verdict.reason} Aguarde ${wait} e mantenha um diálogo saudável e respeitoso.`;
-  const rows = [{ user_id: author, type: "admin", title, body, link: `/mensagens/${conversationId}` }];
-  if (conversationPausedUntil && otherUser) rows.push({
-    user_id: otherUser, type: "admin", title,
-    body: "Esta conversa foi pausada por 3 minutos para ambos esfriarem a cabeça. Ao reabrir, mantenha o diálogo saudável.",
-    link: `/mensagens/${conversationId}`,
-  });
-  await db.from("notifications").insert(rows);
+  // Notices are shown inside the conversation itself; nothing goes to the notification center.
+  void title; void otherUser;
   return { cooldownUntil, conversationPausedUntil, offenseCount, notice: body };
 }
 

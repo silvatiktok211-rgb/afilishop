@@ -158,6 +158,13 @@ fun ConversationScreen(
     var content by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
+    var moderationNotice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(moderationNotice) {
+        if (moderationNotice != null) {
+            delay(7_000)
+            moderationNotice = null
+        }
+    }
     var accepting by remember { mutableStateOf(false) }
     var uploading by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -324,7 +331,7 @@ fun ConversationScreen(
                     messages = repository.loadMessages(conversationId)
                     if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
                 } else {
-                    snackbarHostState.showSnackbar(result.notice.ifBlank { "Mensagem não enviada. Mantenha uma conversa respeitosa." })
+                    moderationNotice = result.notice.ifBlank { "Sua mensagem não foi entregue por violar as diretrizes da comunidade. Mantenha um diálogo saudável e respeitoso." }
                 }
                 sending = false
             }
@@ -710,6 +717,24 @@ fun ConversationScreen(
                 }
             }
 
+            moderationNotice?.let { notice ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .background(Color(0xFFFFF4D6), RoundedCornerShape(12.dp))
+                        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("⚠️ Aviso de Convivência AfiliShop", color = Color(0xFF5C3B00), fontWeight = FontWeight.Bold)
+                        Text(notice, color = Color(0xFF5C3B00))
+                    }
+                    IconButton(onClick = { moderationNotice = null }) {
+                        Icon(Icons.Default.Close, "Fechar aviso", tint = Color(0xFF5C3B00))
+                    }
+                }
+            }
             Surface(
                 color = ConversationBlack,
                 tonalElevation = 0.dp,

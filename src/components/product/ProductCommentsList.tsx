@@ -1,3 +1,4 @@
+import { ModerationNotice, COMMENT_BLOCKED_MESSAGE, waitForCommentReview } from "@/components/moderation/ModerationNotice";
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Heart, ImagePlus, MessageCircle, Pin, Send, Trash2 } from "lucide-react";
@@ -61,6 +62,7 @@ function CommentComposer({
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const submit = async () => {
@@ -69,17 +71,22 @@ function CommentComposer({
     try {
       let imageUrl: string | null = null;
       if (file) imageUrl = await uploadProductMedia(file, user.id);
-      const { error } = await supabase.from("product_comments").insert({
+      const { data: inserted, error } = await supabase.from("product_comments").insert({
         product_id: productId,
         user_id: user.id,
         parent_id: parentId ?? null,
         content: text.trim(),
         image_url: imageUrl,
-      });
+      }).select("id").single();
       if (error) throw new Error(error.message);
       setText("");
       setFile(null);
       onDone();
+      if (inserted?.id) {
+        waitForCommentReview(supabase, "product_comments", inserted.id).then((hidden) => {
+          if (hidden) { setBlockedNotice(COMMENT_BLOCKED_MESSAGE); onDone(); }
+        });
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao comentar");
     } finally {
@@ -89,6 +96,11 @@ function CommentComposer({
 
   return (
     <div className={compact ? "mt-2" : "rounded-2xl border border-border bg-card p-3"}>
+      {blockedNotice && (
+        <div className="mb-2">
+          <ModerationNotice message={blockedNotice} onClose={() => setBlockedNotice(null)} />
+        </div>
+      )}
       <Textarea
         value={text}
         onChange={(e) => setText(e.target.value)}

@@ -32,6 +32,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { ModerationNotice } from "@/components/moderation/ModerationNotice";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -127,6 +128,7 @@ function ChatPage() {
   const [ownCooldownUntil, setOwnCooldownUntil] = useState<string | null>(null);
   const [conversationPausedUntil, setConversationPausedUntil] = useState<string | null>(null);
   const [moderationClock, setModerationClock] = useState(0);
+  const [moderationNotice, setModerationNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [showSearch, setShowSearch] = useState(false);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -491,7 +493,7 @@ function ChatPage() {
         setOwnCooldownUntil(result.cooldownUntil ?? null);
         setConversationPausedUntil(result.conversationPausedUntil ?? null);
         setModerationClock(Date.now());
-        toast.error(result.notice || "Mensagem não enviada. Mantenha uma conversa respeitosa.");
+        setModerationNotice(result.notice || "Sua mensagem não foi entregue por violar as diretrizes da comunidade. Mantenha um diálogo saudável e respeitoso.");
         return;
       }
       setInput("");
@@ -1016,6 +1018,11 @@ function ChatPage() {
         </div>
       ) : (
         <div className="bg-white border-t border-[#E5E7EB] flex-shrink-0 pb-[env(safe-area-inset-bottom)]">
+          {moderationNotice && (
+            <div className="max-w-2xl mx-auto px-3 pt-2">
+              <ModerationNotice message={moderationNotice} onClose={() => setModerationNotice(null)} />
+            </div>
+          )}
           {replyTo && (
             <div className="max-w-2xl mx-auto mx-3 mt-2 flex items-center gap-2 bg-[#FFF1E6] border-l-2 border-[#FF6B00] px-3 py-1.5 rounded-r-lg">
               <Reply className="h-3.5 w-3.5 text-[#FF6B00] flex-shrink-0" />

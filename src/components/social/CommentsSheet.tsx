@@ -1,3 +1,4 @@
+import { ModerationNotice, COMMENT_BLOCKED_MESSAGE, waitForCommentReview } from "@/components/moderation/ModerationNotice";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -35,6 +36,7 @@ export function CommentsSheet({
   const [items, setItems] = useState<Comment[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
 
   const load = async () => {
@@ -87,17 +89,22 @@ export function CommentsSheet({
     if (!user) return toast.error("Faça login");
     if (!text.trim() || !videoId) return;
     setBusy(true);
-    const { error } = await supabase.from("video_comments").insert({
+    const { data: inserted, error } = await supabase.from("video_comments").insert({
       video_id: videoId,
       user_id: user.id,
       content: text.trim(),
       parent_id: replyTo?.id ?? null,
-    });
+    }).select("id").single();
     setBusy(false);
     if (error) return toast.error(error.message);
     setText("");
     setReplyTo(null);
     load();
+    if (inserted?.id) {
+      waitForCommentReview(supabase, "video_comments", inserted.id).then((hidden) => {
+        if (hidden) { setBlockedNotice(COMMENT_BLOCKED_MESSAGE); load(); }
+      });
+    }
   };
 
   const del = async (id: string) => {
@@ -169,6 +176,11 @@ export function CommentsSheet({
             </div>
           ))}
         </div>
+        {blockedNotice && (
+          <div className="mb-2">
+            <ModerationNotice message={blockedNotice} onClose={() => setBlockedNotice(null)} />
+          </div>
+        )}
         {replyTo && (
           <div className="flex items-center justify-between gap-2 px-3 py-1.5 mb-1 rounded-lg bg-orange-50 border border-orange-200 text-xs">
             <span className="truncate text-orange-700">
