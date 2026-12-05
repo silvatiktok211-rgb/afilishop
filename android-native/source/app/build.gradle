@@ -1,4 +1,4 @@
-// Canonical 1.4.24 preview build: versionCode 24; android-native.yml validates the packaged identity.
+// Test APK based on main: versionCode 46 so it is newer than the prior v45 preview.
 import groovy.json.JsonSlurper
 
 plugins {
@@ -54,7 +54,7 @@ android {
         applicationId "com.afilishop.app"
         minSdk 26
         targetSdk 36
-        versionCode 24
+        versionCode 46
         versionName "1.4.24"
 
         def supabaseUrl = project.findProperty("SUPABASE_URL") ?: System.getenv("SUPABASE_URL") ?: ""

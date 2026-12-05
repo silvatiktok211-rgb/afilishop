@@ -1,0 +1,92 @@
+name: AfiliShop main v46 test APK
+on:
+  push:
+    branches: [build/afilishop-main-v46-20261205]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: afilishop-main-v46-device-preview
+  cancel-in-progress: false
+jobs:
+  verify-build-deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure AfiliShop public backend
+        run: |
+          set -euo pipefail
+          read_env_value() {
+            local value
+            value="$(sed -n "s/^$1=//p" .env | head -n 1 | tr -d '\r')"
+            value="${value#\"}"; value="${value%\"}"
+            value="${value#\'}"; value="${value%\'}"
+            printf '%s' "$value"
+          }
+          supabase_url="$(read_env_value SUPABASE_URL)"
+          [ -n "$supabase_url" ] || supabase_url="$(read_env_value VITE_SUPABASE_URL)"
+          supabase_key="$(read_env_value SUPABASE_ANON_KEY)"
+          [ -n "$supabase_key" ] || supabase_key="$(read_env_value SUPABASE_PUBLISHABLE_KEY)"
+          [ -n "$supabase_key" ] || supabase_key="$(read_env_value VITE_SUPABASE_PUBLISHABLE_KEY)"
+          test -n "$supabase_url" && test -n "$supabase_key"
+          echo "SUPABASE_URL=$supabase_url" >> "$GITHUB_ENV"
+          echo "SUPABASE_ANON_KEY=$supabase_key" >> "$GITHUB_ENV"
+          echo "API_BASE_URL=https://afilishop.lovable.app" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: android-native/source/**/*.gradle*
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Reuse the repository preview signing key when available
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view android-preview-signing-key >/dev/null 2>&1; then
+            key_path="$RUNNER_TEMP/afilishop-preview.p12"
+            gh release download android-preview-signing-key --pattern afilishop-preview.p12 --output "$key_path"
+            test -s "$key_path"
+            chmod 600 "$key_path"
+            echo "AFILISHOP_PREVIEW_KEYSTORE_PATH=$key_path" >> "$GITHUB_ENV"
+          fi
+      - name: Run unit tests and lint and assemble the preview
+        working-directory: android-native/source
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:testPreviewUnitTest :app:lintPreview :app:assemblePreview --stacktrace
+      - name: Verify package, compare signing, and publish only this test APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SDK_BIN="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
+          files=(android-native/source/app/build/outputs/apk/preview/*.apk)
+          test "${#files[@]}" -eq 1 && test -s "${files[0]}"
+          apk=AfiliShop-1.4.24-v46-preview.apk
+          cp "${files[0]}" "$apk"
+          package="$("$SDK_BIN/aapt" dump badging "$apk" | sed -n '1p')"
+          printf '%s\n' "$package" | grep -F "package: name='com.afilishop.app.debug' versionCode='46' versionName='1.4.24-preview'"
+          "$SDK_BIN/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/signer-new.txt"
+          new_signer="$(awk '/certificate SHA-256 digest:/{print $NF}' "$RUNNER_TEMP/signer-new.txt" | sort -u)"
+          test -n "$new_signer"
+          result="not_verified"
+          if gh release download unificado-v45-teste-47568355891 --pattern AfiliShop-1.4.24-v45-preview.apk --output "$RUNNER_TEMP/previous.apk" &&
+             "$SDK_BIN/apksigner" verify --print-certs "$RUNNER_TEMP/previous.apk" > "$RUNNER_TEMP/signer-old.txt"; then
+            old_signer="$(awk '/certificate SHA-256 digest:/{print $NF}' "$RUNNER_TEMP/signer-old.txt" | sort -u)"
+            old_package="$("$SDK_BIN/aapt" dump badging "$RUNNER_TEMP/previous.apk" | sed -n '1p')"
+            if [[ "$old_package" == *"name='com.afilishop.app.debug' versionCode='45'"* ]] && [[ -n "$old_signer" ]]; then
+              if [[ "$new_signer" == "$old_signer" ]]; then result=matching; else result=different_signer; fi
+            fi
+          fi
+          sha256sum "$apk" | tee "$apk.sha256"
+          printf 'Previous v45 compatibility: %s\n' "$result" | tee "$GITHUB_STEP_SUMMARY"
+          tag="android-main-v46-test-${GITHUB_RUN_ID}"
+          gh release create "$tag" "$apk" "$apk.sha256" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "AfiliShop Android 1.4.24 v46 preview" \
+            --notes "Source: $GITHUB_SHA. Unit tests and lint passed. Previous v45 compatibility: $result."
