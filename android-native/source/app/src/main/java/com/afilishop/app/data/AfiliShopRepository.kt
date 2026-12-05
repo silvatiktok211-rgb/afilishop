@@ -89,6 +89,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
@@ -849,7 +850,10 @@ class AfiliShopRepository(context: Context) {
             val reason = (body["reason"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             val message = (body["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             allowed to reason.ifBlank { message }
-        }.getOrElse { true to "" }
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            true to ""
+        }
     }
 
     private fun captureFrameDataUrls(videoUrl: String?, thumbnailUrl: String?, localVideoUri: Uri?): List<String> {
@@ -1255,9 +1259,30 @@ class AfiliShopRepository(context: Context) {
         }
     }
 
-    suspend fun listLiveRooms(): List<LiveRoom> {
-        if (!configured) return emptyList()
-        return runCatching { getTable<LiveRoom>("lives", mapOf("select" to "id,title,host_id,is_live,started_at,ended_at,channel,cover_url,viewers_count,peak_viewers", "is_live" to "eq.true", "started_at" to "gte.${Instant.now().minusSeconds(4 * 3600L)}", "order" to "started_at.desc", "limit" to "40")) }.getOrElse { emptyList() }
+    suspend fun listLiveRooms(): List<LiveRoom>? = fetchLiveRooms(
+        mapOf("order" to "started_at.desc", "limit" to "40"),
+    )
+
+    suspend fun isLiveRoomActive(liveId: String): Boolean? = fetchLiveRooms(
+        mapOf("id" to "eq.$liveId", "limit" to "1"),
+    )?.isNotEmpty()
+
+    private suspend fun fetchLiveRooms(filters: Map<String, String>): List<LiveRoom>? {
+        if (!configured) return null
+        return try {
+            getTable<LiveRoom>(
+                "lives",
+                mapOf(
+                    "select" to "id,title,host_id,is_live,started_at,ended_at,channel,cover_url,viewers_count,peak_viewers",
+                    "is_live" to "eq.true",
+                    "started_at" to "gte.${Instant.now().minusSeconds(4 * 3600L)}",
+                ) + filters,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     suspend fun listLiveGifts(): List<LiveGift> {
@@ -1524,3 +1549,4 @@ class AfiliShopRepository(context: Context) {
         const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
     }
 }
+

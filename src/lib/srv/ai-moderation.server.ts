@@ -5,6 +5,7 @@ import {
   canCauseMutualPause,
   cooldownSecondsForOffense,
   shouldBlockBeforeDelivery,
+  shouldWarnRecipient,
 } from "@/lib/moderation-policy";
 
 export const RISK_LEVELS = ["low", "medium", "high", "critical"] as const;
@@ -27,7 +28,7 @@ const CATEGORIES = [
 
 const SYSTEM_PROMPT = `Você é o moderador de segurança do AfiliShop, um marketplace brasileiro de achados e ofertas com vídeos, comentários e chat privado.
 Analise o conteúdo considerando o contexto. Classifique o risco:
-- low: conversa normal, elogio, dúvida, crítica educada, palavrão leve sem alvo.
+- low: conversa normal, elogio, dúvida, crítica educada, palavrão leve sem alvo; para um indício fraco de golpe sem evidência suficiente para bloquear, use a categoria suspeito.
 - medium: spam leve, autopromoção insistente, link desconhecido, linguagem ofensiva sem ameaça.
 - high: tentativa de golpe, pedido de PIX/dinheiro suspeito, phishing, assédio, ofensa grave direcionada, discurso de ódio.
 - critical: ameaça de violência, extorsão, exploração de menores, golpe explícito com coleta de dados/senhas.
@@ -403,6 +404,7 @@ export async function sendModeratedMessage({ userDb, db, userId, conversationId,
   if (!shouldBlockBeforeDelivery(verdict.risk_level)) {
     const { data: inserted, error } = await userDb.from("messages").insert({
       conversation_id: conversationId, sender_id: userId, content: content.trim(), reply_to_id: replyToId, ai_prechecked: true,
+      is_flagged: shouldWarnRecipient(verdict.risk_level, verdict.categories),
     }).select("id").single();
     if (error) throw new Error(error.message);
     const cost = (usage.inTok * Number(settings.price_input_per_mtok) + usage.outTok * Number(settings.price_output_per_mtok)) / 1_000_000;
@@ -488,3 +490,4 @@ export async function checkVideoAdultContent(text: string, imageDataUrl: string 
     return { adult: false, reason: "", checked: false };
   }
 }
+

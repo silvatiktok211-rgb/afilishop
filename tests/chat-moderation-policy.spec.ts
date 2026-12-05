@@ -6,6 +6,7 @@ import {
   canCauseMutualPause,
   cooldownSecondsForOffense,
   shouldBlockBeforeDelivery,
+  shouldWarnRecipient,
 } from "../src/lib/moderation-policy.ts";
 
 test("primeira ofensa gera pausa de exatamente 30 segundos", () => {
@@ -33,4 +34,16 @@ test("conversa saudável é entregue e riscos médio, alto e crítico não são 
   assert.equal(shouldBlockBeforeDelivery("medium"), true);
   assert.equal(shouldBlockBeforeDelivery("high"), true);
   assert.equal(shouldBlockBeforeDelivery("critical"), true);
+});
+
+
+test("destinatário só é avisado de uma suspeita que pode ser entregue", () => {
+  assert.equal(shouldWarnRecipient("low", ["suspeito"]), true);
+  assert.equal(shouldWarnRecipient("low", ["phishing"]), true);
+  assert.equal(shouldWarnRecipient("low", ["nenhum"]), false);
+  assert.equal(shouldWarnRecipient("low", ["ofensa"]), false);
+  for (const risk of ["medium", "high", "critical"]) {
+    assert.equal(shouldBlockBeforeDelivery(risk), true);
+    assert.equal(shouldWarnRecipient(risk, ["golpe"]), false);
+  }
 });

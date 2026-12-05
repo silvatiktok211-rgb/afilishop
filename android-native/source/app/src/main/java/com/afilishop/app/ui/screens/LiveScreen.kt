@@ -37,9 +37,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.AgoraLiveView
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+
+private const val LIVE_LIST_REFRESH_MS = 60_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,7 +54,7 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var title by remember { mutableStateOf("") }
-    var selectedLiveId by remember { mutableStateOf<String?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
     var pendingLiveTitle by remember { mutableStateOf<String?>(null) }
     var permissionMessage by remember { mutableStateOf<String?>(null) }
     val livePermissions = remember {
@@ -70,7 +77,15 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
             permissionMessage = "Permita câmera e microfone para iniciar a transmissão."
         }
     }
-    LaunchedEffect(Unit) { viewModel.loadLives() }
+    LaunchedEffect(viewModel) { viewModel.loadLiveGifts() }
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                viewModel.refreshLiveRooms()
+                delay(LIVE_LIST_REFRESH_MS)
+            }
+        }
+    }
     Scaffold(modifier = Modifier.padding(padding), topBar = { TopAppBar(title = { Text("Lives") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } }) }) { inner ->
         LazyColumn(Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
             if (state.user != null) item {
@@ -109,8 +124,13 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
                         if (!active.appId.isNullOrBlank() && !active.channel.isNullOrBlank() && active.uid != null) AgoraLiveView(appId = active.appId, token = active.token, channel = active.channel, uid = active.uid, isBroadcaster = active.live?.hostId == state.user?.id, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
                         Text(if (active.token.isNullOrBlank()) "Token Agora pendente de configuração server-side." else "Token Agora emitido com segurança.")
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            active.live?.id?.let { id -> Button(onClick = { viewModel.leaveLive(id) }, modifier = Modifier.weight(1f)) { Text("Sair") } }
-                            active.live?.hostId?.let { host -> if (host == state.user?.id) Button(onClick = { active.live.id.let(viewModel::endLive) }, modifier = Modifier.weight(1f)) { Text("Encerrar") } }
+                            active.live?.let { room ->
+                                val isHost = room.hostId == state.user?.id && state.user != null
+                                Button(
+                                    onClick = { if (isHost) viewModel.endLive(room.id) else viewModel.leaveLive(room.id) },
+                                    modifier = Modifier.weight(1f),
+                                ) { Text(if (isHost) "Encerrar" else "Sair") }
+                            }
                         }
                     }
                 }
@@ -122,7 +142,7 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
                         Icon(Icons.Default.LiveTv, null, tint = MaterialTheme.colorScheme.primary)
                         Text(room.title ?: "Live AfiliShop", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
                         Text("${room.viewerCount ?: 0} espectadores", style = MaterialTheme.typography.labelMedium)
-                        Button(onClick = { selectedLiveId = room.id; viewModel.joinLive(room.id) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), enabled = state.activeLive == null) { Text("Entrar na live") }
+                        Button(onClick = { viewModel.joinLive(room.id) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), enabled = state.activeLive == null) { Text("Entrar na live") }
                     }
                 }
             }
@@ -131,7 +151,9 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
                 items(state.liveGifts, key = { it.id }) { gift ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${gift.emoji ?: "Presente"}  ${gift.name} — ${gift.costPoints} pontos")
-                        if (selectedLiveId != null) Button(onClick = { viewModel.sendLiveGift(selectedLiveId!!, gift.id) }) { Text("Enviar") }
+                        state.activeLive?.live?.let { room ->
+                            Button(onClick = { viewModel.sendLiveGift(room.id, gift.id) }) { Text("Enviar") }
+                        }
                     }
                 }
             }
@@ -139,3 +161,4 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
         }
     }
 }
+

@@ -120,7 +120,10 @@ data class AfiliShopUiState(
 class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewModel() {
     private val siteSyncMutex = Mutex()
     private val homeRefreshMutex = Mutex()
+    private var liveRemovalRevision = 0L
+    private val removedVideoIds = linkedSetOf<String>()
     private var mediaUploadJob: Job? = null
+    private var mediaUploadRevision = 0L
     private var socialProfileLoadJob: Job? = null
     private var searchJob: Job? = null
     private var accountLoadJob: Job? = null
@@ -320,7 +323,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     state.copy(
                         isLoading = false,
                         home = if (receivedContent || state.home == HomePayload()) home else state.home,
-                        videos = videos ?: state.videos,
+                        videos = videos?.withoutRemovedVideos() ?: state.videos,
                         error = if (receivedContent) null else "Não foi possível atualizar agora. Mostrando o conteúdo disponível.",
                     )
                 }
@@ -366,7 +369,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     } else {
                         current.home
                     }
-                    val nextVideos = videos ?: current.videos
+                    val nextVideos = videos?.withoutRemovedVideos() ?: current.videos
 
                     current.copy(
                         home = nextHome,
@@ -633,7 +636,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     state.copy(
                         likedVideoIds = snapshots.first ?: state.likedVideoIds,
                         savedVideoIds = snapshots.second ?: state.savedVideoIds,
-                        savedVideos = snapshots.third ?: state.savedVideos,
+                        savedVideos = snapshots.third?.withoutRemovedVideos() ?: state.savedVideos,
                         savedVideosError = if (snapshots.second == null || snapshots.third == null) {
                             "Não foi possível atualizar os vídeos salvos. Tente novamente."
                         } else null,
@@ -659,7 +662,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 } else {
                     state.copy(
                         savedVideoIds = ids ?: state.savedVideoIds,
-                        savedVideos = videos ?: state.savedVideos,
+                        savedVideos = videos?.withoutRemovedVideos() ?: state.savedVideos,
                         savedVideosError = if (ids == null || videos == null) {
                             "Não foi possível atualizar os vídeos salvos. Tente novamente."
                         } else null,
@@ -836,7 +839,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         if (it.publicProfileId != userId) {
                             it
                         } else if (freshVideos.isNotEmpty() || cachedVideos.isEmpty()) {
-                            it.copy(profileVideos = freshVideos)
+                            it.copy(profileVideos = freshVideos.withoutRemovedVideos())
                         } else {
                             it
                         }
@@ -1233,7 +1236,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             state.savedVideoIds
                         },
                         savedVideos = if (interactionsAreCurrent) {
-                            account.savedVideos ?: state.savedVideos
+                            account.savedVideos?.withoutRemovedVideos() ?: state.savedVideos
                         } else {
                             state.savedVideos
                         },
@@ -1358,7 +1361,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun endLive(liveId: String) {
-        viewModelScope.launch { repository.endLive(liveId).onSuccess { _uiState.update { state -> state.copy(activeLive = null, liveMessage = "Live encerrada.") }; loadLives() }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
+        viewModelScope.launch {
+            repository.endLive(liveId).onSuccess {
+                removeLiveRoom(liveId)
+                _uiState.update { it.copy(liveMessage = "Live encerrada.") }
+            }.onFailure { error -> _uiState.update { it.copy(liveMessage = error.message) } }
+        }
     }
 
     fun sendLiveGift(liveId: String, giftId: String) {
@@ -1367,29 +1375,60 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     suspend fun observeFeedRemovals() {
         repository.observeRemovals(
-            onVideo = { id ->
-                _uiState.update { state -> state.copy(
-                    videos = state.videos.filterNot { it.id == id },
-                    profileVideos = state.profileVideos.filterNot { it.id == id },
-                    savedVideos = state.savedVideos.filterNot { it.id == id },
-                    likedVideoIds = state.likedVideoIds - id,
-                    savedVideoIds = state.savedVideoIds - id,
-                ) }
-            },
-            onLive = { id ->
-                _uiState.update { state -> state.copy(
-                    liveRooms = state.liveRooms.filterNot { it.id == id },
-                    activeLive = state.activeLive?.takeUnless { it.live?.id == id },
-                ) }
-            },
+            onVideo = ::removeVideoFromLists,
+            onLive = ::removeLiveRoom,
         )
     }
 
-    fun loadLives() {
+    private fun List<SocialVideo>.withoutRemovedVideos(): List<SocialVideo> =
+        if (removedVideoIds.isEmpty()) this else filterNot { it.id in removedVideoIds }
+
+    private fun removeVideoFromLists(id: String) {
+        // A refresh already in flight can still carry a video deleted by the admin.
+        removedVideoIds.add(id)
+        if (removedVideoIds.size > 512) removedVideoIds.remove(removedVideoIds.first())
+        _uiState.update { state ->
+            state.copy(
+                videos = state.videos.filterNot { it.id == id },
+                profileVideos = state.profileVideos.filterNot { it.id == id },
+                savedVideos = state.savedVideos.filterNot { it.id == id },
+                likedVideoIds = state.likedVideoIds - id,
+                savedVideoIds = state.savedVideoIds - id,
+            )
+        }
+    }
+
+    private fun removeLiveRoom(id: String) {
+        liveRemovalRevision++
+        _uiState.update { state ->
+            val activeEnded = state.activeLive?.live?.id == id
+            state.copy(
+                liveRooms = state.liveRooms.filterNot { it.id == id },
+                activeLive = if (activeEnded) null else state.activeLive,
+                liveMessage = if (activeEnded) "Live encerrada." else state.liveMessage,
+            )
+        }
+    }
+
+    suspend fun refreshLiveRooms() {
+        val revision = liveRemovalRevision
+        val rooms = repository.listLiveRooms() ?: return
+        // Don't let an older REST response undo a more recent Realtime removal.
+        if (revision != liveRemovalRevision) return
+        _uiState.update { it.copy(liveRooms = rooms) }
+        val activeId = _uiState.value.activeLive?.live?.id ?: return
+        // An active room can be absent from the bounded list; verify that specific room.
+        if (rooms.none { it.id == activeId } && repository.isLiveRoomActive(activeId) == false &&
+            revision == liveRemovalRevision && _uiState.value.activeLive?.live?.id == activeId
+        ) {
+            removeLiveRoom(activeId)
+        }
+    }
+
+    fun loadLiveGifts() {
         viewModelScope.launch {
-            val rooms = repository.listLiveRooms()
             val gifts = repository.listLiveGifts()
-            _uiState.update { it.copy(liveRooms = rooms, liveGifts = gifts) }
+            _uiState.update { it.copy(liveGifts = gifts) }
         }
     }
 
@@ -1438,6 +1477,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String, moderationText: String = "") {
+        val revision = ++mediaUploadRevision
         mediaUploadJob?.cancel()
         activeUploadTarget = bucket to path
         _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
@@ -1483,19 +1523,28 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     )
                 }
             } catch (cancelled: CancellationException) {
-                _uiState.update {
-                    it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
+                if (revision == mediaUploadRevision) {
+                    _uiState.update {
+                        it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
+                    }
                 }
                 throw cancelled
+            } catch (_: Exception) {
+                if (revision == mediaUploadRevision) {
+                    _uiState.update { it.copy(isUploading = false, uploadUrl = null, publishMessage = "Não foi possível enviar esta mídia.") }
+                }
             } finally {
-                activeUploadTarget = null
-                mediaUploadJob = null
+                if (revision == mediaUploadRevision) {
+                    activeUploadTarget = null
+                    mediaUploadJob = null
+                }
             }
         }
     }
 
     fun cancelMediaUpload() {
         val target = activeUploadTarget
+        mediaUploadRevision++
         mediaUploadJob?.cancel()
         mediaUploadJob = null
         activeUploadTarget = null
@@ -1688,3 +1737,4 @@ internal fun AfiliShopUiState.withSavedVideoMembership(
     val updated = copy(savedVideos = listOf(video) + savedVideos)
     return videoCountOverrides[videoId]?.let(updated::withVideoCounts) ?: updated
 }
+

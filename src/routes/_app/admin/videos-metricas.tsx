@@ -178,12 +178,19 @@ function AdminVideoMetrics() {
       const base = new URL(bucket.getPublicUrl("object").data.publicUrl);
       const prefix = base.pathname.slice(0, base.pathname.lastIndexOf("/") + 1);
       const paths = new Set<string>();
+      let hasUnmanagedMedia = false;
       for (const source of [removed.video_url, removed.thumbnail_url]) {
         if (!source) continue;
         const url = new URL(source, base.origin);
-        if (url.origin !== base.origin || !url.pathname.startsWith(prefix)) continue;
+        if (url.origin !== base.origin || !url.pathname.startsWith(prefix)) {
+          hasUnmanagedMedia = true;
+          continue;
+        }
         const path = decodeURIComponent(url.pathname.slice(prefix.length));
-        if (!path.startsWith(removed.user_id + "/") || path.split("/").some(p => !p || p === "." || p === "..")) continue;
+        if (!path.startsWith(removed.user_id + "/") || path.split("/").some(p => !p || p === "." || p === "..")) {
+          hasUnmanagedMedia = true;
+          continue;
+        }
         paths.add(path);
       }
       if (paths.size === 0) {
@@ -206,7 +213,11 @@ function AdminVideoMetrics() {
         const retryCleanup = async (): Promise<void> => {
           try {
             await cleanStorage();
-            toast.success("Arquivos removidos do storage.");
+            if (hasUnmanagedMedia) {
+              toast.warning("Publicação removida. Parte da mídia está fora do storage gerenciado e precisa ser verificada.");
+            } else {
+              toast.success("Limpeza do storage concluída. Arquivos compartilhados foram preservados.");
+            }
           } catch {
             toast.error("Publicação removida. A limpeza do storage está pendente.", {
               duration: Infinity,
@@ -537,3 +548,4 @@ function Metric({
     </div>
   );
 }
+

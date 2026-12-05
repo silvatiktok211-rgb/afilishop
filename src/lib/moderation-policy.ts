@@ -18,8 +18,16 @@ export function shouldBlockBeforeDelivery(riskLevel: string): boolean {
   return riskLevel === "medium" || riskLevel === "high" || riskLevel === "critical";
 }
 
+export function shouldWarnRecipient(riskLevel: string, categories: string[]): boolean {
+  // A low-confidence suspicion may be delivered with a warning; higher risks are never delivered.
+  return riskLevel === "low" && categories.some((category) =>
+    ["suspeito", "golpe", "phishing", "link_malicioso", "spam", "spam_repetido"].includes(category),
+  );
+}
+
 export function canCauseMutualPause(categories: string[]): boolean {
   return categories.some((category) =>
     (BILATERAL_OFFENSE_CATEGORIES as readonly string[]).includes(category),
   );
 }
+
