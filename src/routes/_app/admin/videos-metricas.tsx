@@ -170,16 +170,57 @@ function AdminVideoMetrics() {
       toast.error(error.message);
       return;
     }
-    const marker = "/storage/v1/object/public/videos/";
-    const idx = deleteVideo.video_url.indexOf(marker);
-    if (idx !== -1) {
-      const path = decodeURIComponent(deleteVideo.video_url.slice(idx + marker.length).split("?")[0] ?? "");
-      if (path) void supabase.storage.from("videos").remove([path]);
-    }
-    setRows((prev) => (prev ?? []).filter((item) => item.id !== deleteVideo.id));
-    setDeletingVideo(false);
+    const removed = deleteVideo;
+    setRows((prev) => (prev ?? []).filter((item) => item.id !== removed.id));
     setDeleteVideo(null);
-    toast.success("Vídeo excluído do site e do aplicativo");
+    try {
+      const bucket = supabase.storage.from("videos");
+      const base = new URL(bucket.getPublicUrl("object").data.publicUrl);
+      const prefix = base.pathname.slice(0, base.pathname.lastIndexOf("/") + 1);
+      const paths = new Set<string>();
+      for (const source of [removed.video_url, removed.thumbnail_url]) {
+        if (!source) continue;
+        const url = new URL(source, base.origin);
+        if (url.origin !== base.origin || !url.pathname.startsWith(prefix)) continue;
+        const path = decodeURIComponent(url.pathname.slice(prefix.length));
+        if (!path.startsWith(removed.user_id + "/") || path.split("/").some(p => !p || p === "." || p === "..")) continue;
+        paths.add(path);
+      }
+      if (paths.size === 0) {
+        toast.warning("Publicação removida. A exclusão da mídia na origem não foi confirmada.");
+      } else {
+        const cleanStorage = async () => {
+          for (const path of paths) {
+            const source = bucket.getPublicUrl(path).data.publicUrl;
+            const checks = await Promise.all(
+              (["video_url", "thumbnail_url"] as const).map(field =>
+                supabase.from("social_videos").select("id").eq(field, source).limit(1)
+              )
+            );
+            if (checks.some(check => check.error)) throw new Error("Falha ao verificar referências");
+            if (checks.some(check => check.data?.length)) continue;
+            const { error } = await bucket.remove([path]);
+            if (error) throw error;
+          }
+        };
+        const retryCleanup = async (): Promise<void> => {
+          try {
+            await cleanStorage();
+            toast.success("Arquivos removidos do storage.");
+          } catch {
+            toast.error("Publicação removida. A limpeza do storage está pendente.", {
+              duration: Infinity,
+              action: { label: "Tentar novamente", onClick: () => void retryCleanup() },
+            });
+          }
+        };
+        await retryCleanup();
+      }
+    } catch {
+      toast.warning("Publicação removida. Verifique os endereços das mídias no storage.");
+    } finally {
+      setDeletingVideo(false);
+    }
   };
 
   const saveMetrics = async () => {
