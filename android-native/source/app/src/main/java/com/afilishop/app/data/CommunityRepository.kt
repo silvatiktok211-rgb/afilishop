@@ -278,10 +278,10 @@ class CommunityRepository(context: Context) {
 
     suspend fun sendMessage(conversationId: String, content: String): CommunityModerationResult {
         if (!configured || conversationId.isBlank() || content.isBlank()) {
-            return CommunityModerationResult(notice = "Não foi possível enviar a mensagem.")
+            return CommunityModerationResult(error = "send_failed", notice = "Não foi possível enviar a mensagem.")
         }
         val session = sessionStore.read()
-            ?: return CommunityModerationResult(notice = "Faça login para enviar mensagens.")
+            ?: return CommunityModerationResult(error = "unauthorized", notice = "Faça login para enviar mensagens.")
         return runCatching {
             val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/messages") {
                 bearerAuth(session.accessToken)
@@ -290,10 +290,10 @@ class CommunityRepository(context: Context) {
                 setBody(mapOf("conversationId" to conversationId, "content" to content.trim().take(4_000)))
             }
             val result = runCatching { response.body<CommunityModerationResult>() }.getOrNull()
-                ?: CommunityModerationResult(notice = "Não foi possível enviar a mensagem.")
+                ?: CommunityModerationResult(error = "send_failed", notice = "Não foi possível enviar a mensagem.")
             if (result.notice.isBlank() && !result.error.isNullOrBlank()) result.copy(notice = result.error.orEmpty()) else result
         }.getOrElse {
-            CommunityModerationResult(notice = "Não foi possível verificar a mensagem. Tente novamente.")
+            CommunityModerationResult(error = "network", notice = "Não foi possível verificar a mensagem. Tente novamente.")
         }
     }
 

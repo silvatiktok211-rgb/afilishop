@@ -314,13 +314,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     home.premiumProducts.isNotEmpty() ||
                     home.categories.isNotEmpty() ||
                     home.banners.isNotEmpty() ||
-                    videos.isNotEmpty()
+                    !videos.isNullOrEmpty()
                 if (receivedContent) homeRefreshPolicy.markSuccess()
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
                         home = if (receivedContent || state.home == HomePayload()) home else state.home,
-                        videos = if (videos.isNotEmpty() || state.videos.isEmpty()) videos else state.videos,
+                        videos = videos ?: state.videos,
                         error = if (receivedContent) null else "Não foi possível atualizar agora. Mostrando o conteúdo disponível.",
                     )
                 }
@@ -366,11 +366,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     } else {
                         current.home
                     }
-                    val nextVideos = if (videos.isNotEmpty() || current.videos.isEmpty()) {
-                        videos
-                    } else {
-                        current.videos
-                    }
+                    val nextVideos = videos ?: current.videos
 
                     current.copy(
                         home = nextHome,
@@ -1369,6 +1365,26 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         viewModelScope.launch { repository.sendLiveGift(liveId, giftId, 1).onSuccess { _uiState.update { state -> state.copy(liveMessage = "Presente enviado.") } }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
     }
 
+    suspend fun observeFeedRemovals() {
+        repository.observeRemovals(
+            onVideo = { id ->
+                _uiState.update { state -> state.copy(
+                    videos = state.videos.filterNot { it.id == id },
+                    profileVideos = state.profileVideos.filterNot { it.id == id },
+                    savedVideos = state.savedVideos.filterNot { it.id == id },
+                    likedVideoIds = state.likedVideoIds - id,
+                    savedVideoIds = state.savedVideoIds - id,
+                ) }
+            },
+            onLive = { id ->
+                _uiState.update { state -> state.copy(
+                    liveRooms = state.liveRooms.filterNot { it.id == id },
+                    activeLive = state.activeLive?.takeUnless { it.live?.id == id },
+                ) }
+            },
+        )
+    }
+
     fun loadLives() {
         viewModelScope.launch {
             val rooms = repository.listLiveRooms()
@@ -1429,7 +1445,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             try {
                 if (mediaType == "video" && bucket == "videos") {
                     val uid = _uiState.value.user?.id.orEmpty()
-                    val tier = maxOf(_uiState.value.effectiveTier, repository.loadEffectiveTier(uid))
+                    val tier = repository.loadEffectiveTier(uid)
                     if (tier < 2) {
                         _uiState.update { it.copy(isUploading = false, publishMessage = "Postar vídeos é exclusivo para assinantes VIP. Veja os planos na aba VIP.") }
                         return@launch

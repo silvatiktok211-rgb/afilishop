@@ -158,7 +158,7 @@ fun ConversationScreen(
     var content by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
-    var moderationNotice by remember { mutableStateOf<String?>(null) }
+    var moderationNotice by remember(conversationId) { mutableStateOf<String?>(null) }
     LaunchedEffect(moderationNotice) {
         if (moderationNotice != null) {
             delay(7_000)
@@ -330,6 +330,9 @@ fun ConversationScreen(
                     content = ""
                     messages = repository.loadMessages(conversationId)
                     if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+                } else if (result.error != null) {
+                    sending = false
+                    snackbarHostState.showSnackbar(result.notice)
                 } else {
                     moderationNotice = result.notice.ifBlank { "Sua mensagem não foi entregue por violar as diretrizes da comunidade. Mantenha um diálogo saudável e respeitoso." }
                 }

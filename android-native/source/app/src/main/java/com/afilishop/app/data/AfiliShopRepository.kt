@@ -96,11 +96,20 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.decodeFromString
 import java.security.MessageDigest
 import java.security.SecureRandom
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import java.time.Instant
 
 @Serializable
 internal data class BundledContentSnapshot(
     val generatedAt: String? = null,
+    val warnings: List<String> = emptyList(),
     val products: List<Product> = emptyList(),
     val categories: List<Category> = emptyList(),
     val banners: List<Banner> = emptyList(),
@@ -281,7 +290,7 @@ class AfiliShopRepository(context: Context) {
     }
 
     /** Uma resposta compartilhada evita que Home e Vídeos repitam consultas na abertura. */
-    suspend fun loadHomeAndVideos(): Pair<HomePayload, List<SocialVideo>> {
+    suspend fun loadHomeAndVideos(): Pair<HomePayload, List<SocialVideo>?> {
         val appUrl = BuildConfig.API_BASE_URL.trimEnd('/')
         if (appUrl.isNotBlank()) {
             val snapshot = runCatching {
@@ -292,13 +301,7 @@ class AfiliShopRepository(context: Context) {
                 response.body<BundledContentSnapshot>()
             }.getOrNull()
 
-            if (snapshot != null && (
-                    snapshot.products.isNotEmpty() ||
-                        snapshot.premiumProducts.isNotEmpty() ||
-                        snapshot.categories.isNotEmpty() ||
-                        snapshot.videos.isNotEmpty()
-                )
-            ) {
+            if (snapshot != null) {
                 val profilesById = snapshot.profiles.associateBy(Profile::id)
                 val products = snapshot.products.sortedWith(
                     compareByDescending<Product> { it.priorityTier ?: 0 }
@@ -322,13 +325,13 @@ class AfiliShopRepository(context: Context) {
                         products.filter { (it.priorityTier ?: 0) > 0 }.take(16)
                     },
                     presentation = parsePresentation(snapshot.siteSettings, snapshot.contentSettings),
-                ) to videos
+                ) to videos.takeUnless { "videos" in snapshot.warnings || "bootstrap" in snapshot.warnings }
             }
         }
 
         return coroutineScope {
             val home = async { loadHome() }
-            val videos = async { loadVideos() }
+            val videos = async { loadVideosSnapshot() }
             home.await() to videos.await()
         }
     }
@@ -476,8 +479,8 @@ class AfiliShopRepository(context: Context) {
         }.getOrNull() ?: bundledProduct(id)
     }
 
-    suspend fun loadVideos(): List<SocialVideo> {
-        if (!configured) return bundledContent.videos
+    private suspend fun loadVideosSnapshot(): List<SocialVideo>? {
+        if (!configured) return null
         return runCatching {
             val videos = getTable<SocialVideo>("social_videos", mapOf(
                 "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
@@ -486,7 +489,7 @@ class AfiliShopRepository(context: Context) {
                 "limit" to "40"
             ))
             attachVideoProfiles(videos)
-        }.getOrElse { emptyList() }.ifEmpty { bundledContent.videos }
+        }.getOrNull()
     }
 
     /**
@@ -1231,9 +1234,30 @@ class AfiliShopRepository(context: Context) {
         }.getOrDefault(false)
     }
 
+    suspend fun observeRemovals(onVideo: (String) -> Unit, onLive: (String) -> Unit) {
+        if (!configured) return
+        val realtimeClient = createSupabaseClient(supabaseUrl, anonKey) {
+            httpEngine = OkHttp.create()
+            install(Realtime)
+        }
+        try {
+            val channel = realtimeClient.channel("native-feed-removals")
+            val videos = channel.postgresChangeFlow<PostgresAction.Delete>("public") { table = "social_videos" }
+            val lives = channel.postgresChangeFlow<PostgresAction.Delete>("public") { table = "lives" }
+            coroutineScope {
+                launch { videos.collect { (it.oldRecord["id"] as? JsonPrimitive)?.contentOrNull?.let(onVideo) } }
+                launch { lives.collect { (it.oldRecord["id"] as? JsonPrimitive)?.contentOrNull?.let(onLive) } }
+                channel.subscribe()
+                awaitCancellation()
+            }
+        } finally {
+            realtimeClient.close()
+        }
+    }
+
     suspend fun listLiveRooms(): List<LiveRoom> {
         if (!configured) return emptyList()
-        return runCatching { getTable<LiveRoom>("lives", mapOf("select" to "id,title,host_id,is_live,started_at,ended_at,channel,cover_url,viewers_count,peak_viewers", "is_live" to "eq.true", "order" to "started_at.desc", "limit" to "40")) }.getOrElse { emptyList() }
+        return runCatching { getTable<LiveRoom>("lives", mapOf("select" to "id,title,host_id,is_live,started_at,ended_at,channel,cover_url,viewers_count,peak_viewers", "is_live" to "eq.true", "started_at" to "gte.${Instant.now().minusSeconds(4 * 3600L)}", "order" to "started_at.desc", "limit" to "40")) }.getOrElse { emptyList() }
     }
 
     suspend fun listLiveGifts(): List<LiveGift> {
