@@ -13,7 +13,7 @@ on:
       - '.github/workflows/android-native.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-${{ github.workflow }}-${{ github.ref }}
@@ -36,7 +36,7 @@ jobs:
           cache-dependency-path: android-native/source/**/*.gradle*
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        run: test -d "$ANDROID_HOME/platforms"
 
       - name: Verify debug and preview and build APKs
         working-directory: android-native/source
@@ -64,3 +64,18 @@ jobs:
           path: android-native/source/app/build/reports/
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Publish preview APK for device testing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          files=(android-native/source/app/build/outputs/apk/preview/*.apk)
+          test "${#files[@]}" -eq 1
+          cp "${files[0]}" AfiliShop-1.4.24-v45-preview.apk
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
+          "$aapt" dump badging AfiliShop-1.4.24-v45-preview.apk | sed -n '1p' | tee package-info.txt
+          grep -F "versionCode='45'" package-info.txt
+          grep -F "versionName='1.4.24-preview'" package-info.txt
+          stat -c 'APK size %s bytes' AfiliShop-1.4.24-v45-preview.apk
+          gh release create "unificado-v45-teste-${GITHUB_RUN_ID}" AfiliShop-1.4.24-v45-preview.apk --target "$GITHUB_SHA" --prerelease --title "AfiliShop unificado 1.4.24 (45) – teste" --notes "APK preview para teste em aparelho."
