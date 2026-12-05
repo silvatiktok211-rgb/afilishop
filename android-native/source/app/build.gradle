@@ -73,6 +73,7 @@ android {
         minSdk 26
         targetSdk 36
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // Preview build from the unified AfiliShop source.
         versionCode 45
         versionName "1.4.24"
 
