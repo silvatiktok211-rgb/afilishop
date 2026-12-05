@@ -1158,7 +1158,7 @@ class AfiliShopRepository(context: Context) {
         if (!configured || bucket.isBlank() || path.isBlank()) return null
         val resolvedContentType = runCatching { ContentType.parse(contentType) }
             .getOrDefault(ContentType.Application.OctetStream)
-        val localFile = if (contentUri.scheme == "file") contentUri.path?.let(::java.io.File) else null
+        val localFile = if (contentUri.scheme == "file") contentUri.path?.let { java.io.File(it) } else null
         val objectLength = localFile?.length()?.takeIf { it > 0 } ?: runCatching {
             appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
                 ?.use { descriptor -> descriptor.length.takeIf { it >= 0 } }
