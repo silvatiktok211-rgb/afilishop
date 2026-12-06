@@ -157,6 +157,8 @@ private data class CommunityBridgeAction(
     val targetUserId: String? = null,
 )
 
+class ChatModerationPause(val until: Long, message: String) : Exception(message)
+
 class CommunityRepository(context: Context) {
     companion object {
         private val conversationCache = ConcurrentHashMap<String, CommunityConversation>()
@@ -914,7 +916,23 @@ class CommunityRepository(context: Context) {
     ): Result<CommunityMessage> = runCatching {
         require(content.isNotBlank()) { "Mensagem inválida." }
         val userId = currentUserId() ?: error("Faça login para enviar mensagens.")
-        submitModeratedMessage(conversationId, content, requestId = requestId)
+        val response = authorizedRequest { token ->
+            client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/messages") {
+                bearerAuth(requireNotNull(token))
+                header("Content-Type", "application/json")
+                setBody(mapOf("conversationId" to conversationId, "content" to content.trim(), "requestId" to requestId))
+            }
+        }
+        if (response.status.value !in 200..299) throw BackendFailure.http(response.status.value, "mensagem", response.bodyAsText())
+        val result = wireJson.parseToJsonElement(response.bodyAsText()).jsonObject
+        if (result["allowed"]?.jsonPrimitive?.contentOrNull != "true") {
+            val until = listOf("cooldownUntil", "conversationPausedUntil").mapNotNull { field ->
+                result[field]?.jsonPrimitive?.contentOrNull?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+            }.maxOrNull() ?: 0L
+            throw ChatModerationPause(until, result["notice"]?.jsonPrimitive?.contentOrNull ?: "Mensagem bloqueada pelas diretrizes da comunidade.")
+        }
+        val id = result["messageId"]?.jsonPrimitive?.contentOrNull ?: error("Servidor não confirmou o envio.")
+        submittedMessage(conversationId, id, userId, content, null, null)
             .also { appendMessage(userId, conversationId, it) }
     }.onFailure { if (it is CancellationException) throw it }
 

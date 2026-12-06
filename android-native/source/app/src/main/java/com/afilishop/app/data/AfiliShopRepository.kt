@@ -304,6 +304,22 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         }
     }
 
+    fun observeDeletedVideos(): Flow<String> = flow {
+        if (!configured) return@flow
+        val realtime = realtimeClientHolder.value
+        val channel = realtime.channel("feed-deletions-" + java.util.UUID.randomUUID())
+        val changes = channel.postgresChangeFlow<PostgresAction.Delete>("public") { table = "social_videos" }
+        try {
+            channel.subscribe(blockUntilSubscribed = true)
+            changes.collect { change ->
+                change.oldRecord["id"]?.jsonPrimitive?.contentOrNull?.let { id ->
+                    publicContentCache.invalidateVideos()
+                    emit(id)
+                }
+            }
+        } finally { runCatching { realtime.realtime.removeChannel(channel) } }
+    }
+
     fun observeVideoCounts(videoId: String): Flow<VideoCountsRow> = flow {
         if (!configured || videoId.isBlank()) return@flow
         val realtime = realtimeClientHolder.value
@@ -1705,8 +1721,7 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         if (path !in draft.paths || normalizedType !in setOf("image/jpeg", "video/mp4")) return false
         if ((path.endsWith(".jpg") && normalizedType != "image/jpeg") ||
             (path.endsWith(".mp4") && normalizedType != "video/mp4")) return false
-        val bytes = appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
-            ?.use { it.length.takeIf { length -> length in 12L..41943040L } }
+        val bytes = mediaLength(contentUri)?.takeIf { it in 12L..41943040L }
             ?: return false
         val signed = client.post("$R2_BRIDGE_BASE_URL/media-moderation") {
             bearerAuth(activeSession.accessToken)
@@ -2826,6 +2841,80 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         )
     }
 
+    /** Safety check before upload/publish. Three frames catch violations outside the opening. */
+    suspend fun checkVideoBeforePublish(
+        text: String,
+        videoUrl: String?,
+        thumbnailUrl: String?,
+        localVideoUri: Uri? = null,
+    ): Pair<Boolean, String> {
+        val token = session?.accessToken ?: return true to ""
+        return runCatching {
+            val images = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                captureFrameDataUrls(videoUrl, thumbnailUrl, localVideoUri)
+            }
+            val payload = JsonObject(mapOf(
+                "text" to JsonPrimitive(text.take(5000)),
+                "images" to JsonArray(images.map(::JsonPrimitive)),
+            ))
+            val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-check") {
+                bearerAuth(token)
+                header("Content-Type", "application/json")
+                setBody(payload)
+                timeout { requestTimeoutMillis = 45_000 }
+            }
+            if (response.status.value !in 200..299) return@runCatching true to ""
+            val body = Json.parseToJsonElement(response.bodyAsText()) as JsonObject
+            val allowed = (body["allowed"] as? JsonPrimitive)?.booleanOrNull ?: true
+            val reason = (body["reason"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val message = (body["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            allowed to reason.ifBlank { message }
+        }.getOrElse { true to "" }
+    }
+
+    private fun captureFrameDataUrls(videoUrl: String?, thumbnailUrl: String?, localVideoUri: Uri?): List<String> {
+        val bitmaps = mutableListOf<android.graphics.Bitmap>()
+        if (localVideoUri != null || !videoUrl.isNullOrBlank()) {
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                when {
+                    localVideoUri?.scheme == "file" -> retriever.setDataSource(localVideoUri.path)
+                    localVideoUri != null -> appContext.contentResolver.openFileDescriptor(localVideoUri, "r")
+                        ?.use { pfd -> retriever.setDataSource(pfd.fileDescriptor) }
+                        ?: retriever.setDataSource(appContext, localVideoUri)
+                    else -> retriever.setDataSource(videoUrl, HashMap())
+                }
+                val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 2_000L
+                val timesMs = listOf(200L, durationMs / 2, (durationMs - 500L).coerceAtLeast(200L)).distinct()
+                for (timeMs in timesMs) {
+                    retriever.getFrameAtTime(timeMs * 1_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?.let(bitmaps::add)
+                }
+            } catch (_: Exception) {
+            } finally { runCatching { retriever.release() } }
+        }
+        if (bitmaps.isEmpty() && !thumbnailUrl.isNullOrBlank()) {
+            runCatching { java.net.URL(thumbnailUrl).openStream().use { android.graphics.BitmapFactory.decodeStream(it) } }
+                .getOrNull()?.let(bitmaps::add)
+        }
+        return bitmaps.take(3).mapNotNull(::bitmapToDataUrl)
+    }
+
+    private fun bitmapToDataUrl(src: android.graphics.Bitmap): String? {
+        return runCatching {
+            val scale = 512f / maxOf(src.width, src.height).coerceAtLeast(1)
+            val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * scale).toInt().coerceAtLeast(1), (src.height * scale).toInt().coerceAtLeast(1), true) else src
+            val out = java.io.ByteArrayOutputStream()
+            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, out)
+            "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        }.getOrNull()
+    }
+
+    private fun mediaLength(uri: Uri): Long? {
+        if (uri.scheme == "file") return uri.path?.let { java.io.File(it).length() }
+        return appContext.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length.takeIf { size -> size >= 0 } }
+    }
+
     suspend fun uploadObject(
         bucket: String,
         path: String,
@@ -2844,8 +2933,7 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         val resolvedContentType = runCatching { ContentType.parse(contentType) }
             .getOrDefault(ContentType.Application.OctetStream)
         val objectLength = runCatching {
-            appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
-                ?.use { descriptor -> descriptor.length.takeIf { it >= 0 } }
+            mediaLength(contentUri)?.takeIf { it >= 0 }
         }.getOrNull()
         val response = client.post("$supabaseUrl/storage/v1/object/$bucket/$path") {
             header("apikey", anonKey)
@@ -2879,8 +2967,7 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
     ): String? {
         val activeSession = synchronizeSession() ?: return null
         val objectLength = runCatching {
-            appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
-                ?.use { descriptor -> descriptor.length.takeIf { it > 0 } }
+            mediaLength(contentUri)?.takeIf { it > 0 }
         }.getOrNull() ?: return null
 
         onProgress(0)
@@ -3021,7 +3108,7 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
 
     override suspend fun listLiveRooms(): List<LiveRoom> {
         if (!configured) return emptyList()
-        val rooms = getTable<LiveRoom>("lives", mapOf("select" to "*", "is_live" to "eq.true", "order" to "started_at.desc", "limit" to "40"))
+        val rooms = getTable<LiveRoom>("lives", mapOf("select" to "*", "is_live" to "eq.true", "started_at" to "gte.${java.time.Instant.now().minusSeconds(14400)}", "order" to "started_at.desc", "limit" to "40"))
         val profiles = livePeople(rooms.mapNotNull { it.hostId })
         return rooms.map { room -> room.copy(host = profiles[room.hostId]?.let {
             Profile(it.id, displayName = it.displayName, avatarUrl = it.avatarUrl, isAdmin = it.isAdmin)

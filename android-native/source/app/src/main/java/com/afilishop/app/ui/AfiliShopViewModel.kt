@@ -3056,7 +3056,7 @@ class AfiliShopViewModel(
         }
     }
 
-    fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String) {
+    fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String, moderationText: String = "") {
         mediaUploadJob?.cancel()
         activeUploadTarget = bucket to path
         mediaUploadJob = viewModelScope.launch {
@@ -3071,6 +3071,7 @@ class AfiliShopViewModel(
             }
             try {
                 mediaStatusJob?.cancel()
+                if (mediaType == "video" && bucket == "videos" && !mayUploadVideo(uri, moderationText)) return@launch
                 activeModerationDraft = if (mediaType == "video" && bucket == "videos") repository.beginModeratedMedia(0) else null
                 val draft = activeModerationDraft
                 val uploadBucket = if (draft != null) "r2-private-staging" else bucket
@@ -3140,7 +3141,30 @@ class AfiliShopViewModel(
     // Never confuse private R2 drafts with files in the existing public Storage.
     private fun draftWasLegacy(bucket: String): Boolean = bucket != "r2-private-staging"
 
-    fun uploadPhotoAlbum(frames: List<Uri>, fallbackVideo: Uri) {
+    suspend fun observeDeletedVideos() {
+        repository.observeDeletedVideos().collect { id ->
+            _uiState.update { state -> state.copy(
+                videos = state.videos.filterNot { it.id == id },
+                savedVideos = state.savedVideos.filterNot { it.id == id },
+                profileVideos = state.profileVideos.filterNot { it.id == id },
+            ) }
+        }
+    }
+
+    private suspend fun mayUploadVideo(uri: Uri, description: String): Boolean {
+        val tier = repository.loadEffectiveTier(_uiState.value.user?.id.orEmpty())
+        val message = if (tier < 2) {
+            "Postar vídeos é exclusivo para assinantes VIP."
+        } else {
+            val (allowed, reason) = repository.checkVideoBeforePublish(description, null, null, uri)
+            if (allowed) return true
+            reason.ifBlank { "Este vídeo viola as diretrizes da comunidade." }
+        }
+        _uiState.update { it.copy(isUploading = false, publishMessage = message) }
+        return false
+    }
+
+    fun uploadPhotoAlbum(frames: List<Uri>, fallbackVideo: Uri, moderationText: String = "") {
         val userId = _uiState.value.user?.id ?: return
         require(frames.size in 1..PhotoAlbum.MAX_PHOTOS)
         val orderedFrames = frames.toList()
@@ -3154,6 +3178,7 @@ class AfiliShopViewModel(
             _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
             try {
                 mediaStatusJob?.cancel()
+                if (!mayUploadVideo(fallbackVideo, moderationText)) return@launch
                 activeModerationDraft = repository.beginModeratedMedia(orderedFrames.size)
                 val draft = activeModerationDraft
                 uploadBucket = if (draft != null) "r2-private-staging" else "videos"

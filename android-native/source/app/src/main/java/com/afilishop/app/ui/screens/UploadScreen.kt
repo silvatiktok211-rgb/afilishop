@@ -1039,6 +1039,7 @@ fun UploadScreen(
                                 userId = userId,
                                 viewModel = viewModel,
                                 photoFrames = photoFrames,
+                                moderationText = description,
                             )
                             if (uploadError == null) {
                                 waitingForVideoUpload = true
@@ -2062,6 +2063,7 @@ private fun prepareVideoUpload(
     userId: String,
     viewModel: AfiliShopViewModel,
     photoFrames: List<Uri> = emptyList(),
+    moderationText: String = "",
 ): String? {
     val validation = validateUploadVideo(resolver, uri)
     if (validation != null) return validation
@@ -2074,8 +2076,8 @@ private fun prepareVideoUpload(
         ?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) }
         ?: "mp4"
     val path = "$userId/posts/${UUID.randomUUID()}.$extension"
-    if (photoFrames.isNotEmpty()) viewModel.uploadPhotoAlbum(photoFrames, uri)
-    else viewModel.uploadMedia("videos", path, uri, contentType, "video")
+    if (photoFrames.isNotEmpty()) viewModel.uploadPhotoAlbum(photoFrames, uri, moderationText)
+    else viewModel.uploadMedia("videos", path, uri, contentType, "video", moderationText)
     return null
 }
 

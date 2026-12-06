@@ -259,6 +259,18 @@ private fun ConversationContent(
     var conversationRetry by remember(viewerId, conversationId) { mutableIntStateOf(0) }
     var loading by remember(viewerId, conversationId) { mutableStateOf(initialMessages.isEmpty()) }
     var accepting by remember { mutableStateOf(false) }
+    var moderationNotice by rememberSaveable(viewerId, conversationId) { mutableStateOf<String?>(null) }
+    var pausedUntil by rememberSaveable(viewerId, conversationId) { mutableStateOf(0L) }
+    var remaining by remember { mutableStateOf(0L) }
+    LaunchedEffect(moderationNotice) {
+        if (moderationNotice != null) { delay(7_000L); moderationNotice = null }
+    }
+    LaunchedEffect(pausedUntil) {
+        do {
+            remaining = ((pausedUntil - System.currentTimeMillis() + 999) / 1000).coerceAtLeast(0)
+            if (remaining > 0) delay(1000)
+        } while (remaining > 0)
+    }
     var uploading by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var searchMode by remember { mutableStateOf(false) }
@@ -294,7 +306,7 @@ private fun ConversationContent(
         ext: String,
         cleanup: () -> Unit = {},
     ) {
-        if (uploading || conversation?.moderationLocked == true) return
+        if (pausedUntil > System.currentTimeMillis() || uploading || conversation?.moderationLocked == true) return
         uploading = true
         scope.launch {
             try {
@@ -427,7 +439,7 @@ private fun ConversationContent(
         val senderId = currentUserId
         val canSendNow = conversationAccess(senderId, conversation?.status, conversation?.requestedBy,
             messages.any { it.senderId == senderId }, blocked, conversation?.moderationLocked == true).canSend
-        if (text.isNotBlank() && senderId != null && canSendNow && !uploading) {
+        if (text.isNotBlank() && senderId != null && canSendNow && pausedUntil <= System.currentTimeMillis() && !uploading) {
             val requestId = if (pendingTextContent == text) pendingTextRequestId ?: UUID.randomUUID().toString()
                 else UUID.randomUUID().toString()
             pendingTextContent = text
@@ -450,6 +462,13 @@ private fun ConversationContent(
                         }
                         .onFailure { failure ->
                             messages = messages.filterNot { it.id == localId }
+                            if (failure is com.afilishop.app.data.ChatModerationPause) {
+                                pausedUntil = failure.until
+                                moderationNotice = failure.message
+                                pendingTextContent = null
+                                pendingTextRequestId = null
+                                return@onFailure
+                            }
                             val rejected = failure as? SocialModerationRejected
                             if (rejected?.receipt?.conversationLocked == true) {
                                 conversation = conversation?.copy(moderationLocked = true)
@@ -637,7 +656,7 @@ private fun ConversationContent(
     val safetyLocked = conversation?.moderationLocked == true
     val access = conversationAccess(userId, conversation?.status, conversation?.requestedBy,
         messages.any { it.senderId == userId }, blocked, safetyLocked)
-    val canSend = access.canSend
+    val canSend = access.canSend && remaining == 0L
     val clearedMessages = if (safetyLocked) {
         emptyList()
     } else if (clearedAt <= 0L) {
@@ -913,6 +932,10 @@ private fun ConversationContent(
                         modifier = Modifier.fillMaxSize(),
                         followLatest = searchQuery.isBlank(),
                     ) { message, own ->
+                        if (!own && message.isFlagged) {
+                            Text("⚠️ Possível golpe ou spam. Confira antes de responder.", color = Color(0xFF5C3B00),
+                                modifier = Modifier.background(Color(0xFFFFF4D6)).padding(8.dp))
+                        }
                         MessageBubble(
                             message = message,
                             own = own,
@@ -946,10 +969,15 @@ private fun ConversationContent(
                     }
                 }
             }
+            moderationNotice?.let { notice ->
+                Text("⚠️ Aviso de Convivência AfiliShop\n$notice", color = Color(0xFF5C3B00),
+                    modifier = Modifier.fillMaxWidth().background(Color(0xFFFFF4D6)).padding(12.dp))
+            }
+            if (remaining > 0) Text("Envio pausado por ${remaining}s", modifier = Modifier.padding(8.dp))
             ChatComposer(
                 content = content, onContentChange = { content = it },
                 canSend = canSend,
-                canCompose = access.canCompose,
+                canCompose = access.canCompose && remaining == 0L,
                 conversationPending = conversation == null,
                 blocked = blocked || safetyLocked,
                 waitingForRequestAcceptance = waitingForRequestAcceptance,

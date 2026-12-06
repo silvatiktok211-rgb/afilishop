@@ -71,6 +71,17 @@ fun SiteSyncEffect(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    LaunchedEffect(foreground, viewModel) {
+        while (foreground && isActive) {
+            try {
+                viewModel.observeDeletedVideos()
+                break
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { delay(10_000L) }
+        }
+    }
+
     LaunchedEffect(foreground, intervalMillis, viewModel) {
         if (!foreground) return@LaunchedEffect
         while (isActive) {
