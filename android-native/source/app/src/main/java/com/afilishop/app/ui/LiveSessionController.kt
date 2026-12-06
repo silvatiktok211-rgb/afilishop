@@ -189,6 +189,9 @@ class LiveSessionController(
                         mutable.update { it.copy(chatError = null) }
                         refreshActive()
                     }
+                    LiveUpdate.Removed -> if (current(id)) mutable.update { state ->
+                        state.copy(ended = true, rooms = state.rooms.filterNot { it.id == id })
+                    }
                     is LiveUpdate.Room -> applyRoom(id, update.room)
                     is LiveUpdate.Chat -> {
                         val row = update.row

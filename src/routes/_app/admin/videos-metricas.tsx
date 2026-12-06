@@ -9,6 +9,7 @@ import {
   MessageCircle,
   RefreshCw,
   Share2,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -146,6 +147,95 @@ function AdminVideoMetrics() {
       shares: Number(v.shares_count || 0),
       saves: Number(v.saves_count || 0),
     });
+  };
+
+  const [deleteVideo, setDeleteVideo] = useState<VideoRow | null>(null);
+  const [deleteReason, setDeleteReason] = useState("Conteúdo inadequado para a plataforma");
+  const [deletingVideo, setDeletingVideo] = useState(false);
+
+  const confirmDelete = async () => {
+    if (!deleteVideo) return;
+    const reason = deleteReason.trim();
+    if (!reason) {
+      toast.error("Informe o motivo da remoção");
+      return;
+    }
+    setDeletingVideo(true);
+    const { error } = await supabase.rpc("admin_delete_video", {
+      _video_id: deleteVideo.id,
+      _reason: reason,
+    });
+    if (error) {
+      setDeletingVideo(false);
+      toast.error(error.message);
+      return;
+    }
+    const removed = deleteVideo;
+    setRows((prev) => (prev ?? []).filter((item) => item.id !== removed.id));
+    setDeleteVideo(null);
+    try {
+      const bucket = supabase.storage.from("videos");
+      const base = new URL(bucket.getPublicUrl("object").data.publicUrl);
+      const prefix = base.pathname.slice(0, base.pathname.lastIndexOf("/") + 1);
+      const paths = new Set<string>();
+      const r2 = new Map<string, string>();
+      const bridge = 'https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1';
+      for (const source of [removed.video_url, removed.thumbnail_url]) {
+        if (!source) continue;
+        const url = new URL(source, base.origin);
+        if (url.origin === new URL(bridge).origin && url.pathname === "/functions/v1/r2-video") {
+          const key = url.searchParams.get("key") ?? "";
+          const path = key.startsWith("videos/") ? key.slice(7) : "";
+          if (path.startsWith(removed.user_id + "/") && !path.split("/").some(part => !part || part === "." || part === "..")) r2.set(path, source);
+          continue;
+        }
+        if (url.origin !== base.origin || !url.pathname.startsWith(prefix)) continue;
+        const path = decodeURIComponent(url.pathname.slice(prefix.length));
+        if (!path.startsWith(removed.user_id + "/") || path.split("/").some(p => !p || p === "." || p === "..")) continue;
+        paths.add(path);
+      }
+      if (paths.size === 0 && r2.size === 0) {
+        toast.warning("Publicação removida. A exclusão da mídia na origem não foi confirmada.");
+      } else {
+        const cleanStorage = async () => {
+          for (const path of new Set([...paths, ...r2.keys()])) {
+            const source = r2.get(path) ?? bucket.getPublicUrl(path).data.publicUrl;
+            const checks = await Promise.all(
+              (["video_url", "thumbnail_url"] as const).map(field =>
+                supabase.from("social_videos").select("id").eq(field, source).limit(1)
+              )
+            );
+            if (checks.some(check => check.error)) throw new Error("Falha ao verificar referências");
+            if (checks.some(check => check.data?.length)) continue;
+            if (r2.has(path)) {
+              const token = (await supabase.auth.getSession()).data.session?.access_token;
+              if (!token) throw new Error("Sessão expirada");
+              const res = await fetch(bridge + "/r2-delete", {method: "POST", headers: {Authorization: `Bearer ${token}`, "Content-Type": "application/json"}, body: JSON.stringify({path})});
+              if (!res.ok && res.status !== 404) throw new Error("Falha na limpeza do R2");
+              continue;
+            }
+            const { error } = await bucket.remove([path]);
+            if (error) throw error;
+          }
+        };
+        const retryCleanup = async (): Promise<void> => {
+          try {
+            await cleanStorage();
+            toast.success("Arquivos removidos do storage.");
+          } catch {
+            toast.error("Publicação removida. A limpeza do storage está pendente.", {
+              duration: Infinity,
+              action: { label: "Tentar novamente", onClick: () => void retryCleanup() },
+            });
+          }
+        };
+        await retryCleanup();
+      }
+    } catch {
+      toast.warning("Publicação removida. Verifique os endereços das mídias no storage.");
+    } finally {
+      setDeletingVideo(false);
+    }
   };
 
   const saveMetrics = async () => {
@@ -301,11 +391,49 @@ function AdminVideoMetrics() {
                 >
                   <BarChart3 className="h-4 w-4" />
                 </Button>
+                <Button
+                  size="icon"
+                  variant="destructive"
+                  className="shrink-0"
+                  aria-label="Excluir vídeo"
+                  onClick={() => setDeleteVideo(row)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
               </div>
             </article>
           ))}
         </div>
       )}
+
+      <Dialog open={!!deleteVideo} onOpenChange={(o) => !o && !deletingVideo && setDeleteVideo(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Excluir vídeo?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            O vídeo de {deleteVideo?.author_name || "usuário"} será removido do site e do aplicativo
+            permanentemente. O autor será avisado com o motivo.
+          </p>
+          <div className="space-y-1.5">
+            <Label htmlFor="delete-reason">Motivo</Label>
+            <Input
+              id="delete-reason"
+              value={deleteReason}
+              maxLength={500}
+              onChange={(e) => setDeleteReason(e.target.value)}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" disabled={deletingVideo} onClick={() => setDeleteVideo(null)}>
+              Cancelar
+            </Button>
+            <Button variant="destructive" disabled={deletingVideo} onClick={() => void confirmDelete()}>
+              {deletingVideo ? "Excluindo..." : "Excluir"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!metricsVideo} onOpenChange={(o) => !o && setMetricsVideo(null)}>
         <DialogContent className="max-w-sm">

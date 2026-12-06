@@ -1,0 +1,503 @@
+// Server-only AI moderation engine. Called by the DB trigger route and by user actions.
+import { createHash, randomUUID } from "node:crypto";
+import {
+  MUTUAL_CHAT_PAUSE_SECONDS,
+  canCauseMutualPause,
+  cooldownSecondsForOffense,
+  shouldBlockBeforeDelivery,
+} from "@/lib/moderation-policy";
+
+export const RISK_LEVELS = ["low", "medium", "high", "critical"] as const;
+export type Risk = (typeof RISK_LEVELS)[number];
+export const riskRank = (r: string | null | undefined) => Math.max(0, RISK_LEVELS.indexOf((r ?? "low") as Risk));
+
+export type ContentType = "product_comment" | "video_comment" | "message";
+
+export type Verdict = {
+  risk_level: Risk;
+  categories: string[];
+  reason: string;
+  confidence: number;
+};
+
+const CATEGORIES = [
+  "nenhum", "spam", "golpe", "phishing", "link_malicioso", "manipulacao", "ofensa",
+  "ameaca", "assedio", "discurso_de_odio", "conteudo_sexual", "spam_repetido", "suspeito",
+];
+
+const SYSTEM_PROMPT = `Você é o moderador de segurança do AfiliShop, um marketplace brasileiro de achados e ofertas com vídeos, comentários e chat privado.
+Analise o conteúdo considerando o contexto. Classifique o risco:
+- low: conversa normal, elogio, dúvida, crítica educada, palavrão leve sem alvo.
+- medium: spam leve, autopromoção insistente, link desconhecido, linguagem ofensiva sem ameaça.
+- high: tentativa de golpe, pedido de PIX/dinheiro suspeito, phishing, assédio, ofensa grave direcionada, discurso de ódio.
+- critical: ameaça de violência, extorsão, exploração de menores, golpe explícito com coleta de dados/senhas.
+Não exagere: na dúvida entre dois níveis, escolha o menor. Explique o motivo em português, em até 200 caracteres.`;
+
+const SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["risk_level", "categories", "reason", "confidence"],
+  properties: {
+    risk_level: { type: "string", enum: [...RISK_LEVELS] },
+    categories: { type: "array", items: { type: "string", enum: CATEGORIES } },
+    reason: { type: "string" },
+    confidence: { type: "number" },
+  },
+};
+
+export const hashContent = (t: string) =>
+  createHash("sha256").update(t.trim().toLowerCase().replace(/\s+/g, " ")).digest("hex");
+
+type Settings = {
+  enabled: boolean; provider: string; model: string; hide_from_level: string; alert_from_level: string;
+  daily_request_limit: number; price_input_per_mtok: number; price_output_per_mtok: number;
+  retention_days: number; paused_reason: string | null; analyze_comments: boolean; analyze_messages: boolean;
+};
+
+export class ModelError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+/** Calls the Responses API (OpenAI direct or Lovable AI Gateway) with a strict JSON schema, streamed. */
+export async function callModel(settings: Pick<Settings, "provider" | "model">, input: string) {
+  const useGateway = settings.provider === "lovable";
+  const key = useGateway ? process.env["LOVABLE_API_KEY"] : process.env["OPENAI_API_KEY"];
+  if (!key) throw new ModelError(401, useGateway ? "LOVABLE_API_KEY ausente" : "OPENAI_API_KEY não configurada");
+  let model = settings.model?.trim() || "gpt-5-mini";
+  if (useGateway && !model.startsWith("openai/")) model = "openai/gpt-6.1-sol";
+  if (!useGateway) model = model.replace(/^openai\//, "");
+  const url = useGateway ? "https://ai.gateway.lovable.dev/v1/responses" : "https://api.openai.com/v1/responses";
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (useGateway) { headers["Lovable-API-Key"] = key; headers["X-Lovable-AIG-SDK"] = "fetch"; }
+  else headers["Authorization"] = `Bearer ${key}`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      model,
+      stream: true,
+      store: false,
+      reasoning: { effort: "low" },
+      instructions: SYSTEM_PROMPT,
+      input,
+      text: { format: { type: "json_schema", name: "moderation", strict: true, schema: SCHEMA } },
+    }),
+  });
+  if (!res.ok || !res.body) {
+    const txt = await res.text().catch(() => "");
+    let msg = txt.slice(0, 300);
+    try { msg = JSON.parse(txt)?.error?.message ?? JSON.parse(txt)?.message ?? msg; } catch { /* keep raw */ }
+    throw new ModelError(res.status, msg || `HTTP ${res.status}`);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "", text = "", inTok = 0, outTok = 0, failed: string | null = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      try {
+        const ev = JSON.parse(data);
+        if (ev.type === "response.output_text.delta") text += ev.delta ?? "";
+        else if (ev.type === "response.completed") {
+          inTok = ev.response?.usage?.input_tokens ?? 0;
+          outTok = ev.response?.usage?.output_tokens ?? 0;
+        } else if (ev.type === "response.failed" || ev.type === "error") {
+          failed = ev.response?.error?.message ?? ev.message ?? "Falha na análise";
+        } else if (ev.type === "response.refusal.delta") failed = "Modelo recusou a análise";
+      } catch { /* ignore partial */ }
+    }
+  }
+  if (failed) throw new ModelError(422, failed);
+  if (!text) throw new ModelError(422, "Resposta vazia do modelo");
+  const parsed = JSON.parse(text);
+  const verdict: Verdict = {
+    risk_level: RISK_LEVELS.includes(parsed.risk_level) ? parsed.risk_level : "medium",
+    categories: Array.isArray(parsed.categories) ? parsed.categories.slice(0, 6).map(String) : [],
+    reason: String(parsed.reason ?? "").slice(0, 300),
+    confidence: Math.max(0, Math.min(1, Number(parsed.confidence) || 0)),
+  };
+  return { verdict, inTok, outTok, model, provider: useGateway ? "lovable" : "openai" };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function admin(): Promise<any> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin;
+}
+
+const TABLE: Record<ContentType, string> = {
+  product_comment: "product_comments", video_comment: "video_comments", message: "messages",
+};
+
+async function loadContent(db: any, type: ContentType, id: string) {
+  if (type === "message") {
+    const { data } = await db.from("messages").select("id,content,sender_id,conversation_id,created_at").eq("id", id).maybeSingle();
+    if (!data) return null;
+    const { data: ctx } = await db.from("messages").select("sender_id,content,created_at")
+      .eq("conversation_id", data.conversation_id).lt("created_at", data.created_at)
+      .order("created_at", { ascending: false }).limit(4);
+    const history = (ctx ?? []).reverse()
+      .map((m: any) => `${m.sender_id === data.sender_id ? "AUTOR" : "OUTRO"}: ${String(m.content ?? "").slice(0, 300)}`).join("\n");
+    return { text: String(data.content ?? ""), author: data.sender_id as string, conversation_id: data.conversation_id as string, history };
+  }
+  const { data } = await db.from(TABLE[type]).select("id,content,user_id").eq("id", id).maybeSingle();
+  if (!data) return null;
+  return { text: String(data.content ?? ""), author: data.user_id as string, conversation_id: null, history: "" };
+}
+
+function quickMessageVerdict(text: string): Verdict | null {
+  const t = text.toLowerCase();
+  if (/(me\s+(envie|manda|passa)\s+(sua\s+)?senha|c[oó]digo\s+(do|da)\s+(banco|sms)|acess[ae]\s+sua\s+conta\s+com\s+seu\s+login)/i.test(t)) {
+    return { risk_level: "critical", categories: ["phishing", "golpe"], reason: "Pedido de senha, código ou acesso à conta.", confidence: 0.99 };
+  }
+  if (/(bit\.ly|tinyurl|t\.me\/|wa\.me\/\d{8,}|free\-?pix|premio|sorteio.*click|reivindicar.*premio)/i.test(t)) {
+    return { risk_level: "high", categories: ["phishing", "link_malicioso"], reason: "Link ou promessa suspeita detectada.", confidence: 0.95 };
+  }
+  if (/(me\s+(envie|manda|transfere)\s+(um\s+)?pix|chave\s+pix|preciso\s+que\s+(voc[eê]\s+)?deposite|deposit[ae]\s+r\$)/i.test(t)) {
+    return { risk_level: "high", categories: ["golpe"], reason: "Pedido de dinheiro ou PIX fora da compra protegida.", confidence: 0.94 };
+  }
+  if (/(filh[ao]\s+da\s+put|vai\s+toma\s+no|seu\s+idiota|sua\s+idiota)/i.test(t)) {
+    return { risk_level: "medium", categories: ["ofensa"], reason: "Ofensa direcionada ao outro participante.", confidence: 0.96 };
+  }
+  return null;
+}
+
+function waitLabel(seconds: number) {
+  if (seconds < 60) return `${seconds} segundos`;
+  const minutes = Math.ceil(seconds / 60);
+  return `${minutes} ${minutes === 1 ? "minuto" : "minutos"}`;
+}
+
+async function applyChatPenalty(db: any, author: string, conversationId: string, verdict: Verdict, delivered: boolean) {
+  const { data: previous } = await db.from("chat_user_moderation").select("offense_count,last_offense_at")
+    .eq("user_id", author).maybeSingle();
+  const recent = previous?.last_offense_at && Date.now() - new Date(previous.last_offense_at).getTime() < 86400_000;
+  const offenseCount = recent ? Number(previous.offense_count ?? 0) + 1 : 1;
+  const seconds = cooldownSecondsForOffense(offenseCount);
+  const cooldownUntil = new Date(Date.now() + seconds * 1000).toISOString();
+  await db.from("chat_user_moderation").upsert({
+    user_id: author, offense_count: offenseCount, cooldown_until: cooldownUntil,
+    last_offense_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  });
+
+  let conversationPausedUntil: string | null = null;
+  let otherUser: string | null = null;
+  if (canCauseMutualPause(verdict.categories)) {
+    const { data: conversation } = await db.from("conversations").select("user_a,user_b").eq("id", conversationId).maybeSingle();
+    otherUser = conversation ? (conversation.user_a === author ? conversation.user_b : conversation.user_a) : null;
+    if (otherUser) {
+      const since = new Date(Date.now() - 600_000).toISOString();
+      const { data: otherOffenses } = await db.from("ai_moderation_events").select("id")
+        .eq("conversation_id", conversationId).eq("author_id", otherUser)
+        .in("risk_level", ["medium", "high", "critical"])
+        .overlaps("categories", ["ofensa", "ameaca", "assedio", "discurso_de_odio"])
+        .gte("created_at", since).limit(1);
+      if (otherOffenses?.length) {
+        conversationPausedUntil = new Date(Date.now() + MUTUAL_CHAT_PAUSE_SECONDS * 1000).toISOString();
+        await db.from("chat_conversation_moderation").upsert({
+          conversation_id: conversationId, paused_until: conversationPausedUntil,
+          reason: "Pausa mútua para restabelecer uma conversa respeitosa.", updated_at: new Date().toISOString(),
+        });
+      }
+    }
+  }
+
+  const wait = waitLabel(conversationPausedUntil ? MUTUAL_CHAT_PAUSE_SECONDS : seconds);
+  const title = conversationPausedUntil ? "Conversa pausada por 3 minutos" : "Lembrete de convivência AfiliShop";
+  const body = conversationPausedUntil
+    ? "Detectamos ofensas dos dois lados. O envio foi pausado para ambos por 3 minutos. Respirem e retomem o diálogo com respeito."
+    : `${delivered ? "Sua mensagem foi sinalizada" : "Sua mensagem não foi enviada"}. ${verdict.reason} Aguarde ${wait} e mantenha um diálogo saudável e respeitoso.`;
+  // Notices are shown inside the conversation itself; nothing goes to the notification center.
+  void title; void otherUser;
+  return { cooldownUntil, conversationPausedUntil, offenseCount, notice: body };
+}
+
+/** Applies automatic action after legacy/direct INSERT. No administrator is notified. */
+async function applyAction(db: any, type: ContentType, id: string, verdict: Verdict, s: Settings, conversationId: string | null, author: string, penalize: boolean) {
+  const hide = riskRank(verdict.risk_level) >= riskRank(s.hide_from_level);
+  if (!hide) return "approved";
+  if (type === "message") {
+    const critical = riskRank(verdict.risk_level) >= riskRank("high");
+    await db.from("messages").update({
+      is_flagged: true, flag_reason: verdict.reason, flag_severity: verdict.risk_level === "critical" ? "high" : verdict.risk_level,
+      ...(critical ? { deleted_at: new Date().toISOString(), content: "Mensagem removida automaticamente pela moderação." } : {}),
+    }).eq("id", id);
+    await db.from("message_flags").insert({
+      message_id: id, conversation_id: conversationId, sender_id: author,
+      category: verdict.categories[0] ?? "suspeito", severity: verdict.risk_level === "critical" ? "high" : verdict.risk_level, reason: `[IA] ${verdict.reason}`,
+    });
+    if (critical && conversationId) {
+      await db.from("conversations").update({ last_message_preview: "Mensagem removida pela moderação" }).eq("id", conversationId);
+    }
+    if (penalize && conversationId) await applyChatPenalty(db, author, conversationId, verdict, !critical);
+    return critical ? "blocked" : "flagged";
+  }
+  await db.from(TABLE[type]).update({ ai_hidden: true }).eq("id", id);
+  return "pending_review";
+}
+
+export async function getSettings(db?: any): Promise<Settings> {
+  const c = db ?? (await admin());
+  const { data } = await c.from("ai_moderation_settings").select("*").eq("id", 1).single();
+  return data as Settings;
+}
+
+/** Analyze one already-inserted comment/message. Kept for comments and older app versions. */
+export async function analyzeContent(type: ContentType, id: string, opts: { force?: boolean } = {}) {
+  const db = await admin();
+  const s = await getSettings(db);
+  if (!opts.force && !s.enabled) return { skipped: "disabled" };
+  if (!opts.force && s.paused_reason) return { skipped: "paused" };
+
+  const { data: existing } = await db.from("ai_moderation_events").select("id").eq("content_type", type).eq("content_id", id).maybeSingle();
+  if (existing && !opts.force) return { skipped: "already_analyzed", id: existing.id };
+
+  const content = await loadContent(db, type, id);
+  if (!content || !content.text.trim()) return { skipped: "not_found" };
+  const hash = hashContent(content.text);
+  const base = {
+    content_type: type, content_id: id, author_id: content.author, content_hash: hash,
+    excerpt: content.text.slice(0, 280), conversation_id: content.conversation_id,
+  };
+
+  const cutoff = new Date(Date.now() - Math.max(7, s.retention_days) * 86400_000).toISOString();
+  await db.from("ai_moderation_events").delete().lt("created_at", cutoff);
+
+  const since = new Date(Date.now() - 86400_000).toISOString();
+  const { count: repeats } = await db.from("ai_moderation_events").select("id", { count: "exact", head: true })
+    .eq("author_id", content.author).eq("content_hash", hash).gte("created_at", since);
+
+  let verdict: Verdict | null = null;
+  let usage = { inTok: 0, outTok: 0, model: s.model, provider: s.provider };
+  let reusedFrom: string | null = null;
+
+  if (!opts.force) {
+    const { data: prev } = await db.from("ai_moderation_events").select("id,risk_level,categories,reason,confidence")
+      .eq("content_hash", hash).eq("status", "ok").is("reused_from", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (prev) {
+      verdict = { risk_level: prev.risk_level, categories: prev.categories ?? [], reason: prev.reason ?? "", confidence: Number(prev.confidence ?? 0) };
+      reusedFrom = prev.id;
+    }
+  }
+
+  if (!verdict) {
+    const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
+    const { count: used } = await db.from("ai_moderation_events").select("id", { count: "exact", head: true })
+      .is("reused_from", null).neq("status", "skipped").gte("created_at", dayStart.toISOString());
+    if ((used ?? 0) >= s.daily_request_limit) {
+      await db.from("ai_moderation_events").upsert({ ...base, status: "skipped", action: "approved", error: "Limite diário atingido" }, { onConflict: "content_type,content_id" });
+      return { skipped: "daily_limit" };
+    }
+    const label = type === "message" ? "MENSAGEM PRIVADA" : "COMENTÁRIO PÚBLICO";
+    const input = `${content.history ? `Contexto anterior da conversa:\n${content.history}\n\n` : ""}${label} a analisar:\n"""${content.text.slice(0, 3000)}"""`;
+    try {
+      const r = await callModel(s, input);
+      verdict = r.verdict;
+      usage = { inTok: r.inTok, outTok: r.outTok, model: r.model, provider: r.provider };
+    } catch (e) {
+      const err = e as ModelError;
+      const status = err.status ?? 500;
+      if ([401, 402, 403].includes(status)) {
+        await db.from("ai_moderation_settings").update({ paused_reason: `HTTP ${status}: ${err.message}`.slice(0, 300) }).eq("id", 1);
+      }
+      await db.from("ai_moderation_events").upsert({ ...base, status: "error", action: "approved", error: `HTTP ${status}: ${err.message}`.slice(0, 500), provider: s.provider, model: s.model }, { onConflict: "content_type,content_id" });
+      return { error: err.message, status };
+    }
+  }
+
+  if ((repeats ?? 0) >= 2 && riskRank(verdict.risk_level) < 1) {
+    verdict = { ...verdict, risk_level: "medium", categories: [...new Set([...verdict.categories, "spam_repetido"])], reason: `Texto repetido ${(repeats ?? 0) + 1}x em 24h. ${verdict.reason}`.slice(0, 300) };
+  }
+
+  const action = await applyAction(db, type, id, verdict, s, content.conversation_id, content.author, !existing);
+  const cost = (usage.inTok * Number(s.price_input_per_mtok) + usage.outTok * Number(s.price_output_per_mtok)) / 1_000_000;
+  const row = {
+    ...base, ...verdict, action, status: "ok", error: null, provider: usage.provider, model: usage.model,
+    input_tokens: usage.inTok, output_tokens: usage.outTok, cost_usd: cost, reused_from: reusedFrom,
+    created_at: new Date().toISOString(),
+  };
+  const { data: saved, error } = await db.from("ai_moderation_events").upsert(row, { onConflict: "content_type,content_id" }).select("id").single();
+  if (error) throw new Error(error.message);
+  return { id: saved.id, verdict, action };
+}
+
+type ModeratedSendInput = {
+  requestId?: string;
+  userDb: any;
+  db: any;
+  userId: string;
+  conversationId: string;
+  content: string;
+  replyToId: string | null;
+};
+
+/** Pre-delivery chat pipeline shared by web server function and Android route. */
+export async function sendModeratedMessage({ userDb, db, userId, conversationId, content, replyToId, requestId }: ModeratedSendInput) {
+  const { data: conversation, error: conversationError } = await userDb.from("conversations")
+    .select("id,user_a,user_b,status,requested_by").eq("id", conversationId).maybeSingle();
+  if (conversationError || !conversation) throw new Error("Conversa não encontrada");
+  if (conversation.user_a !== userId && conversation.user_b !== userId) throw new Error("Você não participa desta conversa");
+  if (conversation.status === "pending" && conversation.requested_by !== userId) throw new Error("Aceite a conversa antes de responder");
+
+  const priorDelivery = async () => {
+    if (!requestId) return null;
+    const { data } = await userDb.from("messages").select("id").eq("id", requestId)
+      .eq("sender_id", userId).eq("conversation_id", conversationId).eq("content", content.trim()).maybeSingle();
+    return data ? { allowed: true, messageId: data.id as string, risk_level: "low", cooldownUntil: null, conversationPausedUntil: null, notice: "" } : null;
+  };
+  const existing = await priorDelivery();
+  if (existing) return existing;
+  const [{ data: userState }, { data: conversationState }] = await Promise.all([
+    db.from("chat_user_moderation").select("cooldown_until").eq("user_id", userId).maybeSingle(),
+    db.from("chat_conversation_moderation").select("paused_until").eq("conversation_id", conversationId).maybeSingle(),
+  ]);
+  if (conversationState?.paused_until && new Date(conversationState.paused_until).getTime() > Date.now()) {
+    return { allowed: false, risk_level: null, reason: "Pausa mútua", cooldownUntil: null,
+      conversationPausedUntil: conversationState.paused_until as string,
+      notice: "Esta conversa está pausada para ambos. Aguardem o contador terminar e retomem com respeito." };
+  }
+  if (userState?.cooldown_until && new Date(userState.cooldown_until).getTime() > Date.now()) {
+    return { allowed: false, risk_level: null, reason: "Pausa de convivência", cooldownUntil: userState.cooldown_until as string,
+      conversationPausedUntil: null, notice: "Seu envio está temporariamente pausado. Use esse tempo para manter o diálogo respeitoso." };
+  }
+
+  const settings = await getSettings(db);
+  let verdict = quickMessageVerdict(content);
+  let usage = { inTok: 0, outTok: 0, model: settings.model, provider: settings.provider };
+  let reusedFrom: string | null = null;
+  let analysisError: string | null = null;
+  const hash = hashContent(content);
+
+  if (!verdict && settings.enabled && settings.analyze_messages && !settings.paused_reason && content.trim().length >= 4) {
+    const { data: previous } = await db.from("ai_moderation_events").select("id,risk_level,categories,reason,confidence")
+      .eq("content_type", "message").eq("content_hash", hash).eq("status", "ok")
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (previous) {
+      verdict = { risk_level: previous.risk_level, categories: previous.categories ?? [], reason: previous.reason ?? "", confidence: Number(previous.confidence ?? 0) };
+      reusedFrom = previous.id;
+    } else {
+      const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
+      const { count: used } = await db.from("ai_moderation_events").select("id", { count: "exact", head: true })
+        .is("reused_from", null).neq("status", "skipped").gte("created_at", dayStart.toISOString());
+      if ((used ?? 0) < settings.daily_request_limit) {
+        const { data: historyRows } = await db.from("messages").select("sender_id,content,created_at")
+          .eq("conversation_id", conversationId).order("created_at", { ascending: false }).limit(4);
+        const history = (historyRows ?? []).reverse().map((m: any) =>
+          `${m.sender_id === userId ? "AUTOR" : "OUTRO"}: ${String(m.content ?? "").slice(0, 300)}`).join("\n");
+        try {
+          const result = await callModel(settings, `${history ? `Contexto anterior da conversa:\n${history}\n\n` : ""}MENSAGEM PRIVADA a analisar:\n"""${content.slice(0, 3000)}"""`);
+          verdict = result.verdict;
+          usage = { inTok: result.inTok, outTok: result.outTok, model: result.model, provider: result.provider };
+        } catch (error) {
+          const err = error as ModelError;
+          analysisError = err.message;
+          if ([401, 402, 403].includes(err.status)) {
+            await db.from("ai_moderation_settings").update({ paused_reason: `HTTP ${err.status}: ${err.message}`.slice(0, 300) }).eq("id", 1);
+          }
+        }
+      }
+    }
+  }
+  verdict ??= { risk_level: "low", categories: ["nenhum"], reason: analysisError ? "Análise indisponível; mensagem liberada." : "Conversa sem risco identificado.", confidence: 0 };
+
+  if (!shouldBlockBeforeDelivery(verdict.risk_level)) {
+    const { data: inserted, error } = await userDb.from("messages").insert({
+      ...(requestId ? { id: requestId } : {}), conversation_id: conversationId, sender_id: userId, content: content.trim(), reply_to_id: replyToId, ai_prechecked: true,
+    }).select("id").single();
+    if (error?.code === "23505") {
+      const existing = await priorDelivery();
+      if (existing) return existing;
+    }
+    if (error) throw new Error(error.message);
+    const cost = (usage.inTok * Number(settings.price_input_per_mtok) + usage.outTok * Number(settings.price_output_per_mtok)) / 1_000_000;
+    await db.from("ai_moderation_events").insert({
+      content_type: "message", content_id: inserted.id, conversation_id: conversationId, author_id: userId,
+      content_hash: hash, excerpt: content.slice(0, 280), ...verdict, action: "approved",
+      status: analysisError ? "error" : "ok", error: analysisError, provider: usage.provider, model: usage.model,
+      input_tokens: usage.inTok, output_tokens: usage.outTok, cost_usd: cost, reused_from: reusedFrom,
+    });
+    return { allowed: true, messageId: inserted.id as string, risk_level: verdict.risk_level,
+      cooldownUntil: null, conversationPausedUntil: null, notice: "" };
+  }
+
+  const penalty = await applyChatPenalty(db, userId, conversationId, verdict, false);
+  const cost = (usage.inTok * Number(settings.price_input_per_mtok) + usage.outTok * Number(settings.price_output_per_mtok)) / 1_000_000;
+  await db.from("ai_moderation_events").insert({
+    content_type: "message", content_id: randomUUID(), conversation_id: conversationId, author_id: userId,
+    content_hash: hash, excerpt: content.slice(0, 280), ...verdict, action: "blocked", status: "ok", error: null,
+    provider: usage.provider, model: usage.model, input_tokens: usage.inTok, output_tokens: usage.outTok,
+    cost_usd: cost, reused_from: reusedFrom,
+  });
+  return { allowed: false, risk_level: verdict.risk_level, reason: verdict.reason, ...penalty };
+}
+
+const VIDEO_SAFETY_PROMPT = `Você verifica vídeos antes da publicação no AfiliShop, uma plataforma para todas as idades.
+Recebe a descrição e até três quadros do vídeo. Bloqueie (adult=true) qualquer conteúdo com:
+- nudez, partes íntimas expostas, ato sexual, pornografia, erotismo explícito ou divulgação de conteúdo adulto;
+- qualquer sexualização, exploração ou nudez envolvendo crianças ou adolescentes (bloqueio absoluto);
+- violência física explícita, agressão, briga, maus-tratos a pessoas ou animais, sangue ou ferimentos graves.
+Analise todos os quadros; se qualquer um violar as regras, bloqueie o vídeo inteiro.
+NÃO bloqueie roupas de banho ou lingerie apresentadas como produto de forma comum, academia, maquiagem, moda, esportes de contato sem lesão ou discussões sem violência.
+Explique o motivo em português, em até 120 caracteres.`;
+
+const ADULT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["adult", "reason"],
+  properties: { adult: { type: "boolean" }, reason: { type: "string" } },
+};
+
+/** Pre-publish safety check (text + up to three frames). AI errors fail open; missing frames do not. */
+export async function checkVideoAdultContent(text: string, imageDataUrl: string | null, additionalImages: string[] = []) {
+  const images = [imageDataUrl, ...additionalImages].filter((image): image is string => Boolean(image)).slice(0, 3);
+  if (/(onlyfans|privacy|conte[uú]do\s*\+?18|nudes?|pornogr|sexo\s+expl[ií]cito|pedofil|maus[- ]tratos|briga\s+violenta)/i.test(text)) {
+    return { adult: true, reason: "Texto ou tema proibido pelas diretrizes da comunidade.", checked: true };
+  }
+  // Frame capture can fail on some phones/formats; fail open (text was already checked) so posting never breaks.
+  if (!images.length) return { adult: false, reason: "", checked: false };
+  const key = process.env["LOVABLE_API_KEY"];
+  if (!key) return { adult: false, reason: "", checked: false };
+  const content: unknown[] = [{ type: "input_text", text: `Descrição: ${text.slice(0, 2000) || "(vazia)"}. Verifique também todos os quadros anexados.` }];
+  for (const image of images) content.push({ type: "input_image", image_url: image, detail: "low" });
+  try {
+    const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Lovable-API-Key": key, "X-Lovable-AIG-SDK": "fetch" },
+      body: JSON.stringify({
+        model: "openai/gpt-6.1-sol",
+        store: false,
+        reasoning: { effort: "low" },
+        instructions: VIDEO_SAFETY_PROMPT,
+        input: [{ role: "user", content }],
+        text: { format: { type: "json_schema", name: "adult_check", strict: true, schema: ADULT_SCHEMA } },
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      if (/content (management )?policy|content_filter|content_policy/i.test(body)) {
+        return { adult: true, reason: "Bloqueado pelo filtro de segurança da IA", checked: true };
+      }
+      console.error("[video-check] gateway", res.status, body.slice(0, 300));
+      return { adult: false, reason: "", checked: false };
+    }
+    const json = await res.json();
+    let out = typeof json.output_text === "string" ? json.output_text : "";
+    if (!out) {
+      for (const item of json.output ?? []) for (const c of item.content ?? []) if (c.type === "output_text") out += c.text ?? "";
+    }
+    const parsed = JSON.parse(out);
+    return { adult: Boolean(parsed.adult), reason: String(parsed.reason ?? "").slice(0, 200), checked: true };
+  } catch (e) {
+    console.error("[video-check] failed", e);
+    return { adult: false, reason: "", checked: false };
+  }
+}

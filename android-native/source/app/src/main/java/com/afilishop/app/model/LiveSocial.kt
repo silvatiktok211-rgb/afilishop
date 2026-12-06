@@ -74,6 +74,7 @@ sealed interface LiveUpdate {
     data class Chat(val row: LiveChatRow) : LiveUpdate
     data class Gift(val row: LiveGiftSend) : LiveUpdate
     data class Entrance(val row: LiveEntrance, val follow: Boolean = false) : LiveUpdate
+    data object Removed : LiveUpdate
     data object Subscribed : LiveUpdate
 }
 

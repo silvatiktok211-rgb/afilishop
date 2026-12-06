@@ -22,6 +22,10 @@ internal fun observeNativeLive(client: SupabaseClient, liveId: String, entrance:
     val rooms = database.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
         table = "lives"; filter("id", FilterOperator.EQ, liveId)
     }
+    val deletions = database.postgresChangeFlow<PostgresAction.Delete>("public") { table = "lives" }
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        deletions.collect { if (it.oldRecord["id"]?.toString()?.trim('"') == liveId) send(LiveUpdate.Removed) }
+    }
     val chats = database.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
         table = "live_chat_messages"; filter("live_id", FilterOperator.EQ, liveId)
     }

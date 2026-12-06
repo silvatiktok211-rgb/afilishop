@@ -39,6 +39,8 @@ import { Route as AppMensagensIndexRouteImport } from './routes/_app/mensagens.i
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-push'
 import { Route as ApiMobileLivesRouteImport } from './routes/api/mobile/lives'
+import { Route as ApiMobileMessagesRouteImport } from './routes/api/mobile/messages'
+import { Route as ApiMobileVideoCheckRouteImport } from './routes/api/mobile/video-check'
 import { Route as ApiMobileAdminRouteImport } from './routes/api/mobile/admin'
 import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
 import { Route as AppPerfilUserIdRouteImport } from './routes/_app/perfil.$userId'
@@ -223,6 +225,16 @@ const ApiPublicSendPushRoute = ApiPublicSendPushRouteImport.update({
 const ApiMobileLivesRoute = ApiMobileLivesRouteImport.update({
   id: '/api/mobile/lives',
   path: '/api/mobile/lives',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMobileMessagesRoute = ApiMobileMessagesRouteImport.update({
+  id: '/api/mobile/messages',
+  path: '/api/mobile/messages',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMobileVideoCheckRoute = ApiMobileVideoCheckRouteImport.update({
+  id: '/api/mobile/video-check',
+  path: '/api/mobile/video-check',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiMobileAdminRoute = ApiMobileAdminRouteImport.update({
@@ -454,6 +466,8 @@ export interface FileRoutesByFullPath {
   '/produto/$id': typeof AppProdutoIdRoute
   '/api/mobile/admin': typeof ApiMobileAdminRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
+  '/api/mobile/messages': typeof ApiMobileMessagesRoute
+  '/api/mobile/video-check': typeof ApiMobileVideoCheckRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/admin/': typeof AppAdminIndexRoute
   '/mensagens/': typeof AppMensagensIndexRoute
@@ -518,6 +532,8 @@ export interface FileRoutesByTo {
   '/produto/$id': typeof AppProdutoIdRoute
   '/api/mobile/admin': typeof ApiMobileAdminRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
+  '/api/mobile/messages': typeof ApiMobileMessagesRoute
+  '/api/mobile/video-check': typeof ApiMobileVideoCheckRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/admin': typeof AppAdminIndexRoute
   '/mensagens': typeof AppMensagensIndexRoute
@@ -585,6 +601,8 @@ export interface FileRoutesById {
   '/_app/produto/$id': typeof AppProdutoIdRoute
   '/api/mobile/admin': typeof ApiMobileAdminRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
+  '/api/mobile/messages': typeof ApiMobileMessagesRoute
+  '/api/mobile/video-check': typeof ApiMobileVideoCheckRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/_app/admin/': typeof AppAdminIndexRoute
   '/_app/mensagens/': typeof AppMensagensIndexRoute
@@ -652,6 +670,8 @@ export interface FileRouteTypes {
     | '/produto/$id'
     | '/api/mobile/admin'
     | '/api/mobile/lives'
+    | '/api/mobile/messages'
+    | '/api/mobile/video-check'
     | '/api/public/send-push'
     | '/admin/'
     | '/mensagens/'
@@ -716,6 +736,8 @@ export interface FileRouteTypes {
     | '/produto/$id'
     | '/api/mobile/admin'
     | '/api/mobile/lives'
+    | '/api/mobile/messages'
+    | '/api/mobile/video-check'
     | '/api/public/send-push'
     | '/admin'
     | '/mensagens'
@@ -782,6 +804,8 @@ export interface FileRouteTypes {
     | '/_app/produto/$id'
     | '/api/mobile/admin'
     | '/api/mobile/lives'
+    | '/api/mobile/messages'
+    | '/api/mobile/video-check'
     | '/api/public/send-push'
     | '/_app/admin/'
     | '/_app/mensagens/'
@@ -814,6 +838,8 @@ export interface RootRouteChildren {
   Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
   ApiMobileAdminRoute: typeof ApiMobileAdminRoute
   ApiMobileLivesRoute: typeof ApiMobileLivesRoute
+  ApiMobileMessagesRoute: typeof ApiMobileMessagesRoute
+  ApiMobileVideoCheckRoute: typeof ApiMobileVideoCheckRoute
   ApiPublicSendPushRoute: typeof ApiPublicSendPushRoute
   ApiMobileBillingActivateRoute: typeof ApiMobileBillingActivateRoute
   ApiMobileVipSearchRoute: typeof ApiMobileVipSearchRoute
@@ -1032,6 +1058,20 @@ declare module '@tanstack/react-router' {
       path: '/api/mobile/lives'
       fullPath: '/api/mobile/lives'
       preLoaderRoute: typeof ApiMobileLivesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mobile/messages': {
+      id: '/api/mobile/messages'
+      path: '/api/mobile/messages'
+      fullPath: '/api/mobile/messages'
+      preLoaderRoute: typeof ApiMobileMessagesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mobile/video-check': {
+      id: '/api/mobile/video-check'
+      path: '/api/mobile/video-check'
+      fullPath: '/api/mobile/video-check'
+      preLoaderRoute: typeof ApiMobileVideoCheckRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/mobile/admin': {
@@ -1414,6 +1454,8 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
   ApiMobileAdminRoute: ApiMobileAdminRoute,
   ApiMobileLivesRoute: ApiMobileLivesRoute,
+  ApiMobileMessagesRoute: ApiMobileMessagesRoute,
+  ApiMobileVideoCheckRoute: ApiMobileVideoCheckRoute,
   ApiPublicSendPushRoute: ApiPublicSendPushRoute,
   ApiMobileBillingActivateRoute: ApiMobileBillingActivateRoute,
   ApiMobileVipSearchRoute: ApiMobileVipSearchRoute,
