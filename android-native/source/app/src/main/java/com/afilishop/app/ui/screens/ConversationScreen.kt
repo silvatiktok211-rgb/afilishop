@@ -970,11 +970,30 @@ private fun ConversationContent(
                     }
                 }
             }
-            moderationNotice?.let { notice ->
-                Text("⚠️ Aviso de Convivência AfiliShop\n$notice", color = Color(0xFF5C3B00),
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFFFFF4D6)).padding(12.dp))
+            if (moderationNotice != null || remaining > 0) {
+                val time = if (remaining >= 60) "%d:%02d".format(remaining / 60, remaining % 60) else "${remaining}s"
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(18.dp, 18.dp, 18.dp, 5.dp),
+                    color = Color(0xFF29231F),
+                    border = BorderStroke(1.dp, Color(0xFF634936)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.Shield, null, Modifier.size(20.dp), tint = Color(0xFFFFB679))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(if (moderationNotice != null) "Mensagem não enviada" else "Envio pausado",
+                                color = Color(0xFFFFD5B3), style = MaterialTheme.typography.labelLarge)
+                            moderationNotice?.let { Text(it, color = Color(0xFFF0E3D9), style = MaterialTheme.typography.bodySmall) }
+                            if (remaining > 0) Text("Você pode enviar de novo em $time",
+                                color = Color(0xFFE5B894), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
             }
-            if (remaining > 0) Text("Envio pausado por ${remaining}s", modifier = Modifier.padding(8.dp))
             ChatComposer(
                 content = content, onContentChange = { content = it },
                 canSend = canSend,
