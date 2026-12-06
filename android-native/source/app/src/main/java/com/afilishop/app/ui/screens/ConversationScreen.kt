@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -933,8 +935,7 @@ private fun ConversationContent(
                         followLatest = searchQuery.isBlank(),
                     ) { message, own ->
                         if (!own && message.isFlagged) {
-                            Text("⚠️ Possível golpe ou spam. Confira antes de responder.", color = Color(0xFF5C3B00),
-                                modifier = Modifier.background(Color(0xFFFFF4D6)).padding(8.dp))
+                            MessageSafetyNotice()
                         }
                         MessageBubble(
                             message = message,
@@ -1873,3 +1874,27 @@ internal fun ConversationIdentity(
 }
 
 
+
+@Composable
+private fun MessageSafetyNotice() {
+    Surface(
+        modifier = Modifier.padding(vertical = 4.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF29241D),
+        border = BorderStroke(1.dp, Color(0xFF594832)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(Icons.Outlined.Shield, contentDescription = null,
+                modifier = Modifier.size(18.dp), tint = Color(0xFFFFCC80))
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Atenção a esta mensagem", color = Color(0xFFFFD79B),
+                    style = MaterialTheme.typography.labelLarge)
+                Text("Se alguém pedir um Pix ou um código, confirme por outro canal antes de responder.",
+                    color = Color(0xFFE6DED2), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
