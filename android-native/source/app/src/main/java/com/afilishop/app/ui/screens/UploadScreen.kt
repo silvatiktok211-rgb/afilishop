@@ -666,8 +666,8 @@ fun UploadScreen(
     LaunchedEffect(state.uploadedVideoUrl, waitingForVideoUpload) {
         if (waitingForVideoUpload && !state.uploadedVideoUrl.isNullOrBlank()) {
             waitingForVideoUpload = false
-            publishingPost = true
-            viewModel.publishVideo(description.trim(), selectedProduct, selectedCategoryId, madeForKids)
+            publishingPost = viewModel.publishVideo(description.trim(), selectedProduct, selectedCategoryId, madeForKids)
+            if (!publishingPost) localMessage = "Confira a situação da sua conta para publicar."
         }
     }
 
@@ -1012,8 +1012,8 @@ fun UploadScreen(
                     }
                     if (!state.uploadedVideoUrl.isNullOrBlank()) {
                         localMessage = null
-                        publishingPost = true
-                        viewModel.publishVideo(description.trim(), selectedProduct, selectedCategoryId, madeForKids)
+                        publishingPost = viewModel.publishVideo(description.trim(), selectedProduct, selectedCategoryId, madeForKids)
+                        if (!publishingPost) localMessage = "Confira a situação da sua conta para publicar."
                         return@DetailsStage
                     }
                     processingMedia = true

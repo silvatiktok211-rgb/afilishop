@@ -2669,20 +2669,16 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
      * Mesma autoridade usada pelo site para VIP: inclui plano ativo, expiração
      * e os papéis admin/editor. O Android não inventa regras locais.
      */
-    suspend fun loadEffectiveTier(userId: String): Int {
-        val token = session?.accessToken
-        if (!configured || userId.isBlank() || token.isNullOrBlank()) return 0
-        return runCatching {
-            val response = client.post("$supabaseUrl/rest/v1/rpc/effective_tier") {
-                header("apikey", anonKey)
-                bearerAuth(token)
-                header("Content-Type", "application/json")
-                setBody(mapOf("_user_id" to userId))
-            }
-            if (response.status.value !in 200..299) error("Não foi possível validar o acesso VIP.")
-            response.body<Int>().coerceAtLeast(0)
-        }.getOrDefault(0)
+    suspend fun confirmedTier(userId: String): Int {
+        require(userId.isNotBlank() && configured)
+        return socialRpc<Int>("effective_tier", JsonObject(mapOf("_user_id" to JsonPrimitive(userId)))).coerceAtLeast(0)
     }
+
+    suspend fun loadEffectiveTier(userId: String): Int = try {
+        confirmedTier(userId)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) { 0 }
 
     suspend fun loadNotifications(userId: String): List<NotificationItem> {
         if (!configured || userId.isBlank()) return emptyList()

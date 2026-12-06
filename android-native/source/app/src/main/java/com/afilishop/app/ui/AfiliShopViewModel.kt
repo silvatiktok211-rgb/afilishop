@@ -2948,21 +2948,21 @@ class AfiliShopViewModel(
         }
     }
 
-    fun publishVideo(description: String, product: Product? = null, categoryId: String? = null, madeForKids: Boolean? = null) {
-        if (!ensureSocialFeatures("publicar conteúdo")) return
-        val userId = _uiState.value.user?.id ?: return
+    fun publishVideo(description: String, product: Product? = null, categoryId: String? = null, madeForKids: Boolean? = null): Boolean {
+        if (!ensureSocialFeatures("publicar conteúdo")) return false
+        val userId = _uiState.value.user?.id ?: return false
         val resolvedCategoryId = resolvePublicationCategory(
             description, _uiState.value.home.categories, product?.categoryId, categoryId, product != null,
         )
         if (product != null && resolvedCategoryId.isNullOrBlank()) {
             _uiState.update { it.copy(publishMessage = "Escolha uma categoria para o produto.") }
-            return
+            return false
         }
         if (madeForKids == null) {
             _uiState.update { it.copy(publishMessage = "Informe se o conteúdo foi feito para crianças.") }
-            return
+            return false
         }
-        val videoUrl = _uiState.value.uploadedVideoUrl ?: return
+        val videoUrl = _uiState.value.uploadedVideoUrl ?: return false
         val thumbnailUrl = _uiState.value.uploadedImageUrl
         val photoAlbum = PhotoAlbum.fromVideoUrl(videoUrl)
         val moderationDraft = activeModerationDraft
@@ -3009,6 +3009,7 @@ class AfiliShopViewModel(
             if (ok.getOrDefault(false)) refresh(showLoading = false, forceRefresh = true)
             if (ok.getOrDefault(false)) loadSocialProfile(userId)
         }
+        return true
     }
 
     fun resumeMediaPublication() {
@@ -3152,7 +3153,14 @@ class AfiliShopViewModel(
     }
 
     private suspend fun mayUploadVideo(uri: Uri, description: String): Boolean {
-        val tier = repository.loadEffectiveTier(_uiState.value.user?.id.orEmpty())
+        val tier = try {
+            repository.confirmedTier(_uiState.value.user?.id.orEmpty())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            _uiState.update { it.copy(isUploading = false, publishMessage = "Não foi possível confirmar seu plano agora. Tente novamente.") }
+            return false
+        }
         val message = if (tier < 2) {
             "Postar vídeos é exclusivo para assinantes VIP."
         } else {
