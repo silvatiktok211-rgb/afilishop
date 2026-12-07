@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: "gradle"
-    directory: "/android-native"
+    directory: "/android-native/source"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -17,3 +17,9 @@ updates:
     labels:
       - "dependencies"
       - "ci"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

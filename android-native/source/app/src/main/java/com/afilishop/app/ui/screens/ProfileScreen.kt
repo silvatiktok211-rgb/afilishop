@@ -153,19 +153,49 @@ private fun sampleCoverReflection(drawable: Drawable): Bitmap {
     }
 }
 
+private fun sampleGlassTint(frame: Bitmap, start: Int, end: Int): Color {
+    val scores = FloatArray(512)
+    val swatches = IntArray(512)
+    for (y in 0 until frame.height step 4) {
+        for (x in start until end step 4) {
+            val pixel = frame.getPixel(x, y)
+            if (android.graphics.Color.alpha(pixel) < 128) continue
+            val r = android.graphics.Color.red(pixel)
+            val g = android.graphics.Color.green(pixel)
+            val b = android.graphics.Color.blue(pixel)
+            val bright = maxOf(r, g, b)
+            val chroma = bright - minOf(r, g, b)
+            val bin = (r / 32) * 64 + (g / 32) * 8 + b / 32
+            scores[bin] += (0.12f + bright / 255f) * (1f + chroma / 32f)
+            swatches[bin] = pixel
+        }
+    }
+    val best = scores.indices.maxByOrNull { scores[it] } ?: 0
+    return if (scores[best] > 0f) Color(swatches[best]) else Color.Black
+}
+
 @Composable
 private fun ProfileCoverAmbientReflection(frame: Bitmap?, modifier: Modifier = Modifier) {
     if (frame == null) return
+    val palette = remember(frame) {
+        val middle = frame.width / 2
+        sampleGlassTint(frame, 0, middle) to sampleGlassTint(frame, middle, frame.width)
+    }
+    val left by androidx.compose.animation.animateColorAsState(palette.first, androidx.compose.animation.core.tween(480))
+    val right by androidx.compose.animation.animateColorAsState(palette.second, androidx.compose.animation.core.tween(480))
     Box(modifier.clipToBounds()) {
         Image(
             bitmap = frame.asImageBitmap(),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
-            modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f }.alpha(0.24f),
+            modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f }.alpha(0.34f),
         )
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+            listOf(left.copy(alpha = 0.48f), right.copy(alpha = 0.42f)),
+        )))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = 0.25f),
-            0.55f to Color.Black.copy(alpha = 0.75f),
+            0f to Color.Transparent,
+            0.55f to Color.Black.copy(alpha = 0.42f),
             1f to Color.Black,
         )))
     }
@@ -395,9 +425,8 @@ fun ProfileScreen(
                         ProfileCoverAmbientReflection(
                             frame = reflectionFrame,
                             modifier = Modifier
-                                .padding(top = coverHeight)
-                                .fillMaxWidth()
-                                .height(if (compactPhone) 260.dp else 300.dp),
+                                .matchParentSize()
+                                .padding(top = coverHeight),
                         )
                         ProfileCoverHeader(
                             coverUrl = profile?.takeIf { it.id == profileUserId }?.coverUrl,
@@ -599,7 +628,7 @@ fun ProfileScreen(
                                         border = BorderStroke(1.dp, Color(0xFF2D3036)),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = Color.White,
-                                            containerColor = Color(0xFF191C21),
+                                            containerColor = Color(0xA6191C21),
                                         ),
                                     ) {
                                         Icon(
@@ -624,7 +653,7 @@ fun ProfileScreen(
                                         border = BorderStroke(1.dp, Color(0xFF2D3036)),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = Color.White,
-                                            containerColor = Color(0xFF191C21),
+                                            containerColor = Color(0xA6191C21),
                                         ),
                                     ) {
                                         Icon(
@@ -665,7 +694,7 @@ fun ProfileScreen(
                                         border = BorderStroke(1.dp, Color(0xFF2D3036)),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = Color.White,
-                                            containerColor = Color(0xFF191C21),
+                                            containerColor = Color(0xA6191C21),
                                         ),
                                         contentPadding = PaddingValues(horizontal = 10.dp),
                                     ) {
@@ -921,7 +950,7 @@ internal fun ProfileCoverHeader(
             )
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            listOf(Color.Black.copy(alpha = 0.12f), Color.Transparent, Color.Black),
+            listOf(Color.Black.copy(alpha = 0.12f), Color.Transparent, Color.Black.copy(alpha = 0.50f)),
         )))
         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) { actions() }
         if (isOwn) {
@@ -1453,6 +1482,3 @@ internal fun ProfileCoverNotice(
         }
     }
 }
-
-
-

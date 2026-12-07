@@ -45,8 +45,8 @@ export const Route = createFileRoute("/api/mobile/messages")({
             replyToId: parsed.data.replyToId ?? null,
           });
           return Response.json({ ok: true, ...result });
-        } catch (error) {
-          console.error("[mobile-message]", error instanceof Error ? error.message : "failed");
+        } catch {
+          console.error("[mobile-message] send failed");
           return Response.json({ ok: false, error: "Não foi possível enviar a mensagem." }, { status: 500 });
         }
       },

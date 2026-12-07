@@ -424,7 +424,7 @@ export const Route = createFileRoute("/api/mobile/admin")({
                 is_system_protected: true,
               });
             if (notificationError) {
-              console.warn("[admin] commercial approval notification failed", notificationError);
+              console.warn("[admin] commercial approval notification failed");
             }
           } else if (payload.action === "reject_commercial_account") {
             const { data: updated, error } = await adminDb
@@ -454,7 +454,7 @@ export const Route = createFileRoute("/api/mobile/admin")({
                 is_system_protected: true,
               });
             if (notificationError) {
-              console.warn("[admin] commercial rejection notification failed", notificationError);
+              console.warn("[admin] commercial rejection notification failed");
             }
           } else {
             return Response.json({ ok: false, error: "unknown_action" }, { status: 400 });

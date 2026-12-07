@@ -37,7 +37,12 @@ export const Route = createFileRoute("/api/mobile/auth")({
     handlers: {
       POST: async ({ request }) => {
         try {
-          const raw = await request.json();
+          const raw = await request.json().catch(() => null);
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+            return Response.json({ ok: false, error: "invalid_payload" }, {
+              status: 400, headers: { "Cache-Control": "no-store" },
+            });
+          }
           const action = typeof raw?.action === "string" ? raw.action : "";
           const email = typeof raw?.email === "string" ? raw.email.trim() : "";
           const password = typeof raw?.password === "string" ? raw.password : "";

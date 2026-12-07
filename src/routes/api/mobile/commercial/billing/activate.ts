@@ -60,8 +60,8 @@ export const Route = createFileRoute("/api/mobile/commercial/billing/activate")(
             parsed.data.purchaseToken,
           );
           return Response.json(result, { headers });
-        } catch (error) {
-          console.warn("[commercial-billing] activation failed", error);
+        } catch {
+          console.warn("[commercial-billing] activation failed");
           return Response.json(
             { ok: false, error: "commercial_billing_activation_failed" },
             { status: 400, headers },

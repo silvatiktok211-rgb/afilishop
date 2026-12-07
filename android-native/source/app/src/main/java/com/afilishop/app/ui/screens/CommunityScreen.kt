@@ -44,6 +44,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -83,9 +87,9 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 
 private val ChatOrange = Color(0xFFFF6A00)
-private val ChatBlack = Color(0xFF08090B)
+private val ChatBlack = Color(0xFF100F10)
 private val ChatSurface = Color(0xFF111318)
-private val ChatSurfaceSoft = Color(0xFF191C21)
+private val ChatSurfaceSoft = Color(0xFF242123)
 private val ChatMuted = Color(0xFFA7ABB3)
 
 internal enum class CommunityTab { ALL, UNREAD, REQUESTS }
@@ -257,6 +261,7 @@ fun CommunityScreen(
         containerColor = ChatBlack,
         topBar = {
             TopAppBar(
+                modifier = Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF472B1C), ChatBlack, Color(0xFF211916)))),
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
                     Text(
@@ -285,7 +290,7 @@ fun CommunityScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = ChatBlack),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
         },
     ) { inner ->
@@ -305,7 +310,7 @@ fun CommunityScreen(
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Default.Search, null, tint = ChatMuted) },
                 placeholder = { Text("Pesquisar conversas...", color = ChatMuted) },
-                shape = RoundedCornerShape(16.dp),
+                shape = CircleShape,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = ChatSurfaceSoft,
                     unfocusedContainerColor = ChatSurfaceSoft,
@@ -393,7 +398,7 @@ private fun ChatFilterChip(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) ChatOrange else ChatSurface)
+            .background(if (selected) Color(0xFF944417) else ChatSurfaceSoft)
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -443,6 +448,11 @@ internal fun ConversationRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .then(if (conversation.pinned) Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(Brush.horizontalGradient(listOf(Color(0xFF392A24), Color(0xFF211A18))))
+                .border(1.dp, Color(0xFF70503B), RoundedCornerShape(16.dp)) else Modifier)
             .testTag("conversation-row-" + conversation.id)
             .combinedClickable(
                 onClick = { if (!requestMode) onOpen() },
@@ -463,6 +473,7 @@ internal fun ConversationRow(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
+                        .semantics { contentDescription = "Online" }
                         .size(14.dp)
                         .clip(CircleShape)
                         .background(ChatBlack)
@@ -642,5 +653,3 @@ internal fun CommunityFilters(
         )
     }
 }
-
-
