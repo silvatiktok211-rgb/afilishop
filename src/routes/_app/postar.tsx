@@ -31,6 +31,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { useServerFn } from "@tanstack/react-start";
 import { checkVideoBeforePublish } from "@/lib/srv/ai-moderation.functions";
+import { indexVideoForSearch } from "@/lib/srv/video-search.functions";
 
 /** Grabs up to three small JPEG frames so a violation in the middle/end is not missed. */
 async function captureFrames(src: string): Promise<string[]> {
@@ -258,19 +259,29 @@ function PostarPage() {
       setProgress(70);
       const { data: publicVideo } = supabase.storage.from("videos").getPublicUrl(path);
       const fullDescription = [description.trim(), hashtags.trim()].filter(Boolean).join("\n\n");
-      const { error: insertError } = await supabase.from("social_videos").insert({
-        user_id: user.id,
-        video_url: publicVideo.publicUrl,
-        description: fullDescription,
-        product_id: linkedProduct?.source === "catalog" ? linkedProduct.id : null,
-        product_external_url: linkedProduct?.affiliate_url ?? null,
-        product_title: linkedProduct ? linkedProduct.title || title.trim() || null : null,
-        product_image: linkedProduct?.image_url ?? null,
-        product_price: linkedProduct?.price ? Number(linkedProduct.price) : null,
-      });
+      const { data: insertedVideo, error: insertError } = await supabase
+        .from("social_videos")
+        .insert({
+          user_id: user.id,
+          video_url: publicVideo.publicUrl,
+          description: fullDescription,
+          product_id: linkedProduct?.source === "catalog" ? linkedProduct.id : null,
+          product_external_url: linkedProduct?.affiliate_url ?? null,
+          product_title: linkedProduct ? linkedProduct.title || title.trim() || null : null,
+          product_image: linkedProduct?.image_url ?? null,
+          product_price: linkedProduct?.price ? Number(linkedProduct.price) : null,
+        })
+        .select("id")
+        .single();
       if (insertError) throw insertError;
 
-      if (insertError) throw insertError;
+      if (insertedVideo) {
+        try {
+          await indexVideoForSearch({ data: { videoId: insertedVideo.id } });
+        } catch {
+          // A próxima pesquisa indexa o vídeo automaticamente; a publicação não falha por isso.
+        }
+      }
 
       setProgress(100);
       toast.success("Vídeo publicado!");

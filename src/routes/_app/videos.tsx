@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { z } from "zod";
@@ -6,6 +7,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { VideoFeedItem, type SocialVideo } from "@/components/social/VideoFeedItem";
 import { CommentsSheet } from "@/components/social/CommentsSheet";
 import { VideoTopBar, type FeedTab } from "@/components/social/VideoTopBar";
+import { VideoSearchPanel } from "@/components/social/VideoSearchPanel";
+import { searchVideoTopics } from "@/lib/srv/video-search.functions";
+import { normalizeVideoQuery, type VideoCreatorResult } from "@/lib/video-search";
 import { Crown, Film, Home, Loader2, Plus, Settings2, User as UserIcon } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { profileCache } from "@/lib/cache/profileCache";
@@ -36,6 +40,7 @@ export const Route = createFileRoute("/_app/videos")({
         { property: "og:url", content: url },
         { name: "twitter:title", content: title },
         { name: "twitter:description", content: desc },
+        { name: "twitter:card", content: "summary" },
       ],
       links: [{ rel: "canonical", href: url }],
       scripts: [
@@ -61,6 +66,7 @@ const PAGE_SIZE = 5; // Carregar 5 vídeos de cada vez
 
 function VideosFeed() {
   const navigate = useNavigate();
+  const runVideoSearch = useServerFn(searchVideoTopics);
   const { v: sharedVideoId } = Route.useSearch();
   const { user } = useAuth();
   const path = useRouterState({ select: (state) => state.location.pathname });
@@ -72,6 +78,14 @@ function VideosFeed() {
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [tab, setTab] = useState<FeedTab>("para-voce");
   const [followingIds, setFollowingIds] = useState<Set<string>>(new Set());
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeSearch, setActiveSearch] = useState("");
+  const [searchResults, setSearchResults] = useState<SocialVideo[]>([]);
+  const [searchCreators, setSearchCreators] = useState<VideoCreatorResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchSemantic, setSearchSemantic] = useState(true);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [autoScroll, setAutoScroll] = useState<boolean>(() => {
     if (typeof window === "undefined") return true;
     const value = localStorage.getItem(AUTOSCROLL_KEY);
@@ -225,7 +239,46 @@ function VideosFeed() {
       );
   }, [user]);
 
+  const clearSearch = () => {
+    setActiveSearch("");
+    setSearchResults([]);
+    setSearchCreators([]);
+    setSearchError(null);
+    setSearchOpen(false);
+    setActiveIdx(0);
+    containerRef.current?.scrollTo({ top: 0 });
+  };
+
+  const runSearch = async () => {
+    const query = normalizeVideoQuery(searchQuery);
+    if (query.length < 2) {
+      setSearchError("Digite pelo menos duas letras para pesquisar.");
+      return;
+    }
+    if (!user) {
+      setSearchError("Entre na sua conta para usar a pesquisa inteligente de vídeos.");
+      return;
+    }
+
+    setSearching(true);
+    setSearchError(null);
+    try {
+      const result = await runVideoSearch({ data: { query } });
+      setSearchResults(result.videos as SocialVideo[]);
+      setSearchCreators(result.creators);
+      setSearchSemantic(result.semantic);
+      setActiveSearch(query);
+      setActiveIdx(0);
+      containerRef.current?.scrollTo({ top: 0 });
+    } catch {
+      setSearchError("Não foi possível pesquisar agora. Tente novamente em instantes.");
+    } finally {
+      setSearching(false);
+    }
+  };
+
   const filtered = useMemo(() => {
+    if (activeSearch) return searchResults;
     switch (tab) {
       case "seguindo":
         return allVideos.filter((video) => followingIds.has(video.user_id));
@@ -238,7 +291,7 @@ function VideosFeed() {
       default:
         return allVideos;
     }
-  }, [allVideos, tab, followingIds]);
+  }, [activeSearch, searchResults, allVideos, tab, followingIds]);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -263,7 +316,7 @@ function VideosFeed() {
             setActiveIdx(index);
 
             // Se estamos perto do final, carregar mais vídeos
-            if (index >= filtered.length - 2 && hasMore && !loadingMore) {
+            if (!activeSearch && index >= filtered.length - 2 && hasMore && !loadingMore) {
               loadMoreVideos();
             }
           }
@@ -275,7 +328,7 @@ function VideosFeed() {
     itemRefs.current.forEach((element) => element && observer.observe(element));
 
     return () => observer.disconnect();
-  }, [filtered, hasMore, loadingMore]);
+  }, [filtered, hasMore, loadingMore, activeSearch]);
 
   const goToNext = () => {
     const next = itemRefs.current[activeIdx + 1];
@@ -287,6 +340,7 @@ function VideosFeed() {
       navigate({ to: "/lives" });
       return;
     }
+    if (activeSearch) clearSearch();
     setTab(nextTab);
   };
 
@@ -372,8 +426,15 @@ function VideosFeed() {
       ) : filtered.length === 0 ? (
         <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-white">
           <Film className="h-14 w-14 text-white/70" />
-          <h2 className="text-xl font-bold">Nenhum vídeo por aqui</h2>
-          <p className="text-sm text-white/60">Tente outra categoria ou publique o primeiro.</p>
+          <h2 className="text-xl font-bold">{activeSearch ? "Nenhum vídeo encontrado" : "Nenhum vídeo por aqui"}</h2>
+          <p className="text-sm text-white/60">
+            {activeSearch ? `Tente outro assunto ou termo relacionado a “${activeSearch}”.` : "Tente outra categoria ou publique o primeiro."}
+          </p>
+          {activeSearch && (
+            <button type="button" onClick={clearSearch} className="rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground">
+              Voltar ao feed
+            </button>
+          )}
         </div>
       ) : (
         <div
@@ -398,7 +459,10 @@ function VideosFeed() {
                   autoScroll={autoScroll}
                   onEnded={goToNext}
                   onOpenComments={setCommentsFor}
-                  onDeleted={(id) => setAllVideos((current) => current.filter((item) => item.id !== id))}
+                  onDeleted={(id) => {
+                    setAllVideos((current) => current.filter((item) => item.id !== id));
+                    setSearchResults((current) => current.filter((item) => item.id !== id));
+                  }}
                 />
               ) : (
                 <div className="h-full w-full bg-black" />
@@ -420,7 +484,22 @@ function VideosFeed() {
         <link rel="prefetch" as="video" href={filtered[activeIdx + 1].video_url} />
       )}
 
-      <VideoTopBar tab={tab} onTab={onTab} rightSlot={settingsControl} />
+      <VideoTopBar tab={tab} onTab={onTab} onSearch={() => setSearchOpen(true)} rightSlot={settingsControl} />
+      <VideoSearchPanel
+        open={searchOpen}
+        query={searchQuery}
+        activeQuery={activeSearch}
+        searching={searching}
+        resultCount={searchResults.length}
+        creators={searchCreators}
+        semantic={searchSemantic}
+        error={searchError}
+        onQueryChange={setSearchQuery}
+        onSearch={() => void runSearch()}
+        onOpen={() => setSearchOpen(true)}
+        onClose={() => setSearchOpen(false)}
+        onClear={clearSearch}
+      />
 
       <div className="absolute inset-x-0 bottom-0 z-40 bg-black">
         <nav className="flex h-[calc(64px+env(safe-area-inset-bottom))] items-start justify-around px-1 pb-[env(safe-area-inset-bottom)] pt-1">

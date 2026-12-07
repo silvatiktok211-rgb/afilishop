@@ -1,6 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { Link } from "@tanstack/react-router";
 import { Radio, Search } from "lucide-react";
 
 export type FeedTab =
@@ -24,10 +23,12 @@ export const FEED_TABS: { id: FeedTab; label: string }[] = [
 export function VideoTopBar({
   tab,
   onTab,
+  onSearch,
   rightSlot,
 }: {
   tab: FeedTab;
   onTab: (t: FeedTab) => void;
+  onSearch: () => void;
   rightSlot?: ReactNode;
 }) {
   const tabRefs = useRef<Partial<Record<FeedTab, HTMLButtonElement | null>>>({});
@@ -75,14 +76,14 @@ export function VideoTopBar({
         </div>
 
         <div className="flex h-full shrink-0 items-center bg-black pl-1 pr-2">
-          <Link
-            to="/busca"
-            search={{ q: "" }}
-            aria-label="Pesquisar"
+          <button
+            type="button"
+            onClick={onSearch}
+            aria-label="Pesquisar vídeos por assunto"
             className="grid h-10 w-9 place-items-center text-white transition-opacity active:opacity-60"
           >
             <Search className="h-6 w-6" strokeWidth={2.2} />
-          </Link>
+          </button>
           {rightSlot}
         </div>
       </div>

@@ -7,4 +7,7 @@
 - [x] Reforçar a análise de vídeos para bloquear nudez, conteúdo sexual, exploração infantil e violência antes da publicação.
 - [x] Atualizar o código do aplicativo Android para respeitar as mesmas pausas e bloqueios antes do upload.
 - [x] Testar as regras principais, a IA, as rotas e a interface do site.
+- [ ] Criar índice semântico automático para vídeos novos e existentes.
+- [ ] Adicionar pesquisa por assunto e criadores relacionados dentro da aba de vídeos do site.
+- [ ] Testar busca, classificação e publicação com indexação automática.
 - [ ] Compilar o APK no Codemagic e testar no aparelho; este ambiente não tem o SDK Android.

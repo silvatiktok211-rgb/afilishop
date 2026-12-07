@@ -2762,6 +2762,8 @@ export type Database = {
           product_price: number | null
           product_title: string | null
           saves_count: number
+          search_embedding: string | null
+          search_indexed_at: string | null
           shares_count: number
           thumbnail_url: string | null
           updated_at: string
@@ -2786,6 +2788,8 @@ export type Database = {
           product_price?: number | null
           product_title?: string | null
           saves_count?: number
+          search_embedding?: string | null
+          search_indexed_at?: string | null
           shares_count?: number
           thumbnail_url?: string | null
           updated_at?: string
@@ -2809,6 +2813,8 @@ export type Database = {
           product_price?: number | null
           product_title?: string | null
           saves_count?: number
+          search_embedding?: string | null
+          search_indexed_at?: string | null
           shares_count?: number
           thumbnail_url?: string | null
           updated_at?: string
@@ -4269,6 +4275,13 @@ export type Database = {
       resolve_age_appeal: {
         Args: { _allow_verification: boolean; _appeal: string; _reason: string }
         Returns: undefined
+      }
+      search_social_videos: {
+        Args: { match_count?: number; query_embedding: string }
+        Returns: {
+          similarity: number
+          video_id: string
+        }[]
       }
       set_declared_birth_date: {
         Args: { _birth_date: string }

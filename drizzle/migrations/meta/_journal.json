@@ -64,6 +64,20 @@
       "when": 1796256165086,
       "tag": "0008_automatic_chat_cooldowns",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796673218111,
+      "tag": "0009_add_semantic_video_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796673349728,
+      "tag": "0010_refresh_video_search_on_edit",
+      "breakpoints": true
     }
   ]
 }
