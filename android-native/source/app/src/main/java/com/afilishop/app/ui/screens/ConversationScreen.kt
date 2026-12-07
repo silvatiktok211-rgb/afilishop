@@ -991,7 +991,7 @@ private fun ConversationContent(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(if (moderationNotice != null) "Aviso de convivência" else "Envio pausado",
                                 color = Color(0xFFFFD5B3), style = MaterialTheme.typography.labelLarge)
-                            moderationNotice?.let { Text(it, color = Color(0xFFF0E3D9), style = MaterialTheme.typography.bodySmall) }
+                            if (moderationNotice != null) Text("Essa mensagem ficou por aqui. Tente dizer de outro jeito.", color = Color(0xFFF0E3D9), style = MaterialTheme.typography.bodySmall)
                             if (remaining > 0) HorizontalDivider(color = Color(0xFF634936), modifier = Modifier.padding(vertical = 4.dp))
                             if (remaining > 0) Text("Você pode enviar em $time",
                                 color = Color(0xFFE5B894), style = MaterialTheme.typography.labelMedium)
@@ -1003,6 +1003,7 @@ private fun ConversationContent(
                 content = content, onContentChange = { content = it },
                 canSend = canSend,
                 canCompose = access.canCompose && remaining == 0L,
+                moderationPaused = remaining > 0,
                 conversationPending = conversation == null,
                 blocked = blocked || safetyLocked,
                 waitingForRequestAcceptance = waitingForRequestAcceptance,
@@ -1593,10 +1594,10 @@ private fun chatLastSeen(lastSeen: String?): String {
         val instant = OffsetDateTime.parse(lastSeen).toInstant()
         val minutes = ChronoUnit.MINUTES.between(instant, Instant.now()).coerceAtLeast(0)
         when {
-            minutes < 1 -> "visto agora"
-            minutes < 60 -> "visto há " + minutes + "m"
-            minutes < 1_440 -> "visto há " + (minutes / 60) + "h"
-            else -> "visto há " + (minutes / 1_440) + "d"
+            minutes < 1 -> "Visto agora"
+            minutes < 60 ->  "Visto há " + minutes + "m"
+            minutes < 1_440 ->  "Visto há " + (minutes / 60) + "h"
+            else ->  "Visto há " + (minutes / 1_440) + if (minutes / 1_440 == 1L) " dia" else " dias"
         }
     }.getOrDefault("")
 }
@@ -1618,6 +1619,7 @@ internal fun ChatComposer(
     onCamera: () -> Unit,
     canCompose: Boolean = !blocked,
     conversationPending: Boolean = false,
+    moderationPaused: Boolean = false,
 ) {
     var attachmentsExpanded by remember { mutableStateOf(false) }
     var emojiExpanded by remember { mutableStateOf(false) }
@@ -1685,6 +1687,7 @@ internal fun ChatComposer(
                             when {
                                 blocked -> "Usuário bloqueado"
                                 waitingForRequestAcceptance -> "Aguardando a pessoa aceitar"
+                                moderationPaused -> "Enviar mensagem…"
                                 conversationPending -> "Escreva sua mensagem..."
                                 canSend -> "Enviar mensagem..."
                                 else -> "Aceite a conversa para responder"
