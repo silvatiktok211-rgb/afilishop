@@ -310,7 +310,8 @@ fun HomeScreen(
                             Surface(
                                 onClick = onVip,
                                 shape = CircleShape,
-                                color = Color(0xFFFFB800).copy(alpha = 0.14f),
+                                color = Color(0xFFFFFAEE),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFDAAA4E)),
                                 modifier = Modifier.padding(horizontal = 2.dp),
                             ) {
                                 Row(
@@ -318,14 +319,14 @@ fun HomeScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
-                                        Icons.Default.WorkspacePremium,
-                                        "VIP",
-                                        tint = Color(0xFFE8A800),
+                                        painter = androidx.compose.ui.res.painterResource(com.afilishop.app.R.drawable.vip_orbital),
+                                        contentDescription = null,
+                                        tint = Color.Unspecified,
                                         modifier = Modifier.size(19.dp),
                                     )
                                     Text(
                                         "VIP",
-                                        color = Color(0xFFE8A800),
+                                        color = Color(0xFF62390F),
                                         fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.labelSmall,
                                         modifier = Modifier.padding(start = 4.dp),
@@ -1161,4 +1162,3 @@ private fun resolvedSiteUrl(value: String): String = when {
     value.startsWith("/") -> siteUrl(value)
     else -> value
 }
-

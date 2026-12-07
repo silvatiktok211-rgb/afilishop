@@ -1,5 +1,9 @@
 package com.afilishop.app.ui.screens
 
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.material.icons.filled.Visibility
+import com.afilishop.app.data.BannerAudience
 import android.net.Uri
 import android.view.LayoutInflater
 import androidx.compose.foundation.background
@@ -84,6 +88,7 @@ internal fun BannerCarousel(
     val context = LocalContext.current
     val pagerState = rememberPagerState(pageCount = { banners.size })
     val scope = rememberCoroutineScope()
+    val audience = remember(context) { BannerAudience(context.applicationContext) }
     val appInForeground = bannerAppInForeground()
     var muted by rememberSaveable { mutableStateOf(true) }
     var failedMedia by remember { mutableStateOf<Banner?>(null) }
@@ -114,6 +119,16 @@ internal fun BannerCarousel(
             val banner = banners[index]
             val media = banner.resolvedMediaUrl(BuildConfig.API_BASE_URL)
             val isActive = index == pagerState.currentPage && !pagerState.isScrollInProgress
+            var halfVisible by remember(banner) { mutableStateOf(false) }
+            var showCount by remember(banner, isActive) { mutableStateOf(false) }
+            var total by remember(banner) { mutableStateOf<Long?>(null) }
+            LaunchedEffect(showCount, media) {
+                if (showCount && media != null) {
+                    launch { audience.count(banner.id, media, false)?.let { total = it } }
+                    delay(3000)
+                    showCount = false
+                }
+            }
             var mediaSucceeded by remember(banner) { mutableStateOf<Boolean?>(null) }
             val openBanner = {
                 val link = banner.resolvedLinkUrl(BuildConfig.API_BASE_URL)
@@ -134,7 +149,10 @@ internal fun BannerCarousel(
                 }
             }
             Card(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().onGloballyPositioned { coords ->
+                    val bounds = coords.boundsInWindow()
+                    halfVisible = coords.size.height > 0 && bounds.height * 2 >= coords.size.height
+                },
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
             ) {
@@ -146,6 +164,8 @@ internal fun BannerCarousel(
                                 isActive = isActive,
                                 playbackAllowed = playbackAllowed && appInForeground,
                                 muted = muted,
+                                visible = halfVisible,
+                                onWatched = { scope.launch { audience.count(banner.id, media, true)?.let { total = it } } },
                                 onMediaSettled = { mediaSucceeded = it },
                                 onEnded = {
                                     if (isActive && banners.size > 1) scope.launch {
@@ -211,6 +231,17 @@ internal fun BannerCarousel(
                     // Keep links tappable above the native video surface; audio stays in a separate button above it.
                     Box(Modifier.fillMaxSize().clickable(onClickLabel = "Abrir link do banner", onClick = openBanner))
                     if (banner.isVideo()) {
+                        val corner = if (banner.title.isNullOrBlank() && banner.subtitle.isNullOrBlank()) Alignment.BottomStart else Alignment.TopStart
+                        Box(Modifier.align(corner).padding(8.dp).size(if (showCount) 150.dp else 44.dp, 44.dp)
+                            .clickable(onClickLabel = "Consultar visualizações") { showCount = !showCount },
+                            contentAlignment = Alignment.Center) {
+                            Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.60f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Visibility, "Visualizações", tint = Color.White, modifier = Modifier.size(15.dp))
+                                if (showCount) Text(total?.let { "  $it " + if (it == 1L) "pessoa" else "pessoas" } ?: "  —",
+                                    color = Color.White, fontSize = 12.sp)
+                            }
+                        }
                         Surface(
                             modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(36.dp),
                             shape = CircleShape,
@@ -262,6 +293,8 @@ private fun HomeBannerVideo(
     isActive: Boolean,
     playbackAllowed: Boolean,
     muted: Boolean,
+    visible: Boolean,
+    onWatched: () -> Unit,
     onMediaSettled: (Boolean) -> Unit,
     onEnded: () -> Unit,
 ) {
@@ -278,13 +311,35 @@ private fun HomeBannerVideo(
             playWhenReady = false
         }
     }
+    val watched by rememberUpdatedState(onWatched)
+    val eligible = visible && isActive && playbackAllowed
+    val currentlyEligible by rememberUpdatedState(eligible)
+    var startPosition by remember(player) { mutableStateOf(0L) }
+    var reported by remember(player) { mutableStateOf(false) }
+    fun checkWatchTime(atEnd: Boolean) {
+        val duration = player.duration
+        if (!currentlyEligible || reported || duration <= 0L) return
+        val position = if (atEnd) duration else player.currentPosition
+        if (position - startPosition >= minOf(duration, 3000L)) {
+            reported = true
+            watched()
+        }
+    }
+    LaunchedEffect(player, eligible) {
+        startPosition = player.currentPosition
+        if (eligible) while (!reported) {
+            if (player.currentPosition < startPosition) startPosition = 0L
+            if (player.isPlaying) checkWatchTime(false)
+            delay(100)
+        }
+    }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() { settled(true) }
             override fun onPlayerError(error: PlaybackException) { settled(false) }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) settled(true)
-                if (playbackState == Player.STATE_ENDED && active) ended()
+                if (playbackState == Player.STATE_ENDED && active) { checkWatchTime(true); ended() }
             }
         }
         player.addListener(listener)

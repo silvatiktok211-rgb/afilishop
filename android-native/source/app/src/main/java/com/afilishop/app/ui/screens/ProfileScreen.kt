@@ -7,6 +7,9 @@ import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
 import coil3.asDrawable
@@ -188,10 +191,10 @@ private fun ProfileCoverAmbientReflection(frame: Bitmap?, modifier: Modifier = M
             bitmap = frame.asImageBitmap(),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
-            modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f }.alpha(0.34f),
+            modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f }.alpha(0.20f),
         )
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-            listOf(left.copy(alpha = 0.48f), right.copy(alpha = 0.42f)),
+            listOf(left.copy(alpha = 0.33f), right.copy(alpha = 0.30f)),
         )))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Color.Transparent,
@@ -426,7 +429,7 @@ fun ProfileScreen(
                             frame = reflectionFrame,
                             modifier = Modifier
                                 .matchParentSize()
-                                .padding(top = coverHeight),
+                                .padding(top = coverHeight * 0.55f),
                         )
                         ProfileCoverHeader(
                             coverUrl = profile?.takeIf { it.id == profileUserId }?.coverUrl,
@@ -437,7 +440,20 @@ fun ProfileScreen(
                             claimFirstAudio = { profileUserId?.let { viewModel.claimProfileCoverAudio(it) } ?: false },
                             isOwn = isOwn,
                             onReflectionFrame = { reflectionFrame = it },
-                            modifier = Modifier.fillMaxWidth().height(coverHeight),
+                            modifier = Modifier.fillMaxWidth().height(coverHeight)
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0f to Color.White, 0.55f to Color.White,
+                                            0.76f to Color.White.copy(alpha = 0.72f),
+                                            0.91f to Color.White.copy(alpha = 0.20f),
+                                            1f to Color.Transparent,
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                },
                             actions = {
                                 ProfileHeaderActions(
                                     showBack = showBack,
