@@ -87,6 +87,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -163,11 +167,11 @@ private val ConversationOrange = Color(0xFFFF6A00)
 private val ConversationDark: Boolean
     @Composable get() = MaterialTheme.colorScheme.background.luminance() < 0.5f
 private val ConversationBlack: Color
-    @Composable get() = if (ConversationDark) Color(0xFF08090B) else Color.White
+    @Composable get() = if (ConversationDark) Color(0xFF100F11) else Color.White
 private val ConversationIncoming: Color
-    @Composable get() = if (ConversationDark) Color(0xFF22252C) else Color(0xFFF1F2F4)
+    @Composable get() = if (ConversationDark) Color(0xFF29282A) else Color(0xFFF1F2F4)
 private val ConversationInput: Color
-    @Composable get() = if (ConversationDark) Color(0xFF191C21) else Color(0xFFF4F5F6)
+    @Composable get() = if (ConversationDark) Color(0xFF242326) else Color(0xFFF4F5F6)
 private val ConversationMenu: Color
     @Composable get() = MaterialTheme.colorScheme.surface
 private val ConversationMuted: Color
@@ -971,10 +975,10 @@ private fun ConversationContent(
                 }
             }
             if (moderationNotice != null || remaining > 0) {
-                val time = if (remaining >= 60) "%d:%02d".format(remaining / 60, remaining % 60) else "${remaining}s"
+                val time = "%d:%02d".format(remaining / 60, remaining % 60)
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(18.dp, 18.dp, 18.dp, 5.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = Color(0xFF29231F),
                     border = BorderStroke(1.dp, Color(0xFF634936)),
                 ) {
@@ -985,10 +989,11 @@ private fun ConversationContent(
                     ) {
                         Icon(Icons.Outlined.Shield, null, Modifier.size(20.dp), tint = Color(0xFFFFB679))
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(if (moderationNotice != null) "Mensagem não enviada" else "Envio pausado",
+                            Text(if (moderationNotice != null) "Aviso de convivência" else "Envio pausado",
                                 color = Color(0xFFFFD5B3), style = MaterialTheme.typography.labelLarge)
                             moderationNotice?.let { Text(it, color = Color(0xFFF0E3D9), style = MaterialTheme.typography.bodySmall) }
-                            if (remaining > 0) Text("Você pode enviar de novo em $time",
+                            if (remaining > 0) HorizontalDivider(color = Color(0xFF634936), modifier = Modifier.padding(vertical = 4.dp))
+                            if (remaining > 0) Text("Você pode enviar em $time",
                                 color = Color(0xFFE5B894), style = MaterialTheme.typography.labelMedium)
                         }
                     }
@@ -1225,10 +1230,10 @@ internal fun MessageBubble(
                         bottomStart = if (own) 16.dp else 5.dp,
                         bottomEnd = if (own) 5.dp else 16.dp,
                     ),
-                    color = if (own) ConversationOrange else ConversationIncoming,
-                    contentColor = if (own) Color(0xFF17100A) else ConversationText,
+                    color = if (own) Color(0xFFA74714) else ConversationIncoming,
+                    contentColor = if (own) Color(0xFFFFF4E9) else ConversationText,
                 ) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
                         if (!message.attachmentType.isNullOrBlank()) {
                             ChatAttachmentPreview(repository, message.attachmentType, message.attachmentUrl, own, onProduct)
                             if (!message.content.isNullOrBlank()) {
@@ -1246,41 +1251,26 @@ internal fun MessageBubble(
     }
 }
 
-// Short text and its timestamp share a row; wrapped text puts metadata below.
-// Neither message height nor text width is fixed, including at large font scales.
 @Composable
 private fun ChatTextWithMetadata(message: CommunityMessage, own: Boolean) {
-    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-    val verticalGap = with(LocalDensity.current) { 3.dp.roundToPx() }
-    Layout(content = {
-        Text(message.content.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = if (own) Color(0xFF17100A) else ConversationText)
-        MessageMetadata(message, own)
-    }) { measurables, constraints ->
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val metadata = measurables[1].measure(loose)
-        val text = measurables[0].measure(loose)
-        val inline = text.width + gap + metadata.width <= constraints.maxWidth
-        val width = constraints.constrainWidth(if (inline) text.width + gap + metadata.width else maxOf(text.width, metadata.width))
-        val height = constraints.constrainHeight(if (inline) maxOf(text.height, metadata.height) else text.height + verticalGap + metadata.height)
-        layout(width, height) {
-            text.placeRelative(0, 0)
-            metadata.placeRelative(width - metadata.width, height - metadata.height)
-        }
+    Column(horizontalAlignment = if (own) Alignment.End else Alignment.Start) {
+        Text(message.content.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+        MessageMetadata(message, own, Modifier.padding(top = 3.dp))
     }
 }
 
 @Composable
 private fun MessageMetadata(message: CommunityMessage, own: Boolean, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFF43220D) else ConversationMuted)
-        Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFF43220D) else ConversationMuted)
+        if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
+        Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
         if (own) Text(
             when {
                 message.readAt != null -> "✓✓"
                 message.deliveredAt != null -> "✓"
                 else -> "•"
             },
-            style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFF43220D) else ConversationMuted,
+            style = MaterialTheme.typography.labelSmall, color = if (message.readAt != null) Color(0xFF77D9FF) else Color(0xFFFFDFC8),
         )
     }
 }
@@ -1288,8 +1278,13 @@ private fun MessageMetadata(message: CommunityMessage, own: Boolean, modifier: M
 @Composable
 private fun DateChip(label: String) {
     if (label.isBlank()) return
-    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-        Text(label, color = ConversationMuted, style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        HorizontalDivider(Modifier.weight(1f), color = ConversationMuted.copy(alpha = 0.18f))
+        Surface(shape = CircleShape, color = ConversationInput, border = BorderStroke(0.5.dp, ConversationMuted.copy(alpha = 0.3f))) {
+            Text(label, Modifier.padding(horizontal = 12.dp, vertical = 3.dp), color = ConversationMuted, style = MaterialTheme.typography.bodySmall)
+        }
+        HorizontalDivider(Modifier.weight(1f), color = ConversationMuted.copy(alpha = 0.18f))
     }
 }
 
@@ -1566,9 +1561,13 @@ private fun chatDateKey(value: String?): String {
 private fun chatDateLabel(value: String?): String {
     if (value.isNullOrBlank()) return ""
     return runCatching {
-        DateTimeFormatter.ofPattern("d 'de' MMMM", Locale("pt", "BR"))
-            .withZone(ZoneId.systemDefault())
-            .format(OffsetDateTime.parse(value).toInstant())
+        val day = OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate()
+        val today = java.time.LocalDate.now()
+        when (day) {
+            today -> "Hoje"
+            today.minusDays(1) -> "Ontem"
+            else -> day.format(DateTimeFormatter.ofPattern("d 'de' MMMM", Locale("pt", "BR")))
+        }
     }.getOrDefault("")
 }
 
@@ -1749,7 +1748,7 @@ internal fun ChatComposer(
                 Surface(
                     modifier = Modifier.size(48.dp),
                     shape = CircleShape,
-                    color = if (canSend && !uploading) ConversationOrange else ConversationInput,
+                    color = if (canSend && !uploading && content.isNotBlank()) ConversationOrange else ConversationInput,
                 ) {
                     IconButton(
                         onClick = {
@@ -1823,7 +1822,18 @@ internal fun ConversationTimeline(
     }
     LazyColumn(
         state = listState,
-        modifier = modifier.testTag("chat-timeline").onSizeChanged { viewportHeight = it.height },
+        modifier = modifier.drawBehind {
+            val orbit = Color(0xFF958773).copy(alpha = 0.14f)
+            drawOval(orbit, Offset(-size.width * 0.95f, size.height * 0.12f),
+                Size(size.width * 1.3f, size.height * 0.76f), style = Stroke(0.7.dp.toPx()))
+            drawOval(orbit, Offset(size.width * 0.66f, size.height * 0.42f),
+                Size(size.width, size.height * 0.51f), style = Stroke(0.7.dp.toPx()))
+            for (index in 1..12) {
+                val x = size.width * ((index * 37) % 97) / 97f
+                val y = size.height * ((index * 61) % 101) / 101f
+                drawCircle(Color(0xFFC79063).copy(alpha = 0.3f), 1.dp.toPx(), Offset(x, y))
+            }
+        }.testTag("chat-timeline").onSizeChanged { viewportHeight = it.height },
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
     ) {
