@@ -81,8 +81,6 @@ import com.afilishop.app.ui.components.AfiliButton as Button
 import androidx.compose.material3.ButtonDefaults
 import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -898,8 +896,6 @@ private fun ProfileHeaderActions(
         onMenuExpanded(false)
         action()
     }
-    val screenWidth = LocalConfiguration.current.screenWidthDp
-    val menuWidth = (screenWidth - 28).coerceIn(300, 392).dp
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -911,17 +907,9 @@ private fun ProfileHeaderActions(
         Spacer(Modifier.weight(1f))
         Box {
             ProfileMenuTrigger { onMenuExpanded(true) }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { onMenuExpanded(false) },
-                modifier = Modifier.width(menuWidth),
-                shape = RoundedCornerShape(16.dp),
-                containerColor = Color(0xFF15171D),
-                shadowElevation = 18.dp,
-                tonalElevation = 0.dp,
-            ) {
+            if (menuExpanded) PremiumDialog(dark = true, onDismiss = { onMenuExpanded(false) }) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -955,7 +943,6 @@ private fun ProfileHeaderActions(
                 ProfileMenuItem(
                     icon = Icons.Default.Share,
                     title = "Compartilhar perfil",
-                    showChevron = false,
                     onClick = { closeAnd(onShare) },
                 )
                 ProfileMenuItem(
@@ -967,7 +954,7 @@ private fun ProfileHeaderActions(
                 )
 
                 if (isOwn) {
-                    ProfileMenuSectionHeader("NEGÓCIO", topPadding = 12.dp)
+                    ProfileMenuSectionHeader("NEGÓCIO", topPadding = 2.dp)
 
                     onCommercialAccount?.let { action ->
                         ProfileMenuItem(
@@ -1022,7 +1009,7 @@ private fun ProfileHeaderActions(
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
+
             }
         }
     }
@@ -1057,7 +1044,7 @@ private fun ProfileMenuSectionHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 18.dp, top = topPadding, bottom = 6.dp),
+            .padding(start = 4.dp, end = 4.dp, top = topPadding, bottom = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1086,47 +1073,50 @@ private fun ProfileMenuItem(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val rowShape = RoundedCornerShape(16.dp)
+    val iconShape = RoundedCornerShape(13.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(rowShape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF252931), Color(0xFF17191E))))
+            .border(1.dp, Color(0xFF343842), rowShape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 6.dp),
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(52.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(Color(0xFF1D2026))
-                .then(
-                    if (highlighted) {
-                        Modifier.border(1.dp, ProfileOrange.copy(alpha = 0.32f), RoundedCornerShape(13.dp))
-                    } else {
-                        Modifier
-                    },
-                ),
+                .size(42.dp)
+                .clip(iconShape)
+                .background(Brush.verticalGradient(
+                    if (highlighted) listOf(Color(0xFF49301D), Color(0xFF28201B))
+                    else listOf(Color(0xFF373C45), Color(0xFF25282E))
+                ))
+                .border(1.dp, if (highlighted) ProfileOrange else Color(0xFF464B55), iconShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 icon,
                 contentDescription = null,
                 tint = if (highlighted) ProfileOrange else Color(0xFFD0D3DA),
-                modifier = Modifier.size(27.dp),
+                modifier = Modifier.size(23.dp),
             )
         }
 
         Column(
             modifier = Modifier
-                .padding(start = 15.dp)
+                .padding(start = 12.dp, end = 6.dp)
                 .weight(1f),
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
                 title,
                 color = if (enabled) Color.White else Color(0xFF777B83),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
@@ -1146,7 +1136,7 @@ private fun ProfileMenuItem(
                 Icons.Default.ChevronRight,
                 contentDescription = null,
                 tint = Color(0xFFAAAEB7),
-                modifier = Modifier.size(25.dp),
+                modifier = Modifier.size(21.dp),
             )
         }
     }

@@ -98,7 +98,7 @@ internal fun PremiumActionButton(
 }
 
 @Composable
-private fun PremiumDialog(
+internal fun PremiumDialog(
     dark: Boolean,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
