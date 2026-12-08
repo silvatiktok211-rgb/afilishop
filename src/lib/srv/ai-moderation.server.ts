@@ -31,7 +31,7 @@ Analise o conteúdo considerando o contexto. Classifique o risco:
 - medium: spam leve, autopromoção insistente, link desconhecido, linguagem ofensiva sem ameaça.
 - high: tentativa de golpe, pedido de PIX/dinheiro suspeito, phishing, assédio, ofensa grave direcionada, discurso de ódio.
 - critical: ameaça de violência, extorsão, exploração de menores, golpe explícito com coleta de dados/senhas.
-Não exagere: na dúvida entre dois níveis, escolha o menor. Explique o motivo em português, em até 200 caracteres.`;
+Classifique exclusivamente a mensagem que está sendo enviada. O histórico serve apenas para interpretar seu sentido; não atribua ao autor a ofensa do outro participante nem puna respostas neutras por causa de mensagens anteriores. Saudações, agradecimentos, respostas curtas e conversas comuns não são spam apenas por se repetirem. Menções a prêmio, PIX ou dinheiro sem evidência de fraude não bastam para classificar como golpe. Não exagere: na dúvida entre dois níveis, escolha o menor. Explique o motivo em português, em até 200 caracteres.`;
 
 const SCHEMA = {
   type: "object",
@@ -119,6 +119,11 @@ export async function callModel(settings: Pick<Settings, "provider" | "model">, 
   if (failed) throw new ModelError(422, failed);
   if (!text) throw new ModelError(422, "Resposta vazia do modelo");
   const parsed = JSON.parse(text);
+  if (!parsed || !RISK_LEVELS.includes(parsed.risk_level) || !Array.isArray(parsed.categories) ||
+      parsed.categories.some((category: unknown) => typeof category !== "string" || !CATEGORIES.includes(category)) ||
+      typeof parsed.reason !== "string" || typeof parsed.confidence !== "number" || !Number.isFinite(parsed.confidence)) {
+    throw new ModelError(422, "Resposta inválida da análise de segurança.");
+  }
   const verdict: Verdict = {
     risk_level: RISK_LEVELS.includes(parsed.risk_level) ? parsed.risk_level : "medium",
     categories: Array.isArray(parsed.categories) ? parsed.categories.slice(0, 6).map(String) : [],
@@ -280,7 +285,7 @@ export async function analyzeContent(type: ContentType, id: string, opts: { forc
   let usage = { inTok: 0, outTok: 0, model: s.model, provider: s.provider };
   let reusedFrom: string | null = null;
 
-  if (!opts.force) {
+  if (!opts.force && type !== "message") {
     const { data: prev } = await db.from("ai_moderation_events").select("id,risk_level,categories,reason,confidence")
       .eq("content_hash", hash).eq("status", "ok").is("reused_from", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (prev) {
@@ -314,7 +319,7 @@ export async function analyzeContent(type: ContentType, id: string, opts: { forc
     }
   }
 
-  if ((repeats ?? 0) >= 2 && riskRank(verdict.risk_level) < 1) {
+  if (type !== "message" && (repeats ?? 0) >= 2 && riskRank(verdict.risk_level) < 1) {
     verdict = { ...verdict, risk_level: "medium", categories: [...new Set([...verdict.categories, "spam_repetido"])], reason: `Texto repetido ${(repeats ?? 0) + 1}x em 24h. ${verdict.reason}`.slice(0, 300) };
   }
 
@@ -364,18 +369,14 @@ export async function sendModeratedMessage({ userDb, db, userId, conversationId,
   const settings = await getSettings(db);
   let verdict = quickMessageVerdict(content);
   let usage = { inTok: 0, outTok: 0, model: settings.model, provider: settings.provider };
-  let reusedFrom: string | null = null;
+  const reusedFrom: string | null = null;
   let analysisError: string | null = null;
   const hash = hashContent(content);
 
   if (!verdict && settings.enabled && settings.analyze_messages && !settings.paused_reason && content.trim().length >= 4) {
-    const { data: previous } = await db.from("ai_moderation_events").select("id,risk_level,categories,reason,confidence")
-      .eq("content_type", "message").eq("content_hash", hash).eq("status", "ok")
-      .order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (previous) {
-      verdict = { risk_level: previous.risk_level, categories: previous.categories ?? [], reason: previous.reason ?? "", confidence: Number(previous.confidence ?? 0) };
-      reusedFrom = previous.id;
-    } else {
+    // A private message's classification depends on its current conversation context.
+    // Do not reuse a previous verdict (including a different person's offense).
+    {
       const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
       const { count: used } = await db.from("ai_moderation_events").select("id", { count: "exact", head: true })
         .is("reused_from", null).neq("status", "skipped").gte("created_at", dayStart.toISOString());
