@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,17 +60,21 @@ private val destinations = listOf(
 @Composable
 fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(color = colors.surface, tonalElevation = 0.dp) {
+    val inboxStyle = selectedRoute == "community"
+    val barColor = if (inboxStyle) Color(0xFF121218) else colors.surface
+    val activeColor = if (inboxStyle) Color(0xFFFF7A1A) else colors.primary
+    val inactiveColor = if (inboxStyle) Color(0xFF8A8A93) else colors.onSurfaceVariant
+    Surface(color = barColor, tonalElevation = 0.dp) {
         Row(
             modifier = Modifier.fillMaxWidth()
-                .drawBehind { drawLine(colors.outlineVariant, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
+                .drawBehind { drawLine(if (inboxStyle) Color(0xFF2A2A32) else colors.outlineVariant, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                 .selectableGroup(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             destinations.forEach { item ->
                 val selected = selectedRoute == item.route
-                val tint = if (selected) colors.primary else colors.onSurfaceVariant
+                val tint = if (selected) activeColor else inactiveColor
                 val interaction = remember(item.route) { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
                 val scale by animateFloatAsState(if (pressed) .94f else 1f, tween(120), label = "nav-press")
@@ -87,7 +92,7 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
                             AfiliCreateBadge(Modifier.size(width = 50.dp, height = 40.dp))
                         } else {
                             if (selected) Box(Modifier.size(44.dp, 34.dp)
-                                .background(colors.primary.copy(alpha = .12f), RoundedCornerShape(14.dp)))
+                                .background(activeColor.copy(alpha = .12f), RoundedCornerShape(14.dp)))
                             Icon(
                                 if (selected && item.route == "home") Icons.Filled.Home else item.icon,
                                 contentDescription = null, tint = tint, modifier = Modifier.size(24.dp),
