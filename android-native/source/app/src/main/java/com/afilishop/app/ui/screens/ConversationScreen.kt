@@ -225,6 +225,35 @@ private fun mergeReceiptSnapshot(previous: List<CommunityMessage>, fresh: List<C
     }
 }
 
+// Resolve colors against the actual opaque bubble, never the wallpaper image.
+private fun chatContrast(a: Color, b: Color): Float {
+    val first = a.luminance()
+    val second = b.luminance()
+    return (maxOf(first, second) + .05f) / (minOf(first, second) + .05f)
+}
+
+private fun chatContrastColor(preferred: Color, background: Color, minimum: Float): Color {
+    if (chatContrast(preferred, background) >= minimum) return preferred
+    val endpoint = if (chatContrast(Color.White, background) >= chatContrast(Color.Black, background)) Color.White else Color.Black
+    var low = 0f
+    var high = 1f
+    repeat(14) {
+        val middle = (low + high) / 2f
+        if (chatContrast(androidx.compose.ui.graphics.lerp(preferred, endpoint, middle), background) >= minimum) high = middle
+        else low = middle
+    }
+    return androidx.compose.ui.graphics.lerp(preferred, endpoint, high)
+}
+
+private fun chatReadColor(background: Color): Color {
+    // Blue remains the read-state convention, even on a blue-themed bubble.
+    val preferred = Color(0xFF35C8FF)
+    val alternative = Color(0xFF0060CF)
+    if (chatContrast(preferred, background) >= 3.2f) return preferred
+    if (chatContrast(alternative, background) >= 3.2f) return alternative
+    return chatContrastColor(preferred, background, 3.2f)
+}
+
 private val ChatEmojis = listOf("❤️", "😂", "🔥", "👍", "😮", "😢")
 
 private fun mergeChatMessageFast(
@@ -1127,6 +1156,11 @@ private fun ConversationContent(
                         showVoiceNotice = recording,
                         typingProfile = other.takeIf { typingAllowed && searchQuery.isBlank() },
                         isRemoteTyping = remoteTyping && typingAllowed && searchQuery.isBlank(),
+                        typingAccent = if (appearance.bubbleId == "original" && appearance.wallpaperId == "original") Color(0xFFFF8A28)
+                            else chatPreset(if (appearance.bubbleId != "original") appearance.bubbleId else appearance.wallpaperId).accent,
+                        typingBackground = if (appearance.bubbleId == "original" && appearance.wallpaperId == "original") ConversationIncoming
+                            else androidx.compose.ui.graphics.lerp(ConversationIncoming,
+                                chatPreset(if (appearance.bubbleId != "original") appearance.bubbleId else appearance.wallpaperId).bubble, .12f),
                     ) { message, own ->
                         if (!own && message.isFlagged) {
                             MessageSafetyNotice()
@@ -1476,9 +1510,9 @@ internal fun MessageBubble(
                                 Text(message.content, style = MaterialTheme.typography.bodyLarge,
                                     modifier = Modifier.padding(top = 6.dp))
                             }
-                            MessageMetadata(message, own, Modifier.align(Alignment.End).padding(top = 4.dp))
+                            MessageMetadata(message, own, Modifier.align(Alignment.End).padding(top = 4.dp), bubbleColor = if (own) outgoingColor else ConversationIncoming)
                         } else {
-                            ChatTextWithMetadata(message, own)
+                            ChatTextWithMetadata(message, own, if (own) outgoingColor else ConversationIncoming)
                         }
                     }
                 }
@@ -1489,34 +1523,40 @@ internal fun MessageBubble(
 }
 
 @Composable
-private fun ChatTextWithMetadata(message: CommunityMessage, own: Boolean) {
+private fun ChatTextWithMetadata(message: CommunityMessage, own: Boolean, bubbleColor: Color) {
     val text = message.content.orEmpty()
     val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.sp)
     if (text.length <= 24 && !text.contains('\n')) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(text, style = style, modifier = Modifier.weight(1f, fill = false))
-            MessageMetadata(message, own)
+            MessageMetadata(message, own, bubbleColor = bubbleColor)
         }
     } else {
         Column(horizontalAlignment = if (own) Alignment.End else Alignment.Start) {
             Text(text, style = style)
-            MessageMetadata(message, own, Modifier.align(Alignment.End).padding(top = 2.dp))
+            MessageMetadata(message, own, Modifier.align(Alignment.End).padding(top = 2.dp), bubbleColor = bubbleColor)
         }
     }
 }
 
 @Composable
-private fun MessageMetadata(message: CommunityMessage, own: Boolean, modifier: Modifier = Modifier) {
+private fun MessageMetadata(message: CommunityMessage, own: Boolean, modifier: Modifier = Modifier, bubbleColor: Color) {
+    val timeColor = remember(bubbleColor, own, ConversationDark) {
+        val neutral = if (own) androidx.compose.ui.graphics.lerp(Color.White, bubbleColor, .12f)
+            else if (bubbleColor.luminance() < .5f) Color(0xFFA7ABB3) else Color(0xFF737780)
+        chatContrastColor(neutral, bubbleColor, 4.5f)
+    }
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
-        Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
-        if (own) AnimatedMessageReceipt(message)
+        if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = timeColor)
+        Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = timeColor)
+        if (own) AnimatedMessageReceipt(message, bubbleColor, timeColor)
     }
 }
 
 /** A one-shot animation for actual status changes, never a timed simulation of reading. */
 @Composable
-private fun AnimatedMessageReceipt(message: CommunityMessage) {
+private fun AnimatedMessageReceipt(message: CommunityMessage, bubbleColor: Color, neutralColor: Color) {
+    val readColor = remember(bubbleColor) { chatReadColor(bubbleColor) }
     val stage = when {
         message.readAt != null -> 3
         message.deliveredAt != null -> 2
@@ -1540,8 +1580,8 @@ private fun AnimatedMessageReceipt(message: CommunityMessage) {
     }
     Canvas(Modifier.size(width = 19.dp, height = 13.dp).semantics { contentDescription = description }) {
         val p = progress.value
-        val white = Color(0xFFF4E9E1)
-        val blue = Color(0xFF35C8FF)
+        val white = neutralColor
+        val blue = readColor
         val oldColor = if (previousStage == 3) blue else white
         val tint = androidx.compose.ui.graphics.lerp(oldColor, if (stage == 3) blue else white, p)
         val stroke = 1.65.dp.toPx()
@@ -2084,6 +2124,8 @@ internal fun ConversationTimeline(
     showVoiceNotice: Boolean = false,
     typingProfile: CommunityProfile? = null,
     isRemoteTyping: Boolean = false,
+    typingAccent: Color = Color(0xFFFF8A28),
+    typingBackground: Color? = null,
     messageContent: @Composable (CommunityMessage, Boolean) -> Unit,
 ) {
     var viewportHeight by remember { mutableIntStateOf(0) }
@@ -2154,15 +2196,19 @@ internal fun ConversationTimeline(
         if (voiceNoticeAtEnd) item(key = "voice-safety") { VoiceSafetyText() }
         if (typingProfile != null) item(key = "chat-typing-indicator") {
             AnimatedVisibility(visible = typingVisible, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
-                ChatTypingIndicator(typingProfile)
+                ChatTypingIndicator(typingProfile, typingAccent, typingBackground ?: ConversationIncoming)
             }
         }
     }
 }
 
-/** Lightweight native animation: real peer avatar, three sequential orange pulses. */
+/** Lightweight native animation: real peer avatar, three sequential theme-colored pulses. */
 @Composable
-private fun ChatTypingIndicator(profile: CommunityProfile) {
+private fun ChatTypingIndicator(profile: CommunityProfile, accent: Color, background: Color) {
+    val activeDot = remember(accent, background) { chatContrastColor(accent, background, 3.2f) }
+    val idleDot = remember(activeDot, background) {
+        chatContrastColor(androidx.compose.ui.graphics.lerp(activeDot, background, .52f), background, 3f)
+    }
     val transition = rememberInfiniteTransition(label = "typing-pulse")
     val phase by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
@@ -2178,12 +2224,12 @@ private fun ChatTypingIndicator(profile: CommunityProfile) {
     ) {
         ChatAvatar(profile = profile, online = false, size = 27)
         Surface(
-            color = ConversationIncoming,
+            color = background,
             shape = RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = 4.dp, bottomEnd = 17.dp),
         ) {
             Canvas(Modifier.size(width = 68.dp, height = 32.dp)) {
-                val orange = Color(0xFFFF8A28)
-                val muted = Color(0xFF62616E)
+                val orange = activeDot
+                val muted = idleDot
                 val radius = 3.6.dp.toPx()
                 repeat(3) { i ->
                     val p = ((phase - i * .20f) + 1f) % 1f
