@@ -4,6 +4,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
+import android.os.SystemClock
 import com.afilishop.app.notifications.TrackVisibleConversation
 import com.afilishop.app.ui.components.ProfileFrameAvatar
 import android.Manifest
@@ -280,6 +292,14 @@ private fun ConversationContent(
     var conversation by remember(viewerId, conversationId) { mutableStateOf(initialConversation) }
     var messages by remember(viewerId, conversationId) { mutableStateOf(initialMessages) }
     var content by rememberSaveable(viewerId, conversationId) { mutableStateOf("") }
+    var lastTypingEdit by remember(viewerId, conversationId) { mutableStateOf(0L) }
+    var remoteTyping by remember(viewerId, conversationId) { mutableStateOf(false) }
+    LaunchedEffect(lastTypingEdit) {
+        if (lastTypingEdit != 0L) {
+            delay(2_800L)
+            lastTypingEdit = 0L
+        }
+    }
     var conversationLoadFailed by remember(viewerId, conversationId) { mutableStateOf(false) }
     var messagesLoadFailed by remember(viewerId, conversationId) { mutableStateOf(false) }
     var conversationLoadError by remember(viewerId, conversationId) { mutableStateOf<String?>(null) }
@@ -497,6 +517,7 @@ private fun ConversationContent(
                 id = localId, conversationId = conversationId, senderId = senderId,
                 content = text, createdAt = Instant.now().toString(),
             )
+            lastTypingEdit = 0L
             if (explicitText == null) content = ""
             uploading = true
             messages = mergeChatMessageFast(messages, optimisticMessage)
@@ -626,6 +647,7 @@ private fun ConversationContent(
                     }
                     .catch { /* fallback abaixo mantém a conversa consistente */ }
                     .collect { incoming ->
+                        if (incoming.senderId != activeViewerId) remoteTyping = false
                         val withoutMatchingOptimistic = if (incoming.senderId == activeViewerId) {
                             val optimistic = messages.firstOrNull { message ->
                                 message.id.startsWith("local-") &&
@@ -723,6 +745,48 @@ private fun ConversationContent(
         messages.any { it.senderId == userId }, blocked, safetyLocked)
     val canSend = access.canSend && remaining == 0L
     LaunchedEffect(canSend) { if (!canSend && recording) cancelAudioRecording() }
+    val typingAllowed = canSend && conversation?.status == "accepted" && otherId != null
+    val localTyping = typingAllowed && !uploading && !recording && content.isNotBlank() && lastTypingEdit != 0L
+    val latestLocalTyping by rememberUpdatedState(localTyping)
+
+    // Lifecycle-scoped, throttled heartbeat; expiry also covers disconnects and app termination.
+    LaunchedEffect(viewerId, conversationId, typingAllowed, lifecycleOwner) {
+        if (!typingAllowed) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var published = false
+            snapshotFlow { latestLocalTyping }.collectLatest { active ->
+                if (active) {
+                    published = true
+                    do {
+                        repository.setChatTyping(conversationId, true)
+                        delay(1_800L)
+                    } while (latestLocalTyping)
+                } else if (published) {
+                    repository.setChatTyping(conversationId, false)
+                    published = false
+                }
+            }
+        }
+    }
+    LaunchedEffect(viewerId, conversationId, otherId, typingAllowed, lifecycleOwner) {
+        remoteTyping = false
+        val peer = otherId ?: return@LaunchedEffect
+        if (!typingAllowed) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                repository.observeChatTyping(conversationId, peer)
+                    .retryWhen { _, attempt -> remoteTyping = false; delay(if (attempt < 3) 5_000L else 30_000L); true }
+                    .collectLatest { signal ->
+                        val left = runCatching {
+                            Instant.parse(signal.typingUntil).toEpochMilli() - System.currentTimeMillis()
+                        }.getOrDefault(0L).coerceIn(0L, 5_000L)
+                        remoteTyping = left > 0
+                        if (left > 0) delay(left)
+                        remoteTyping = false
+                    }
+            } finally { remoteTyping = false }
+        }
+    }
     val clearedMessages = if (safetyLocked) {
         emptyList()
     } else if (clearedAt <= 0L) {
@@ -1009,6 +1073,8 @@ private fun ConversationContent(
                         followLatest = searchQuery.isBlank(),
                         profileHeader = if (searchQuery.isBlank() && other != null) ({ ConversationProfileIntro(other, otherId, online, onProfile) }) else null,
                         showVoiceNotice = recording,
+                        typingProfile = other.takeIf { typingAllowed && searchQuery.isBlank() },
+                        isRemoteTyping = remoteTyping && typingAllowed && searchQuery.isBlank(),
                     ) { message, own ->
                         if (!own && message.isFlagged) {
                             MessageSafetyNotice()
@@ -1075,7 +1141,10 @@ private fun ConversationContent(
                 }
             }
             ChatComposer(
-                content = content, onContentChange = { content = it },
+                content = content, onContentChange = { next ->
+                    if (next != content) lastTypingEdit = if (next.isBlank()) 0L else SystemClock.elapsedRealtime()
+                    content = next
+                },
                 canSend = canSend,
                 canCompose = access.canCompose && remaining == 0L,
                 moderationPaused = remaining > 0,
@@ -1934,12 +2003,15 @@ internal fun ConversationTimeline(
     followLatest: Boolean = true,
     profileHeader: (@Composable () -> Unit)? = null,
     showVoiceNotice: Boolean = false,
+    typingProfile: CommunityProfile? = null,
+    isRemoteTyping: Boolean = false,
     messageContent: @Composable (CommunityMessage, Boolean) -> Unit,
 ) {
     var viewportHeight by remember { mutableIntStateOf(0) }
     val keyboardBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     val firstAudioIndex = messages.indexOfFirst { it.attachmentType == "audio" }
     val voiceNoticeAtEnd = showVoiceNotice && firstAudioIndex < 0
+    val typingVisible = isRemoteTyping && typingProfile != null
     LaunchedEffect(messages.lastOrNull()?.id, messages.size, keyboardBottom, viewportHeight, followLatest, profileHeader != null, voiceNoticeAtEnd) {
         if (messages.isNotEmpty() && followLatest) {
             // Scaffold subcomposes its content during measurement. Wait for the
@@ -1953,6 +2025,21 @@ internal fun ConversationTimeline(
                 listState.scrollToItem(lastIndex)
                 val finalItem = listState.layoutInfo.visibleItemsInfo.lastOrNull { it.index == lastIndex }
                 if (finalItem != null) listState.scrollBy(finalItem.size.toFloat())
+            }
+        }
+    }
+    LaunchedEffect(typingVisible) {
+        if (typingVisible && followLatest) {
+            withFrameNanos { }
+            val lastMessageIndex = messages.lastIndex + if (profileHeader != null) 1 else 0
+            val layout = listState.layoutInfo
+            val historyEndVisible = messages.isEmpty() || layout.visibleItemsInfo.any { it.index == lastMessageIndex }
+            if (historyEndVisible) {
+                val index = lastMessageIndex + 1 + if (voiceNoticeAtEnd) 1 else 0
+                val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
+                if (item == null || item.offset + item.size > layout.viewportEndOffset) {
+                    listState.animateScrollToItem(index)
+                }
             }
         }
     }
@@ -1986,6 +2073,49 @@ internal fun ConversationTimeline(
             }
         }
         if (voiceNoticeAtEnd) item(key = "voice-safety") { VoiceSafetyText() }
+        if (typingProfile != null) item(key = "chat-typing-indicator") {
+            AnimatedVisibility(visible = typingVisible, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
+                ChatTypingIndicator(typingProfile)
+            }
+        }
+    }
+}
+
+/** Lightweight native animation: real peer avatar, three sequential orange pulses. */
+@Composable
+private fun ChatTypingIndicator(profile: CommunityProfile) {
+    val transition = rememberInfiniteTransition(label = "typing-pulse")
+    val phase by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart),
+        label = "typing-sequence",
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 5.dp)
+            .testTag("chat-typing-indicator")
+            .semantics { contentDescription = "${profile.displayName.orEmpty().ifBlank { "Contato" }} está digitando" },
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        ChatAvatar(profile = profile, online = false, size = 27)
+        Surface(
+            color = ConversationIncoming,
+            shape = RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = 4.dp, bottomEnd = 17.dp),
+        ) {
+            Canvas(Modifier.size(width = 68.dp, height = 32.dp)) {
+                val orange = Color(0xFFFF8A28)
+                val muted = Color(0xFF62616E)
+                val radius = 3.6.dp.toPx()
+                repeat(3) { i ->
+                    val p = ((phase - i * .20f) + 1f) % 1f
+                    val pulse = if (p < .50f) kotlin.math.sin((p / .50f) * Math.PI).toFloat().coerceIn(0f, 1f) else 0f
+                    val center = Offset(size.width * (.27f + i * .23f), size.height / 2 - 1.1.dp.toPx() * pulse)
+                    drawCircle(orange.copy(alpha = .09f * pulse), radius * (1.9f + pulse * .3f), center)
+                    drawCircle(orange.copy(alpha = .16f * pulse), radius * 1.45f, center)
+                    drawCircle(androidx.compose.ui.graphics.lerp(muted, orange, pulse), radius * (1f + .12f * pulse), center)
+                }
+            }
+        }
     }
 }
 
