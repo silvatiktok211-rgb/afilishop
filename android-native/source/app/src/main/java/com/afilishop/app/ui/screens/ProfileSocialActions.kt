@@ -1,6 +1,10 @@
 package com.afilishop.app.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -123,13 +127,9 @@ internal fun ProfileSocialActions(
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isOwn) {
-                com.afilishop.app.ui.components.AfiliOutlinedButton(
-                    onClick = { showVisits = true },
-                ) {
-                    Icon(Icons.Default.Visibility, null, Modifier.size(18.dp), tint = SocialOrange)
-                    Text("Visitas", Modifier.padding(start = 6.dp), color = Color.White)
-                }
+                PremiumVisitButton(onClick = { showVisits = true })
                 social?.let { value ->
+                    Box(Modifier.width(1.dp).height(24.dp).background(Color.White.copy(alpha = .20f)))
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(17.dp), tint = SocialOrange)
                         Text("${value.likesCount} curtidas no perfil", Modifier.weight(1f).padding(start = 6.dp),

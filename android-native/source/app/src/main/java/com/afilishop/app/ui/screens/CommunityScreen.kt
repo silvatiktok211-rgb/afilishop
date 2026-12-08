@@ -401,35 +401,32 @@ fun CommunityScreen(
 
     actionTarget?.let { target ->
         val isMuted = prefs.getBoolean("chat-muted-${target.id}", false)
-        AlertDialog(
-            onDismissRequest = { actionTarget = null },
-            title = { Text(target.otherProfile?.displayName ?: "Conversa") },
-            text = {
-                Column {
-                    if (!quickActions) {
-                        TextButton(onClick = {
-                            actionTarget = null
-                            scope.launch {
-                                if (repository.setConversationPinned(target.id, !target.pinned)) {
-                                    conversations = conversations.map { if (it.id == target.id) it.copy(pinned = !target.pinned) else it }
-                                } else snackbar.showSnackbar("Não foi possível alterar a conversa fixada.")
-                            }
-                        }) { Text(if (target.pinned) "Desafixar" else "Fixar") }
-                        TextButton(onClick = {
-                            val next = if (target.id in favorites) favorites - target.id else favorites + target.id
-                            favorites = next
-                            prefs.edit().putStringSet("inbox-favorites-$userId", next).apply()
-                            actionTarget = null
-                        }) { Text(if (target.id in favorites) "Remover dos favoritos" else "Favoritar") }
-                    }
-                    TextButton(onClick = {
-                        prefs.edit().putBoolean("chat-muted-${target.id}", !isMuted).apply()
-                        actionTarget = null
-                    }) { Text(if (isMuted) "Ativar notificações" else "Silenciar") }
-                    TextButton(onClick = { actionTarget = null; deleteError = null; deleteCandidate = target }) { Text("Excluir", color = InboxTokens.Badge) }
+        PremiumConversationMenu(
+            title = target.otherProfile?.displayName ?: "Conversa",
+            pinned = target.pinned,
+            favorite = target.id in favorites,
+            muted = isMuted,
+            quickActions = quickActions,
+            onDismiss = { actionTarget = null },
+            onPin = {
+                actionTarget = null
+                scope.launch {
+                    if (repository.setConversationPinned(target.id, !target.pinned)) {
+                        conversations = conversations.map { if (it.id == target.id) it.copy(pinned = !target.pinned) else it }
+                    } else snackbar.showSnackbar("Não foi possível alterar a conversa fixada.")
                 }
             },
-            confirmButton = { TextButton(onClick = { actionTarget = null }) { Text("Cancelar") } },
+            onFavorite = {
+                val next = if (target.id in favorites) favorites - target.id else favorites + target.id
+                favorites = next
+                prefs.edit().putStringSet("inbox-favorites-$userId", next).apply()
+                actionTarget = null
+            },
+            onMute = {
+                prefs.edit().putBoolean("chat-muted-${target.id}", !isMuted).apply()
+                actionTarget = null
+            },
+            onDelete = { actionTarget = null; deleteError = null; deleteCandidate = target },
         )
     }
 

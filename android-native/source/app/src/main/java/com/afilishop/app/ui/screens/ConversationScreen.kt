@@ -1398,61 +1398,29 @@ private fun ConversationContent(
     }
 
     if (showReportDialog) {
-        AlertDialog(
-            onDismissRequest = {
+        PremiumReportDialog(
+            reason = reportReason,
+            onReasonChange = { reportReason = it.take(500) },
+            dark = ConversationDark,
+            canReport = otherId != null,
+            onDismiss = {
                 showReportDialog = false
                 reportReason = ""
             },
-            containerColor = ConversationMenu,
-            title = { Text("Denunciar usuário", color = ConversationText, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Informe o motivo da denúncia.", color = ConversationMuted)
-                    OutlinedTextField(
-                        value = reportReason,
-                        onValueChange = { reportReason = it.take(500) },
-                        placeholder = { Text("Ex.: spam, golpe, assédio...", color = ConversationMuted) },
-                        minLines = 3,
-                        maxLines = 5,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = ConversationBlack,
-                            unfocusedContainerColor = ConversationBlack,
-                            focusedBorderColor = ConversationOrange,
-                            unfocusedBorderColor = ConversationLine,
-                            focusedTextColor = ConversationText,
-                            unfocusedTextColor = ConversationText,
-                            cursorColor = ConversationOrange,
-                        ),
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showReportDialog = false
-                        reportReason = ""
-                    },
-                ) { Text("Cancelar", color = ConversationText) }
-            },
-            confirmButton = {
-                Button(
-                    enabled = reportReason.isNotBlank() && otherId != null,
-                    onClick = {
-                        val target = otherId
-                        val reason = reportReason.trim()
-                        showReportDialog = false
-                        reportReason = ""
-                        if (target != null) {
-                            scope.launch {
-                                if (repository.reportUser(conversationId, target, reason)) {
-                                    snackbarHostState.showSnackbar("Denúncia enviada para análise.")
-                                } else {
-                                    snackbarHostState.showSnackbar("Não foi possível enviar a denúncia.")
-                                }
-                            }
+            onSubmit = {
+                val target = otherId
+                val reason = reportReason.trim()
+                if (target != null && reason.isNotBlank()) {
+                    showReportDialog = false
+                    reportReason = ""
+                    scope.launch {
+                        if (repository.reportUser(conversationId, target, reason)) {
+                            snackbarHostState.showSnackbar("Denúncia enviada para análise.")
+                        } else {
+                            snackbarHostState.showSnackbar("Não foi possível enviar a denúncia.")
                         }
-                    },
-                ) { Text("Denunciar") }
+                    }
+                }
             },
         )
     }

@@ -635,55 +635,20 @@ fun ProfileScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    OutlinedButton(
+                                    PremiumActionButton(
+                                        label = if (editing) "Fechar edição" else "Editar perfil",
                                         onClick = { editing = !editing },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, Color(0xFF2D3036)),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            contentColor = Color.White,
-                                            containerColor = Color(0xA6191C21),
-                                        ),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Edit,
-                                            null,
-                                            modifier = Modifier.size(17.dp),
-                                        )
-                                        Text(
-                                            if (editing) "Fechar edição" else "Editar perfil",
-                                            modifier = Modifier.padding(start = 7.dp),
-                                            fontWeight = FontWeight.Medium,
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
-                                    }
-
-                                    OutlinedButton(
+                                        modifier = Modifier.weight(1f),
+                                        dark = true,
+                                        icon = Icons.Default.Edit,
+                                    )
+                                    PremiumActionButton(
+                                        label = "Compartilhar",
                                         onClick = ::shareProfile,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, Color(0xFF2D3036)),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            contentColor = Color.White,
-                                            containerColor = Color(0xA6191C21),
-                                        ),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Share,
-                                            null,
-                                            modifier = Modifier.size(17.dp),
-                                        )
-                                        Text(
-                                            "Compartilhar",
-                                            modifier = Modifier.padding(start = 7.dp),
-                                            fontWeight = FontWeight.Medium,
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
-                                    }
+                                        modifier = Modifier.weight(1f),
+                                        dark = true,
+                                        icon = Icons.Default.Share,
+                                    )
 
                                 }
                             } else if (state.user != null && publicUserId != null) {
@@ -728,89 +693,24 @@ fun ProfileScreen(
                             ProfileSocialActions(viewModel, profileUserId, isOwn, onProfile)
 
                             if (isOwn && editing) {
-                                Card(
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = Color(0xFF111111),
-                                    ),
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 13.dp),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(
-                                            if (compactPhone) 13.dp else 16.dp,
-                                        ),
-                                        verticalArrangement = Arrangement.spacedBy(9.dp),
-                                    ) {
-                                        Text(
-                                            "Editar perfil",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        Text(
-                                            "Toque na câmera da foto para alterar sua imagem.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFFAFAFAF),
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TextButton(onClick = ::chooseCover, enabled = !state.isProfileCoverSaving) {
-                                                Text(if (state.isProfileCoverSaving) "Salvando capa…" else "Imagem ou GIF de capa")
-                                            }
-                                            if (!profile?.coverUrl.isNullOrBlank()) {
-                                                TextButton(onClick = { confirmRemoveCover = true }, enabled = !state.isProfileCoverSaving) {
-                                                    Text("Remover")
-                                                }
-                                            }
-                                        }
-                                        TextButton(onClick = { showFrames = true }) {
-                                            Icon(Icons.Default.WorkspacePremium, null, Modifier.size(18.dp))
-                                            Text("Escolher moldura", Modifier.padding(start = 6.dp))
-                                        }
-                                        OutlinedTextField(
-                                            value = displayName,
-                                            onValueChange = { displayName = it.take(50) },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            label = { Text("Nome de exibição") },
-                                            singleLine = true,
-                                        )
-                                        OutlinedTextField(
-                                            value = bio,
-                                            onValueChange = { bio = it.take(160) },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            label = { Text("Bio") },
-                                            supportingText = { Text("${bio.length}/160") },
-                                            maxLines = 4,
-                                        )
-                                        Button(
-                                            onClick = {
-                                                viewModel.updateProfile(
-                                                    displayName.trim(),
-                                                    bio.trim(),
-                                                )
-                                                editing = false
-                                            },
-                                            enabled = displayName.trim().length >= 2 &&
-                                                !state.isUploading,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = ProfileOrange,
-                                            ),
-                                        ) {
-                                            Text(
-                                                if (state.isUploading) {
-                                                    "Enviando foto…"
-                                                } else {
-                                                    "Salvar alterações"
-                                                },
-                                            )
-                                        }
-                                        state.accountMessage?.let {
-                                            Text(it, color = ProfileOrange)
-                                        }
-                                    }
-                                }
+                                PremiumProfileEditor(
+                                    displayName = displayName,
+                                    bio = bio,
+                                    onDisplayNameChange = { displayName = it.take(50) },
+                                    onBioChange = { bio = it.take(160) },
+                                    hasCover = !profile?.coverUrl.isNullOrBlank(),
+                                    coverSaving = state.isProfileCoverSaving,
+                                    uploading = state.isUploading,
+                                    accountMessage = state.accountMessage,
+                                    onChooseCover = ::chooseCover,
+                                    onRemoveCover = { confirmRemoveCover = true },
+                                    onChooseFrame = { showFrames = true },
+                                    onSave = {
+                                        viewModel.updateProfile(displayName.trim(), bio.trim())
+                                        editing = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 13.dp),
+                                )
                             }
 
                             Box(
@@ -1434,7 +1334,9 @@ private fun ProfileMetrics(
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         ProfileMetric("Seguindo", formatMetric(following), Modifier.weight(1f), onFollowing)
+        Box(Modifier.width(1.dp).height(30.dp).background(Color.White.copy(alpha = .20f)))
         ProfileMetric("Seguidores", formatMetric(followers), Modifier.weight(1f), onFollowers)
+        Box(Modifier.width(1.dp).height(30.dp).background(Color.White.copy(alpha = .20f)))
         ProfileMetric("Curtidas", formatMetric(likes), Modifier.weight(1f))
     }
 }
