@@ -81,6 +81,7 @@ fun CommunityScreen(
     padding: PaddingValues,
     onBack: () -> Unit,
     onConversation: (String) -> Unit,
+    onActivities: (() -> Unit)? = null,
 ) {
     var showNewMessage by remember { mutableStateOf(false) }
     if (showNewMessage) {
@@ -225,6 +226,39 @@ fun CommunityScreen(
             }
 
             Spacer(Modifier.height(4.dp))
+
+            if (onActivities != null && selectedTab == CommunityTab.ALL && query.isBlank()) {
+                val activities = state.notifications.filter { it.type in AfiliShopActivityTypes }
+                val unreadActivities = activities.count { !it.isRead }
+                val latest = activities.firstOrNull()
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { onActivities() }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier.size(50.dp).background(ChatOrange, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.Inbox, contentDescription = null, tint = Color.White)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Atividades AfiliShop", color = Color.White, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.Verified, contentDescription = "Conta oficial",
+                                tint = ChatOrange, modifier = Modifier.padding(start = 4.dp).size(16.dp))
+                        }
+                        Text(latest?.body ?: latest?.title ?: "Curtidas, comentários e seguidores",
+                            color = ChatMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (unreadActivities > 0) {
+                        Text(if (unreadActivities > 99) "99+" else unreadActivities.toString(),
+                            color = Color.White, modifier = Modifier.background(ChatOrange, CircleShape).padding(7.dp))
+                    }
+                }
+            }
 
             when {
                 loading -> Box(
