@@ -13,6 +13,9 @@ import io.ktor.client.request.get
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 
 class VideoFeedRepository {
@@ -67,8 +70,17 @@ class VideoFeedRepository {
 
             if (response.status.value !in 200..299) return@runCatching emptyList()
             val videos = response.body<List<SocialVideo>>()
-            attachProducts(attachProfiles(videos))
-        }.getOrElse { emptyList() }
+            coroutineScope {
+                val profiles = async { attachProfiles(videos) }
+                val products = async { attachProducts(videos) }
+                profiles.await().zip(products.await()) { withProfile, withProduct ->
+                    withProfile.copy(product = withProduct.product)
+                }
+            }
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            emptyList()
+        }
     }
 
     private suspend fun attachProfiles(videos: List<SocialVideo>): List<SocialVideo> {
@@ -86,7 +98,10 @@ class VideoFeedRepository {
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
             if (response.status.value !in 200..299) emptyList() else response.body<List<Profile>>()
-        }.getOrElse { emptyList() }
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            emptyList()
+        }
 
         if (profiles.isEmpty()) return videos
         val byId = profiles.associateBy { it.id }
@@ -110,7 +125,10 @@ class VideoFeedRepository {
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
             if (response.status.value !in 200..299) emptyList() else response.body<List<Product>>()
-        }.getOrElse { emptyList() }
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            emptyList()
+        }
 
         if (products.isEmpty()) return videos
         val byId = products.associateBy(Product::id)
