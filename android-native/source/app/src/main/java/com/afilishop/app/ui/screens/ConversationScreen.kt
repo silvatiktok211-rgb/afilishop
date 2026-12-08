@@ -115,6 +115,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.data.CommunityConversation
 import com.afilishop.app.data.CommunityMessage
@@ -155,6 +158,7 @@ fun ConversationScreen(
 ) {
     val context = LocalContext.current
     val repository = remember { CommunityRepository(context) }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -184,6 +188,7 @@ fun ConversationScreen(
     var blocked by remember { mutableStateOf(false) }
     var moderationStatus by remember { mutableStateOf(CommunityModerationStatus()) }
     var moderationNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    var presenceNow by remember { mutableStateOf(Instant.now()) }
     var showBlockDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
@@ -361,17 +366,27 @@ fun ConversationScreen(
         }
     }
 
-    LaunchedEffect(conversationId) {
-        currentUserId = repository.currentUserId()
-        repository.touchLastSeen()
-        while (true) {
-            conversation = repository.loadConversation(conversationId)
-            messages = repository.loadMessages(conversationId)
-            moderationStatus = repository.loadModerationStatus(conversationId)
-            moderationNow = System.currentTimeMillis()
-            repository.markRead(conversationId)
-            loading = false
-            delay(3_000)
+    LaunchedEffect(conversationId, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            currentUserId = repository.currentUserId()
+            while (true) {
+                conversation = repository.loadConversation(conversationId)
+                messages = repository.loadMessages(conversationId)
+                moderationStatus = repository.loadModerationStatus(conversationId)
+                moderationNow = System.currentTimeMillis()
+                repository.markRead(conversationId)
+                loading = false
+                delay(3_000)
+            }
+        }
+    }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                presenceNow = Instant.now()
+                delay(5_000L)
+            }
         }
     }
 
@@ -394,7 +409,7 @@ fun ConversationScreen(
     val userId = currentUserId
     val otherId = userId?.let { conversation?.otherUserId(it) }
     val other = conversation?.otherProfile
-    val online = isChatOnline(other?.lastSeenAt)
+    val online = isChatOnline(other?.lastSeenAt, presenceNow)
     val incomingPending = conversation?.status == "pending" && conversation?.requestedBy != userId
     val pinned = conversation?.pinned == true
     val ownPauseSeconds = chatPauseSeconds(moderationStatus.ownCooldownUntil, moderationNow)
@@ -460,11 +475,16 @@ fun ConversationScreen(
                                     )
                                 }
                             }
-                            Text(
-                                if (online) "online" else chatLastSeen(other?.lastSeenAt),
-                                fontSize = 14.sp,
-                                color = if (online) Color(0xFF20C77A) else ConversationMuted,
-                            )
+                            val presenceLabel = if (online) "Online" else chatLastSeen(other?.lastSeenAt, presenceNow)
+                            if (presenceLabel.isNotBlank()) {
+                                Text(
+                                    presenceLabel,
+                                    fontSize = 13.sp,
+                                    color = if (online) Color(0xFF20C77A) else ConversationMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 },
@@ -1678,28 +1698,28 @@ private fun chatTime(value: String?): String {
     }.getOrDefault("")
 }
 
-private fun isChatOnline(lastSeen: String?): Boolean {
+private fun isChatOnline(lastSeen: String?, now: Instant): Boolean {
     if (lastSeen.isNullOrBlank()) return false
     return runCatching {
         val instant = OffsetDateTime.parse(lastSeen).toInstant()
-        ChronoUnit.SECONDS.between(instant, Instant.now()) in 0..90
+        ChronoUnit.SECONDS.between(instant, now) in 0..90
     }.getOrDefault(false)
 }
 
-private fun chatLastSeen(lastSeen: String?): String {
+private fun chatLastSeen(lastSeen: String?, now: Instant): String {
     if (lastSeen.isNullOrBlank()) return ""
     return runCatching {
-        val instant = OffsetDateTime.parse(lastSeen).toInstant()
-        val minutes = ChronoUnit.MINUTES.between(instant, Instant.now()).coerceAtLeast(0)
-        when {
-            minutes < 1 -> "visto agora"
-            minutes < 60 -> "visto há " + minutes + "m"
-            minutes < 1_440 -> "visto há " + (minutes / 60) + "h"
-            else -> "visto há " + (minutes / 1_440) + "d"
+        val zone = ZoneId.systemDefault()
+        val seen = OffsetDateTime.parse(lastSeen).toInstant().atZone(zone)
+        val today = now.atZone(zone).toLocalDate()
+        val time = seen.format(DateTimeFormatter.ofPattern("HH:mm"))
+        when (seen.toLocalDate()) {
+            today -> "Visto por último hoje às $time"
+            today.minusDays(1) -> "Visto por último ontem às $time"
+            else -> "Visto por último em ${seen.format(DateTimeFormatter.ofPattern("dd/MM/yy"))} às $time"
         }
     }.getOrDefault("")
 }
-
 
 @Composable
 private fun ScamWarning(blocked: Boolean, onBlock: () -> Unit, onReport: () -> Unit) {
