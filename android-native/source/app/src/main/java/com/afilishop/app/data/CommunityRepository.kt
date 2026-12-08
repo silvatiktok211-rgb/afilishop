@@ -1245,6 +1245,36 @@ class CommunityRepository(context: Context) {
         conversationCache.computeIfPresent(key) { _, row -> row.copy(unread = 0) }
     }
 
+    /** Only acknowledge records received by this authenticated recipient.
+     * Existing recipient-only RLS/column grants remain authoritative. */
+    suspend fun acknowledgeChatMessages(conversationId: String, messageIds: List<String>, read: Boolean): List<CommunityMessage> {
+        if (!configured || conversationId.isBlank()) return emptyList()
+        val viewer = currentUserId() ?: return emptyList()
+        val ids = messageIds.distinct().filter { runCatching { UUID.fromString(it).toString() == it.lowercase() }.getOrDefault(false) }.take(100)
+        if (ids.isEmpty()) return emptyList()
+        val field = if (read) "read_at" else "delivered_at"
+        return try {
+            val response = authorizedRequest { token ->
+                client.patch("$supabaseUrl/rest/v1/messages") {
+                    commonHeaders(requireNotNull(token))
+                    header("Content-Type", "application/json")
+                    header("Prefer", "return=representation")
+                    url.parameters.append("conversation_id", "eq.$conversationId")
+                    url.parameters.append("id", "in.(${ids.joinToString(",")})")
+                    url.parameters.append("sender_id", "neq.$viewer")
+                    url.parameters.append("deleted_at", "is.null")
+                    url.parameters.append(field, "is.null")
+                    setBody(mapOf(field to java.time.Instant.now().toString()))
+                }
+            }
+            if (response.status.value in 200..299) {
+                response.body<List<CommunityMessage>>().filter { it.senderId != viewer && it.conversationId == conversationId }
+            } else emptyList()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { emptyList() }
+    }
+
     suspend fun markRead(conversationId: String): Boolean {
         if (!configured || conversationId.isBlank()) return false
         val session = sessionStore.read() ?: return false
