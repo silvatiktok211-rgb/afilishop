@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildVideoSearchDocument,
   escapeVideoTextQuery,
+  filterRelevantVideoMatches,
   mergeVideoSearchResults,
   rankVideoCreators,
   type VideoSearchSource,
@@ -45,4 +46,25 @@ test("criadores são ordenados pela quantidade de vídeos encontrados no assunto
 
 test("caracteres de filtro não viram comandos na busca textual de reserva", () => {
   assert.equal(escapeVideoTextQuery('futebol%,_()," brasileiro'), "futebol brasileiro");
+});
+
+test("resultados distantes do assunto principal não entram no feed filtrado", () => {
+  const matches = [
+    { video_id: "moda", similarity: 0.844 },
+    { video_id: "vestido", similarity: 0.708 },
+    { video_id: "promocao-generica", similarity: 0.702 },
+    { video_id: "musica", similarity: 0.49 },
+  ];
+  assert.deepEqual(
+    filterRelevantVideoMatches(matches).map((match) => match.video_id),
+    ["moda", "vestido"],
+  );
+});
+
+test("assunto sem vídeos relacionados não retorna aproximações fracas", () => {
+  const matches = [
+    { video_id: "emoji", similarity: 0.668 },
+    { video_id: "moda", similarity: 0.626 },
+  ];
+  assert.deepEqual(filterRelevantVideoMatches(matches), []);
 });

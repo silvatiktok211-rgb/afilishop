@@ -1,6 +1,7 @@
 import { generateEmbeddings } from "@lovable.dev/ai-gateway";
 import {
   buildVideoSearchDocument,
+  filterRelevantVideoMatches,
   mergeVideoSearchResults,
   rankVideoCreators,
   type VideoSearchSource,
@@ -78,7 +79,9 @@ export async function searchVideosByMeaning(db: any, userDb: any, query: string)
       match_count: 30,
     });
     if (error) throw error;
-    semanticMatches = (data ?? []) as { video_id: string; similarity: number }[];
+    semanticMatches = filterRelevantVideoMatches(
+      (data ?? []) as { video_id: string; similarity: number }[],
+    );
   } catch {
     semanticAvailable = false;
   }

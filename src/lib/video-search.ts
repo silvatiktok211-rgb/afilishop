@@ -38,6 +38,16 @@ export function escapeVideoTextQuery(value: string) {
     .trim();
 }
 
+export function filterRelevantVideoMatches(
+  matches: { video_id: string; similarity: number }[],
+) {
+  const best = Math.max(0, ...matches.map((match) => match.similarity));
+  const relativeCutoff = best - 0.14;
+  return matches.filter(
+    (match) => match.similarity >= 0.68 && match.similarity >= relativeCutoff,
+  );
+}
+
 export function mergeVideoSearchResults<T extends VideoSearchSource>(
   semanticMatches: { video_id: string; similarity: number }[],
   semanticVideos: T[],
