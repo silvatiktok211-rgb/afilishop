@@ -1,3 +1,9 @@
+# AfiliShop Android — versão de trabalho
+
+Para qualquer pedido sobre o aplicativo Android AfiliShop, use o repositório `silvatiktok211-rgb/afilishop`, branch `build/afilishop-2026-10-09-unificado`, diretório `android-native/source`. A referência atual é a edição unificada 1.4.24, código 45, com Codemagic. Confira a branch de destino antes de editar ou publicar. Se a sessão abrir em `main`, consulte a branch unificada e faça as mudanças a partir dela. Use outra base somente por solicitação explícita do proprietário.
+
+Compile e publique APK somente quando o proprietário pedir. Como um push de código Android para a branch unificada aciona o GitHub Actions, preserve o trabalho em andamento sem disparar esse push até a autorização de compilação.
+
 # Architecture rules
 
 - Track live attendance in a per-user membership table before changing aggregate viewer counts, because caller-supplied joins must be idempotent.
