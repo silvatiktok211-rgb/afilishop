@@ -109,6 +109,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -1818,6 +1819,19 @@ private fun VideoFeedItem(
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        val publicationLabel by produceState(
+                            initialValue = videoPublicationLabel(video.createdAt),
+                            key1 = video.createdAt,
+                            key2 = isActive,
+                        ) {
+                            value = videoPublicationLabel(video.createdAt)
+                            if (isActive && !video.createdAt.isNullOrBlank()) {
+                                while (true) {
+                                    delay(60_000L)
+                                    value = videoPublicationLabel(video.createdAt)
+                                }
+                            }
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.clickable(
@@ -1827,6 +1841,7 @@ private fun VideoFeedItem(
                         ) {
                             Text(
                                 video.profile?.displayName ?: "Criador AfiliShop",
+                                modifier = Modifier.weight(1f, fill = false),
                                 color = Color.White,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
@@ -1839,6 +1854,17 @@ private fun VideoFeedItem(
                                     contentDescription = "Perfil verificado",
                                     tint = Color(0xFF1687FF),
                                     modifier = Modifier.padding(start = 5.dp).size(17.dp),
+                                )
+                            }
+                            publicationLabel?.let { label ->
+                                Text(
+                                    text = "· $label",
+                                    color = Color.White.copy(alpha = 0.76f),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    fontWeight = FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 6.dp).widthIn(max = 120.dp),
                                 )
                             }
                         }
