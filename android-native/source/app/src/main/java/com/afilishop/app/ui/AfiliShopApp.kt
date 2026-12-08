@@ -69,6 +69,7 @@ import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.CommunityScreen
+import com.afilishop.app.ui.screens.CommunityAccessScreen
 import com.afilishop.app.ui.screens.CommercialAccountScreen
 import com.afilishop.app.ui.screens.ConversationScreen
 import com.afilishop.app.ui.screens.CreatorAnalyticsScreen
@@ -117,8 +118,8 @@ fun AfiliShopApp(
         if (state.user == null) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                delay(30_000L)
                 viewModel.refreshAgeAssurance()
+                delay(30_000L)
             }
         }
     }
@@ -126,8 +127,8 @@ fun AfiliShopApp(
         (!state.hasDeclaredBirthDate ||
             (state.ageCheckState == com.afilishop.app.model.AgeCheckState.CHECKING && !state.isAgeChecking) ||
             (state.progressiveAgeEnabled && (state.ageAccessStatus == com.afilishop.app.model.AgeAccessStatus.BANNED_UNDERAGE || !state.ageReadAllowed)))
-    val socialFeaturesAllowedForCurrentBuild = !mandatoryAgeGate &&
-        (state.ageAccessStatus.socialFeaturesAllowed || (BuildConfig.INTERNAL_ADMIN_PREVIEW && state.isAdmin))
+    val socialFeaturesAllowedForCurrentBuild = !mandatoryAgeGate && !state.ageAccessCheckFailed &&
+        (state.ageAccessStatus.socialFeaturesAllowed || (BuildConfig.INTERNAL_ADMIN_PREVIEW && state.isAdmin && state.adminAccessOwner == state.user?.id))
     val adultFeaturesAllowedForCurrentBuild = socialFeaturesAllowedForCurrentBuild &&
         (state.adultFeaturesAllowed || (!state.progressiveAgeEnabled && BuildConfig.INTERNAL_ADMIN_PREVIEW && state.isAdmin))
     var ageCheckDeferred by remember(state.user?.id) { mutableStateOf(false) }
@@ -726,32 +727,41 @@ fun AfiliShopApp(
                     }
                 }
                 composable("community") {
-                    if (state.user == null || !socialFeaturesAllowedForCurrentBuild) {
-                        Box(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
-                            Text("Mensagens", style = MaterialTheme.typography.headlineSmall)
-                            Column(
-                                Modifier.align(Alignment.Center),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                CircularProgressIndicator()
-                                Text(if (state.isSessionRestoring) "Abrindo mensagens…" else if (state.user == null) "Abrindo login…" else "Verificando acesso às mensagens…")
+                    when {
+                        state.user == null -> {
+                            CommunityAccessScreen(
+                                padding = padding,
+                                checking = state.isSessionRestoring,
+                                message = if (state.isSessionRestoring) null else "Entre na sua conta para ver suas mensagens.",
+                                onRetry = { navController.navigate("login") { launchSingleTop = true } },
+                            )
+                            LaunchedEffect(state.isSessionRestoring) {
+                                if (state.isSessionRestoring) return@LaunchedEffect
+                                pendingPrivateRoute = "community"
+                                navController.navigate("login") { launchSingleTop = true }
                             }
                         }
-                    }
-                    if (state.user == null) {
-                        LaunchedEffect(state.isSessionRestoring) {
-                            if (state.isSessionRestoring) return@LaunchedEffect
-                            pendingPrivateRoute = "community"
-                            navController.navigate("login") { launchSingleTop = true }
+                        !socialFeaturesAllowedForCurrentBuild -> {
+                            val checking = state.isAgeChecking && !state.ageAccessCheckFailed
+                            CommunityAccessScreen(
+                                padding = padding,
+                                checking = checking,
+                                message = when {
+                                    state.ageAccessCheckFailed -> "Não foi possível conectar. Tente novamente."
+                                    checking -> null
+                                    else -> state.ageGateMessage ?: "Confirme o acesso da sua conta para usar as mensagens."
+                                },
+                                onRetry = {
+                                    if (state.ageAccessCheckFailed || state.ageCheckState == com.afilishop.app.model.AgeCheckState.CHECKING) {
+                                        viewModel.refreshAgeAssurance()
+                                    } else viewModel.requestAgeVerification("usar a comunidade")
+                                },
+                            )
+                            LaunchedEffect(state.user?.id, inboxRetry) {
+                                if (state.ageCheckState == com.afilishop.app.model.AgeCheckState.CHECKING) viewModel.refreshAgeAssurance()
+                            }
                         }
-                    } else if (!socialFeaturesAllowedForCurrentBuild) {
-                        LaunchedEffect("community-age-required", state.ageAccessStatus, state.isAgeChecking, inboxRetry) {
-                            if (state.isAgeChecking) return@LaunchedEffect
-                            viewModel.requestAgeVerification("usar a comunidade")
-                        }
-                    } else {
-                        CommunityScreen(
+                        else -> CommunityScreen(
                             viewModel,
                             padding,
                             onBack = { navController.navigate("home") { launchSingleTop = true } },
@@ -1010,7 +1020,10 @@ fun AfiliShopApp(
                 (mandatoryAgeGate || (!socialFeaturesAllowedForCurrentBuild &&
                     currentRoute !in setOf("login", "reset-password") &&
                     (!ageCheckDeferred || !state.ageGateMessage.isNullOrBlank())))
-        val shouldShowCheckingAge = shouldPresentAgeGate(
+        val passiveInboxLookup = currentRoute == "community" &&
+            state.ageCheckState == com.afilishop.app.model.AgeCheckState.CHECKING &&
+            (state.ageAccessCheckFailed || state.ageGateMessage.isNullOrBlank())
+        val shouldShowCheckingAge = !passiveInboxLookup && shouldPresentAgeGate(
             state = state.ageCheckState,
             gateRequired = ageGateRequired,
             wasVisible = ageGateWasVisible,
