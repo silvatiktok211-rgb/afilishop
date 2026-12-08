@@ -69,10 +69,11 @@ fun NotificationsScreen(
     onProduct: (String) -> Unit = {},
     onConversation: (String) -> Unit = {},
     onNavigate: (String) -> Unit = {},
+    activitiesOnly: Boolean = false,
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val notifications = state.notifications
+    val notifications = if (activitiesOnly) state.notifications.filter { it.type in AfiliShopActivityTypes } else state.notifications
     val loading = state.isLoading && notifications.isEmpty()
 
     LaunchedEffect(state.user?.id) {
@@ -116,7 +117,7 @@ fun NotificationsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Notificações", fontWeight = FontWeight.Bold)
+                        Text(if (activitiesOnly) "Atividades AfiliShop" else "Notificações", fontWeight = FontWeight.Bold)
                         if (unreadCount > 0) {
                             Text(
                                 "$unreadCount não ${if (unreadCount == 1) "lida" else "lidas"}",
@@ -135,7 +136,8 @@ fun NotificationsScreen(
                     if (unreadCount > 0) {
                         TextButton(
                             onClick = {
-                                viewModel.markAllNotificationsRead()
+                                if (activitiesOnly) notifications.filterNot { it.isRead }.forEach { viewModel.markNotificationRead(it.id) }
+                                else viewModel.markAllNotificationsRead()
                             },
                         ) {
                             Icon(Icons.Default.DoneAll, null, modifier = Modifier.size(18.dp))
@@ -170,7 +172,7 @@ fun NotificationsScreen(
                         modifier = Modifier.size(46.dp),
                     )
                     Text("Nenhuma notificação por aqui ainda.")
-                    PushRegistrationCard()
+                    if (!activitiesOnly) PushRegistrationCard()
                 }
             }
 
@@ -179,8 +181,8 @@ fun NotificationsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             ) {
-                item(key = "native-push-status") {
-                    PushRegistrationCard()
+                if (!activitiesOnly) {
+                    item(key = "native-push-status") { PushRegistrationCard() }
                 }
                 items(notifications, key = { it.id }) { notification ->
                     NotificationCard(
@@ -317,3 +319,5 @@ private fun notificationTimeAgo(value: String?): String {
         }
     }.getOrDefault("")
 }
+
+internal val AfiliShopActivityTypes = setOf("follow", "video_like", "video_comment", "video_reply")
