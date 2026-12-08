@@ -89,6 +89,7 @@ import com.afilishop.app.ui.screens.StoreScreen
 import com.afilishop.app.ui.screens.TermsScreen
 import com.afilishop.app.ui.screens.UploadScreen
 import com.afilishop.app.ui.screens.VideosScreen
+import com.afilishop.app.ui.screens.VideoSearchScreen
 import com.afilishop.app.ui.screens.VipAssistantScreen
 import com.afilishop.app.ui.screens.VipScreen
 import com.afilishop.app.ui.theme.AfiliRouteDarkColors
@@ -401,9 +402,30 @@ fun AfiliShopApp(
                 composable("explore") {
                     ExploreScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") })
                 }
+                composable("video-search") {
+                    VideoSearchScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onProfile = { userId -> navController.navigate("profile/$userId") },
+                        onProduct = { productId -> navController.navigate("product/$productId") },
+                        onLogin = {
+                            pendingPrivateRoute = "videos"
+                            navController.navigate("login")
+                        },
+                        onOpenVideo = { videoId ->
+                            navController.navigate("videos/${Uri.encode(videoId)}") { launchSingleTop = true }
+                        },
+                        onUseSound = { sound ->
+                            pendingUploadSound = sound
+                            viewModel.clearSelectedProduct()
+                            navController.navigate("upload")
+                        },
+                    )
+                }
                 composable("videos") {
                     VideosScreen(
-                        onSearch = { navController.navigate("explore") { launchSingleTop = true } },
+                        onSearch = { navController.navigate("video-search") { launchSingleTop = true } },
                         onLive = { navController.navigate("lives") { launchSingleTop = true } },
                         onLiveRoom = { liveId -> navController.navigate("lives?liveId=${Uri.encode(liveId)}") { launchSingleTop = true } },
                         liveDiscoveryEnabled = state.user != null && adultFeaturesAllowedForCurrentBuild,
@@ -432,7 +454,7 @@ fun AfiliShopApp(
                 ) { entry ->
                     val videoId = entry.arguments?.getString("videoId").orEmpty()
                     VideosScreen(
-                        onSearch = { navController.navigate("explore") { launchSingleTop = true } },
+                        onSearch = { navController.navigate("video-search") { launchSingleTop = true } },
                         onLive = { navController.navigate("lives") { launchSingleTop = true } },
                         onLiveRoom = { liveId -> navController.navigate("lives?liveId=${Uri.encode(liveId)}") { launchSingleTop = true } },
                         liveDiscoveryEnabled = state.user != null && adultFeaturesAllowedForCurrentBuild,
@@ -463,7 +485,7 @@ fun AfiliShopApp(
                 ) { entry ->
                     val selectedVideoId = entry.arguments?.getString("videoId").orEmpty()
                     VideosScreen(
-                        onSearch = { navController.navigate("explore") { launchSingleTop = true } },
+                        onSearch = { navController.navigate("video-search") { launchSingleTop = true } },
                         onLive = { navController.navigate("lives") { launchSingleTop = true } },
                         onLiveRoom = { liveId -> navController.navigate("lives?liveId=${Uri.encode(liveId)}") { launchSingleTop = true } },
                         liveDiscoveryEnabled = state.user != null && adultFeaturesAllowedForCurrentBuild,
@@ -836,7 +858,7 @@ fun AfiliShopApp(
                     val creatorId = entry.arguments?.getString("userId").orEmpty()
                     val selectedVideoId = entry.arguments?.getString("videoId").orEmpty()
                     VideosScreen(
-                        onSearch = { navController.navigate("explore") { launchSingleTop = true } },
+                        onSearch = { navController.navigate("video-search") { launchSingleTop = true } },
                         onLive = { navController.navigate("lives") { launchSingleTop = true } },
                         onLiveRoom = { liveId -> navController.navigate("lives?liveId=${Uri.encode(liveId)}") { launchSingleTop = true } },
                         liveDiscoveryEnabled = state.user != null && adultFeaturesAllowedForCurrentBuild,
