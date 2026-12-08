@@ -117,6 +117,54 @@ private val ChatMuted = Color(0xFFA7ABB3)
 
 internal enum class CommunityTab { ALL, UNREAD, REQUESTS }
 
+/** Render the inbox chrome before authorization, without revealing any private conversation. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CommunityAccessScreen(
+    padding: PaddingValues,
+    checking: Boolean,
+    message: String?,
+    onRetry: () -> Unit,
+) {
+    MessagingScaffold(
+        padding = padding,
+        containerColor = ChatBlack,
+        topBar = {
+            TopAppBar(
+                modifier = Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF472B1C), ChatBlack, Color(0xFF211916)))),
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                title = { Text("Mensagens", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            )
+        },
+    ) { inner ->
+        Column(Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp)) {
+            Row(
+                Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(ChatSurfaceSoft).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Search, null, tint = ChatMuted)
+                Text("Pesquisar conversas...", Modifier.padding(start = 10.dp), color = ChatMuted)
+            }
+            Spacer(Modifier.height(12.dp))
+            if (checking) {
+                repeat(5) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(48.dp).clip(CircleShape).background(ChatSurfaceSoft))
+                        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.fillMaxWidth(.46f).height(11.dp).clip(RoundedCornerShape(6.dp)).background(ChatSurfaceSoft))
+                            Box(Modifier.fillMaxWidth(.78f).height(9.dp).clip(RoundedCornerShape(6.dp)).background(ChatSurfaceSoft))
+                        }
+                    }
+                }
+            } else {
+                Text(message ?: "Confirme seu acesso para continuar.", color = ChatMuted, modifier = Modifier.padding(top = 16.dp))
+                TextButton(onClick = onRetry) { Text("Continuar", color = ChatOrange) }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommunityScreen(
@@ -221,9 +269,21 @@ fun CommunityScreen(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch { repository.touchLastSeen() }
 
-            val initial = repository.loadConversations()
-            conversations = initial
-            loading = false
+            // The account-scoped cache can become available while navigation is opening.
+            val warmed = CommunityRepository.cachedConversations(userId)
+            if (warmed.isNotEmpty()) {
+                conversations = warmed
+                loading = false
+            }
+            try {
+                conversations = repository.loadConversations()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Do not replace a visible inbox with an empty list on transient failures.
+            } finally {
+                loading = false
+            }
 
             launch {
                 repository.observeConversationChanges()
@@ -422,14 +482,16 @@ fun CommunityScreen(
             Spacer(Modifier.height(4.dp))
 
             when {
-                loading -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.padding(top = 48.dp),
-                        color = ChatOrange,
-                    )
+                loading -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    repeat(4) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(48.dp).clip(CircleShape).background(ChatSurfaceSoft))
+                            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.fillMaxWidth(.46f).height(11.dp).clip(RoundedCornerShape(6.dp)).background(ChatSurfaceSoft))
+                                Box(Modifier.fillMaxWidth(.78f).height(9.dp).clip(RoundedCornerShape(6.dp)).background(ChatSurfaceSoft))
+                            }
+                        }
+                    }
                 }
 
                 filtered.isEmpty() -> CommunityEmptyState(
