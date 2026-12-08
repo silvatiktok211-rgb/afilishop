@@ -9,7 +9,9 @@ internal fun conversationTypography(): Typography {
     return base.copy(
         titleLarge = base.titleLarge.copy(fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold),
         titleMedium = base.titleMedium.copy(fontSize = 16.sp, lineHeight = 21.sp),
-        bodyLarge = base.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.sp),
-        labelSmall = base.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+        bodyLarge = base.bodyLarge.copy(fontSize = 17.sp, lineHeight = 24.sp),
+        bodyMedium = base.bodyMedium.copy(fontSize = 16.sp, lineHeight = 23.sp),
+        bodySmall = base.bodySmall.copy(fontSize = 13.sp, lineHeight = 19.sp),
+        labelSmall = base.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
     )
 }

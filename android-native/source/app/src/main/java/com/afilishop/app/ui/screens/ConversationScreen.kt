@@ -1493,11 +1493,11 @@ internal fun MessageBubble(
     showIncomingAvatar: Boolean = false,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("chat-message-" + message.id), contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
-        val maxWidth = (this.maxWidth * 0.70f).coerceAtMost(380.dp)
+        val maxWidth = (this.maxWidth * 0.78f).coerceAtMost(440.dp)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             if (!own && incomingProfile != null) {
-                if (showIncomingAvatar) ChatAvatar(incomingProfile, false, 27)
-                else Spacer(Modifier.width(27.dp))
+                if (showIncomingAvatar) ChatAvatar(incomingProfile, false, 30)
+                else Spacer(Modifier.width(30.dp))
             }
         Column(Modifier.widthIn(max = maxWidth), horizontalAlignment = if (own) Alignment.End else Alignment.Start) {
             MessageInteractions(
@@ -1517,7 +1517,7 @@ internal fun MessageBubble(
                     color = if (own) outgoingColor else ConversationIncoming,
                     contentColor = if (own) Color(0xFFFFF4E9) else ConversationText,
                 ) {
-                    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         if (!message.attachmentType.isNullOrBlank()) {
                             ChatAttachmentPreview(repository, message.attachmentType, message.attachmentUrl, own, onProduct)
                             if (!message.content.isNullOrBlank()) {
@@ -1539,8 +1539,11 @@ internal fun MessageBubble(
 @Composable
 private fun ChatTextWithMetadata(message: CommunityMessage, own: Boolean, bubbleColor: Color) {
     val text = message.content.orEmpty()
-    val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.sp)
-    if (text.length <= 24 && !text.contains('\n')) {
+    val style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 24.sp)
+    // A larger accessibility font or edited receipt gets its own metadata row.
+    // Reserve inline timestamps for very short messages so the body stays readable.
+    if (text.length <= 12 && !text.contains('\n') && message.editedAt == null &&
+        LocalDensity.current.fontScale <= 1.15f) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(text, style = style, modifier = Modifier.weight(1f, fill = false))
             MessageMetadata(message, own, bubbleColor = bubbleColor)
@@ -1561,8 +1564,8 @@ private fun MessageMetadata(message: CommunityMessage, own: Boolean, modifier: M
         chatContrastColor(neutral, bubbleColor, 4.5f)
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = timeColor)
-        Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = timeColor)
+        if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp), color = timeColor)
+        Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp), color = timeColor)
         if (own) AnimatedMessageReceipt(message, bubbleColor, timeColor)
     }
 }
@@ -1627,7 +1630,7 @@ private fun AnimatedMessageReceipt(message: CommunityMessage, bubbleColor: Color
 private fun DateChip(label: String) {
     if (label.isBlank()) return
     Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 3.dp), contentAlignment = Alignment.Center) {
-        Text(label, color = ConversationMuted.copy(alpha = .85f), fontSize = 10.sp)
+        Text(label, color = ConversationMuted.copy(alpha = .95f), fontSize = 12.sp)
     }
 }
 
@@ -1984,8 +1987,8 @@ internal fun ChatComposer(
                                 .clickable(enabled = active) { onQuickReaction(emoji) }.padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(emoji, fontSize = 15.sp)
-                            if (emoji == "👋") Text(" Acenar", fontSize = 11.sp, color = ConversationText)
+                            Text(emoji, fontSize = 17.sp)
+                            if (emoji == "👋") Text(" Acenar", fontSize = 13.sp, color = ConversationText)
                         }
                     }
                     if (onSharePost != null) Row(
@@ -1994,7 +1997,7 @@ internal fun ChatComposer(
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(Icons.Default.Share, null, tint = ConversationText, modifier = Modifier.size(13.dp))
-                        Text("Compartilhar publicação", color = ConversationText, fontSize = 11.sp, maxLines = 1)
+                        Text("Compartilhar publicação", color = ConversationText, fontSize = 13.sp, maxLines = 1)
                     }
                 }
             }
@@ -2016,17 +2019,17 @@ internal fun ChatComposer(
                     }
                 } else {
                     IconButton(onClick = onCamera, enabled = active,
-                        modifier = Modifier.size(36.dp).clip(CircleShape).background(ConversationOrange)) {
+                        modifier = Modifier.size(44.dp).clip(CircleShape).background(ConversationOrange)) {
                         Icon(Icons.Default.CameraAlt, "Câmera", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
-                    Row(Modifier.weight(1f).heightIn(min = 40.dp, max = 136.dp).clip(RoundedCornerShape(24.dp))
+                    Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                         .background(ConversationInput).padding(start = 11.dp, end = 2.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         BasicTextField(
                             value = content, onValueChange = { onContentChange(it.take(2_000)) },
                             modifier = Modifier.weight(1f).testTag("chat-input").padding(vertical = 9.dp),
                             enabled = canCompose, maxLines = 5,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = ConversationText, fontSize = 14.sp),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = ConversationText, fontSize = 16.sp, lineHeight = 23.sp),
                             cursorBrush = SolidColor(ConversationOrange),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { onSend() }),
@@ -2037,7 +2040,7 @@ internal fun ChatComposer(
                                         waitingForRequestAcceptance -> "Aguardando aceite"
                                         conversationPending -> "Escreva sua mensagem..."
                                         else -> "Enviar mensagem..."
-                                    }, color = ConversationMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }, color = ConversationMuted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     inner()
                                 }
                             },
@@ -2061,7 +2064,7 @@ internal fun ChatComposer(
                 }
                 // The same mic node remains composed while recording starts, keeping the hold gesture alive.
                 Box(
-                    Modifier.size(if (recording) 48.dp else 40.dp).clip(CircleShape)
+                    Modifier.size(48.dp).clip(CircleShape)
                         .background(if (recording || content.isNotBlank()) ConversationOrange else ConversationInput)
                         .semantics {
                             role = Role.Button
@@ -2265,7 +2268,7 @@ private fun ChatTypingIndicator(profile: CommunityProfile, accent: Color, backgr
 @Composable
 private fun VoiceSafetyText() {
     Text("Envie mensagens de voz apenas para amigos de confiança. Seja gentil e respeitoso para manter nossa comunidade segura.",
-        color = ConversationMuted, fontSize = 10.sp, lineHeight = 14.sp, textAlign = TextAlign.Center,
+        color = ConversationMuted, fontSize = 12.sp, lineHeight = 17.sp, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp))
 }
 
@@ -2296,7 +2299,7 @@ internal fun ConversationIdentity(
                 otherId?.let(onProfile)
             },
     ) {
-        ChatAvatar(profile = other, online = online, size = 34)
+        ChatAvatar(profile = other, online = online, size = 40)
         Column(
             modifier = Modifier
                 .padding(start = 9.dp)
@@ -2310,7 +2313,8 @@ internal fun ConversationIdentity(
                         color = ConversationText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        fontSize = 16.sp,
+                        fontSize = 18.sp,
+                        lineHeight = 23.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f, fill = false),
                     )

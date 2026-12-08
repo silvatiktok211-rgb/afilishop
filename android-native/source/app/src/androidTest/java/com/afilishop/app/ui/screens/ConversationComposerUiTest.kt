@@ -3,6 +3,8 @@ package com.afilishop.app.ui.screens
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -45,5 +47,23 @@ class ConversationComposerUiTest {
         rule.runOnIdle { accepted = true }
         rule.onNodeWithContentDescription("Enviar").assertIsEnabled().performClick()
         rule.runOnIdle { assertEquals("Resposta", sent) }
+    }
+
+    @Test fun largeAccessibilityTextKeepsComposerUsable() {
+        var draft by mutableStateOf("")
+        var sent = ""
+        rule.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1.5f)) {
+                MaterialTheme {
+                    ChatComposer(content = draft, onContentChange = { draft = it },
+                        canSend = true, blocked = false, uploading = false, recording = false,
+                        onSend = { sent = draft }, onAudioAction = {}, onPickMedia = {}, onCamera = {})
+                }
+            }
+        }
+        rule.onNodeWithTag("chat-input").assertIsDisplayed().performTextInput("Olá, tudo bem?")
+        rule.onNodeWithContentDescription("Enviar").assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals("Olá, tudo bem?", sent) }
     }
 }
