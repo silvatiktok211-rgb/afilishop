@@ -478,12 +478,22 @@ class AfiliShopViewModel(
             val synchronizedSession = synchronizeAccountSession()
             if (synchronizedSession?.user != null) {
                 _uiState.update {
-                    it.copy(
+                    if (it.user?.id == synchronizedSession.user.id) it.copy(user = synchronizedSession.user)
+                    else it.copy(
                         user = synchronizedSession.user,
+                        ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+                        ageBand = AgeBand.UNKNOWN,
+                        adultFeaturesAllowed = false,
+                        ageReadAllowed = false,
+                        hasDeclaredBirthDate = false,
                         ageCheckState = AgeCheckState.CHECKING,
                         isAgeChecking = true,
+                        ageAccessCheckFailed = false,
+                        isAdmin = false,
+                        adminAccessOwner = null,
                     )
                 }
+                refreshAgeAssurance()
                 loadAccountData(force = true)
                 viewModelScope.launch { repository.warmPrivateScreenCaches() }
             }
@@ -2165,9 +2175,9 @@ class AfiliShopViewModel(
 
     private fun ensureSocialFeatures(action: String): Boolean {
         val state = _uiState.value
-        if (state.user == null) return false
+        if (state.user == null || state.ageAccessCheckFailed) return false
         if (state.progressiveAgeEnabled && (!state.hasDeclaredBirthDate || state.ageAccessStatus == AgeAccessStatus.BANNED_UNDERAGE)) return false
-        if (socialInteractionAllowed(state.ageAccessStatus.socialFeaturesAllowed, state.isAdmin, BuildConfig.INTERNAL_ADMIN_PREVIEW)) return true
+        if (socialInteractionAllowed(state.ageAccessStatus.socialFeaturesAllowed, state.isAdmin && state.adminAccessOwner == state.user.id, BuildConfig.INTERNAL_ADMIN_PREVIEW)) return true
         val message = when (state.ageCheckState) {
             AgeCheckState.RESTRICTED_UNDER_13 ->
                 "Esta conta está na faixa de idade abaixo de 13 anos e não pode usar os recursos sociais do AfiliShop."
@@ -2204,7 +2214,7 @@ class AfiliShopViewModel(
         ageRefreshJob?.cancel()
         ageRefreshOwner = userId
         ageRefreshJob = viewModelScope.launch {
-            _uiState.update { if (it.user?.id == userId) it.copy(isAgeChecking = true, ageAccessCheckFailed = false) else it }
+            _uiState.update { if (it.user?.id == userId) it.copy(isAgeChecking = true) else it }
             try {
                 val assurance = withTimeoutOrNull(12_000L) { repository.loadAgeAssurance(userId) }
                 if (_uiState.value.user?.id != userId) return@launch
