@@ -82,6 +82,15 @@ private data class SetConversationHiddenRequest(
 )
 
 @Serializable
+private data class UnreadConversationRow(
+    val id: String,
+    @SerialName("last_message_at") val lastMessageAt: String? = null,
+)
+
+@Serializable
+private data class UnreadMessageId(val id: String)
+
+@Serializable
 private data class ConversationUserStateRow(
     @SerialName("conversation_id") val conversationId: String,
     @SerialName("user_id") val userId: String,
@@ -492,7 +501,7 @@ class CommunityRepository(context: Context) {
         }
     }
 
-    fun observeConversationChanges(): Flow<Unit> = flow {
+    fun observeConversationChanges(includeMessageReceipts: Boolean = false): Flow<Unit> = flow {
         if (!configured) return@flow
 
         val channel = realtimeClient.channel("community-" + UUID.randomUUID())
@@ -512,9 +521,24 @@ class CommunityRepository(context: Context) {
             }
             .map { Unit }
 
+        val changes = mutableListOf(messageInserts, conversationInserts, conversationUpdates)
+        if (includeMessageReceipts) {
+            changes += channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+                table = "messages"
+            }.map { Unit }
+            changes += channel.postgresChangeFlow<PostgresAction.Delete>(schema = "public") {
+                table = "messages"
+            }.map { Unit }
+            changes += channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+                table = "conversation_user_states"
+            }.map { Unit }
+            changes += channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+                table = "conversation_user_states"
+            }.map { Unit }
+        }
         try {
             channel.subscribe(blockUntilSubscribed = true)
-            merge(messageInserts, conversationInserts, conversationUpdates).collect {
+            merge(*changes.toTypedArray()).collect {
                 emit(Unit)
             }
         } finally {
@@ -562,6 +586,59 @@ class CommunityRepository(context: Context) {
         } catch (_: Exception) {
             // Presence is best effort; the next foreground heartbeat retries.
         }
+    }
+
+    /** Count actual unread incoming records, not stale denormalized inbox counters.
+     * Requests are included; deleted messages and hidden conversations are excluded.
+     * The badge caps at 99+, so no more than 100 IDs need to be downloaded. */
+    suspend fun loadUnreadMessageCount(viewerId: String): Int? {
+        if (!configured || currentUserId() != viewerId) return null
+        var total = 0
+        var afterId: String? = null
+        while (total < 100) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (currentUserId() != viewerId) return null
+            val page = authorizedRequest { token ->
+                client.get("$supabaseUrl/rest/v1/conversations") {
+                    commonHeaders(requireNotNull(token))
+                    url.parameters.append("select", "id,last_message_at")
+                    url.parameters.append("or", "(user_a.eq.$viewerId,user_b.eq.$viewerId)")
+                    url.parameters.append("status", "in.(accepted,pending)")
+                    url.parameters.append("order", "id.asc")
+                    url.parameters.append("limit", "100")
+                    afterId?.let { url.parameters.append("id", "gt.$it") }
+                }
+            }
+            if (page.status.value !in 200..299) return null
+            val rows = page.body<List<UnreadConversationRow>>()
+            if (rows.isEmpty()) break
+            val token = sessionStore.read()?.accessToken ?: return null
+            val states = loadConversationStates(viewerId, rows.map { it.id }, token)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val ids = rows.filterNot { row ->
+                conversationHiddenAt(states[row.id]?.hiddenAt, row.lastMessageAt) ||
+                    conversationHiddenAt(visibilityStore.hiddenAt(viewerId, row.id), row.lastMessageAt)
+            }.map { it.id }
+            if (ids.isNotEmpty()) {
+                val countResponse = authorizedRequest { accessToken ->
+                    client.get("$supabaseUrl/rest/v1/messages") {
+                        commonHeaders(requireNotNull(accessToken))
+                        url.parameters.append("select", "id")
+                        url.parameters.append("conversation_id", "in.(${ids.joinToString(",")})")
+                        url.parameters.append("sender_id", "neq.$viewerId")
+                        url.parameters.append("read_at", "is.null")
+                        url.parameters.append("deleted_at", "is.null")
+                        url.parameters.append("limit", (100 - total).toString())
+                    }
+                }
+                if (countResponse.status.value !in 200..299) return null
+                total += countResponse.body<List<UnreadMessageId>>().size
+            }
+            val last = rows.last().id
+            if (last == afterId || rows.size < 100) break
+            afterId = last
+        }
+        return if (currentUserId() == viewerId) total.coerceAtMost(100) else null
     }
 
     suspend fun loadConversations(): List<CommunityConversation> {

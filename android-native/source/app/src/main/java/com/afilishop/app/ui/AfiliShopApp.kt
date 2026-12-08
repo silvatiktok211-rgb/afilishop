@@ -48,6 +48,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.retryWhen
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
+import com.afilishop.app.data.CommunityRepository
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -137,6 +145,45 @@ fun AfiliShopApp(
     var pendingUploadSound by remember { mutableStateOf<SocialVideo?>(null) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
+    val latestUnreadRoute by rememberUpdatedState(currentRoute)
+    val unreadViewer = state.user?.id
+    var unreadMessageCount by remember(unreadViewer, adultFeaturesAllowedForCurrentBuild) { mutableStateOf(0) }
+    LaunchedEffect(unreadViewer, adultFeaturesAllowedForCurrentBuild, lifecycleOwner) {
+        val viewer = unreadViewer ?: return@LaunchedEffect
+        if (!adultFeaturesAllowedForCurrentBuild) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val repository = CommunityRepository(context.applicationContext)
+            try {
+                val periodic = flow {
+                    while (true) {
+                        emit(Unit)
+                        delay(30_000L)
+                    }
+                }
+                val changes = repository.observeConversationChanges(includeMessageReceipts = true)
+                    .retryWhen { cause, _ ->
+                        if (cause is CancellationException) false else {
+                            delay(5_000L)
+                            true
+                        }
+                    }
+                val navigationChanges = flow {
+                    snapshotFlow { latestUnreadRoute }.collect { emit(Unit) }
+                }
+                merge(periodic, changes, navigationChanges).conflate().collect {
+                    try {
+                        repository.loadUnreadMessageCount(viewer)?.let { unreadMessageCount = it }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Keep the last confirmed value during temporary network errors.
+                    }
+                }
+            } finally {
+                repository.close()
+            }
+        }
+    }
     val startupReady by viewModel.startupReady.collectAsStateWithLifecycle()
     LaunchedEffect(state.error, startupReady) {
         val message = state.error
@@ -281,6 +328,7 @@ fun AfiliShopApp(
                 if (currentRoute in bottomRoutes && currentRoute != "upload") {
                     AfiliBottomBar(
                         selectedRoute = currentRoute,
+                        unreadMessageCount = unreadMessageCount,
                         onNavigate = navigate@{ route ->
                             if (route == "community" && currentRoute == route) {
                                 inboxRetry++

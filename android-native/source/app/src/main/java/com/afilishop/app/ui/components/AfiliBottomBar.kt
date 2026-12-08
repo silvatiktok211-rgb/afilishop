@@ -19,6 +19,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,7 +65,7 @@ private val destinations = listOf(
 
 /** One geometry across routes; text can grow with the user's accessibility font size. */
 @Composable
-fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
+fun AfiliBottomBar(selectedRoute: String, unreadMessageCount: Int = 0, onNavigate: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val inboxStyle = selectedRoute == "community"
     val barColor = if (inboxStyle) Color(0xFF121218) else colors.surface
@@ -97,6 +104,22 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
                                 if (selected && item.route == "home") Icons.Filled.Home else item.icon,
                                 contentDescription = null, tint = tint, modifier = Modifier.size(24.dp),
                             )
+                            if (item.route == "community" && unreadMessageCount > 0) {
+                                val countLabel = if (unreadMessageCount > 99) "99+" else unreadMessageCount.toString()
+                                Box(
+                                    Modifier.align(Alignment.TopEnd)
+                                        .widthIn(min = 18.dp).heightIn(min = 18.dp)
+                                        .background(Color(0xFFFE2C55), CircleShape)
+                                        .border(1.5.dp, barColor, CircleShape)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                        .testTag("bottom-unread-messages")
+                                        .semantics { contentDescription = "$countLabel mensagens não lidas" },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(countLabel, color = Color.White, fontSize = 10.sp,
+                                        lineHeight = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
                         }
                     }
                     Text(
