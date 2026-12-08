@@ -1304,16 +1304,35 @@ private fun ConversationContent(
         }
     }
 
-    if (showSharePosts) {
+    if (showSharePosts && viewerId != null) {
+        var ownVideos by remember(viewerId) { mutableStateOf<List<com.afilishop.app.model.SocialVideo>>(emptyList()) }
+        var loadingOwn by remember(viewerId) { mutableStateOf(true) }
+        var ownError by remember(viewerId) { mutableStateOf(false) }
+        var ownRetry by remember(viewerId) { mutableIntStateOf(0) }
+        LaunchedEffect(viewerId, ownRetry) {
+            loadingOwn = true
+            ownError = false
+            ownVideos = emptyList()
+            try {
+                ownVideos = viewModel.ownSharePublications(viewerId)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { ownError = true }
+            finally { loadingOwn = false }
+        }
         SharePublicationScreen(
-            videos = appState.videos.filter { it.isActive }.distinctBy { it.id },
+            videos = ownVideos.filter { it.isActive && it.userId == viewerId },
+            loading = loadingOwn,
+            loadError = ownError,
+            onRetry = { ownRetry++ },
             recipient = other?.displayName ?: "Conversa",
             dark = ConversationDark,
             canSend = canSend && !uploading && !recording,
             onBack = { showSharePosts = false },
             onSend = { video ->
-                showSharePosts = false
-                sendText("${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v=${Uri.encode(video.id)}")
+                if (video.userId == viewerId && video.isActive && viewModel.uiState.value.user?.id == viewerId) {
+                    showSharePosts = false
+                    sendText("${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v=${Uri.encode(video.id)}")
+                }
             },
         )
     }

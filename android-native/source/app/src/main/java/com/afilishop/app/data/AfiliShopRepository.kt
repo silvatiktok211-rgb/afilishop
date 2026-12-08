@@ -1024,6 +1024,16 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
      * a mesma usada pelo site: todos os vídeos ativos do criador, em ordem de
      * publicação, com capa ou frame do próprio vídeo no cliente.
      */
+    suspend fun ownSharePublications(userId: String): List<SocialVideo> {
+        require(configured && session?.user?.id == userId)
+        val rows = getAllTable<SocialVideo>("social_videos", mapOf(
+            "select" to "*", "user_id" to "eq.$userId", "is_active" to "eq.true",
+            "order" to "created_at.desc,id.desc",
+        ))
+        check(session?.user?.id == userId)
+        return rows.filter { it.userId == userId && it.isActive }.distinctBy { it.id }
+    }
+
     suspend fun loadProfileVideos(userId: String, limit: Int = 100): List<SocialVideo> {
         if (!configured || userId.isBlank()) return emptyList()
         val common = mapOf(

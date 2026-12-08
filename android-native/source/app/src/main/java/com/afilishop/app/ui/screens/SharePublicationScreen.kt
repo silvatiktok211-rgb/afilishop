@@ -78,6 +78,9 @@ internal fun SharePublicationScreen(
     canSend: Boolean,
     onBack: () -> Unit,
     onSend: (SocialVideo) -> Unit,
+    loading: Boolean = false,
+    loadError: Boolean = false,
+    onRetry: () -> Unit = {},
 ) {
     val background = if (dark) Color(0xFF101114) else Color(0xFFF6F7FA)
     val foreground = if (dark) Color.White else Color(0xFF17181C)
@@ -123,16 +126,27 @@ internal fun SharePublicationScreen(
                         cursorColor = orange,
                     ),
                 )
-                Text("Publicações disponíveis", color = foreground, fontWeight = FontWeight.SemiBold,
+                Text("Minhas publicações", color = foreground, fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
-                if (visible.isEmpty()) {
+                if (loading || loadError) {
+                    Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        if (loading) {
+                            CircularProgressIndicator(color = orange)
+                            Text("Carregando suas publicações…", color = muted, modifier = Modifier.padding(top = 12.dp))
+                        } else {
+                            Text("Não foi possível carregar seus vídeos.", color = foreground, textAlign = TextAlign.Center)
+                            TextButton(onClick = onRetry) { Text("Tentar novamente", color = orange) }
+                        }
+                    }
+                } else if (visible.isEmpty()) {
                     Column(Modifier.weight(1f).fillMaxWidth().padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Icon(Icons.Default.VideoLibrary, null, tint = muted, modifier = Modifier.size(48.dp))
                         Spacer(Modifier.height(12.dp))
-                        Text(if (query.isBlank()) "Nenhuma publicação disponível" else "Nenhuma publicação encontrada",
+                        Text(if (query.isBlank()) "Você ainda não tem publicações" else "Nenhuma publicação encontrada",
                             color = foreground, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        Text(if (query.isBlank()) "Volte à conversa e tente novamente mais tarde." else "Tente outro termo.",
+                        Text(if (query.isBlank()) "Publique um vídeo para poder compartilhá-lo aqui." else "Tente outro termo.",
                             color = muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
                     }
                 } else {
@@ -177,7 +191,7 @@ internal fun SharePublicationScreen(
                     PremiumActionButton(
                         label = "Enviar publicação", onClick = { selectedVideo?.let(onSend) },
                         modifier = Modifier.fillMaxWidth(), dark = dark, primary = true,
-                        enabled = canSend && selectedVideo != null, icon = Icons.Default.Send,
+                        enabled = canSend && selectedVideo != null && !loading && !loadError, icon = Icons.Default.Send,
                     )
                 }
             }

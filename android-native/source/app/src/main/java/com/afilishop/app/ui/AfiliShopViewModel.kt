@@ -1278,6 +1278,13 @@ class AfiliShopViewModel(
         }
     }
 
+    suspend fun ownSharePublications(viewerId: String): List<SocialVideo> {
+        check(_uiState.value.user?.id == viewerId)
+        val videos = repository.ownSharePublications(viewerId)
+        check(_uiState.value.user?.id == viewerId)
+        return videos
+    }
+
     suspend fun socialUsers(id: String, followers: Boolean, query: String, offset: Int) =
         repository.socialUsers(id, followers, query, offset)
 

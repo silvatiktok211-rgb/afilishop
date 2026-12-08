@@ -1258,6 +1258,7 @@ private fun VideoFeedItem(
     }
     DisposableEffect(video.id) { onDispose { onZoomChanged(false) } }
     var showActions by remember(video.id) { mutableStateOf(false) }
+    var showShareSheet by remember(video.id, state.user?.id) { mutableStateOf(false) }
     var showReport by remember(video.id) { mutableStateOf(false) }
     var showBlock by remember(video.id) { mutableStateOf(false) }
     var showDelete by remember(video.id) { mutableStateOf(false) }
@@ -1659,12 +1660,30 @@ private fun VideoFeedItem(
         )
     }
 
-    fun shareVideo() {
-        val shareUrl = "${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v=${video.id}"
-        if (context.sharePlainText(shareUrl, "Compartilhar vídeo")) {
-            viewModel.recordVideoShare(video.id, video)
-            onShareSignal()
-        }
+    fun shareVideo() { showShareSheet = true }
+
+    if (showShareSheet) {
+        VideoShareSheet(
+            video = video, viewerId = state.user?.id, viewModel = viewModel,
+            saved = saved, savePending = savePending, isOwner = isOwner,
+            onDismiss = { showShareSheet = false },
+            onLogin = { showShareSheet = false; onRequireLogin() },
+            onShared = {
+                viewModel.recordVideoShare(video.id, video)
+                onShareSignal()
+            },
+            onSave = {
+                if (state.user == null) { showShareSheet = false; onRequireLogin() }
+                else if (!savePending) viewModel.toggleVideoSave(video.id, video) { confirmed ->
+                    onSaveSignal(confirmed)
+                }
+            },
+            onNotInterested = { showShareSheet = false; onNotInterested() },
+            onReport = {
+                showShareSheet = false
+                if (state.user == null) onRequireLogin() else showReport = true
+            },
+        )
     }
 
     fun openProduct() {
