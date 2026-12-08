@@ -1746,9 +1746,10 @@ internal fun ChatComposer(
     onCancelAudio: () -> Unit = {},
 ) {
     var emojiExpanded by remember { mutableStateOf(false) }
-    var locked by remember(recording) { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(false) }
     var elapsed by remember(recording) { mutableIntStateOf(0) }
     LaunchedEffect(recording) {
+        if (!recording) locked = false
         if (recording) while (elapsed < 60) { delay(1000); elapsed++ }
     }
     val latestRecording by rememberUpdatedState(recording)
@@ -1937,12 +1938,14 @@ internal fun ConversationTimeline(
 ) {
     var viewportHeight by remember { mutableIntStateOf(0) }
     val keyboardBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-    LaunchedEffect(messages.lastOrNull()?.id, messages.size, keyboardBottom, viewportHeight, followLatest, profileHeader != null, showVoiceNotice) {
+    val firstAudioIndex = messages.indexOfFirst { it.attachmentType == "audio" }
+    val voiceNoticeAtEnd = showVoiceNotice && firstAudioIndex < 0
+    LaunchedEffect(messages.lastOrNull()?.id, messages.size, keyboardBottom, viewportHeight, followLatest, profileHeader != null, voiceNoticeAtEnd) {
         if (messages.isNotEmpty() && followLatest) {
             // Scaffold subcomposes its content during measurement. Wait for the
             // next frame before a scroll that can request a synchronous remeasure.
             withFrameNanos { }
-            val lastIndex = messages.lastIndex + (if (profileHeader != null) 1 else 0) + (if (showVoiceNotice) 1 else 0)
+            val lastIndex = messages.lastIndex + (if (profileHeader != null) 1 else 0) + (if (voiceNoticeAtEnd) 1 else 0)
             val layout = listState.layoutInfo
             val last = layout.visibleItemsInfo.lastOrNull { it.index == lastIndex }
             // Short histories stay directly below the profile instead of leaving a huge void above.
@@ -1978,15 +1981,19 @@ internal fun ConversationTimeline(
             val gap = if (!showDate && previous?.senderId == message.senderId) 3.dp else 5.dp
             Column(modifier = Modifier.fillMaxWidth().padding(top = gap)) {
                 if (showDate && profileHeader == null) DateChip(chatDateLabel(message.createdAt))
+                if (index == firstAudioIndex) VoiceSafetyText()
                 messageContent(message, message.senderId == currentUserId)
             }
         }
-        if (showVoiceNotice) item(key = "voice-safety") {
-            Text("Envie mensagens de voz apenas para amigos de confiança. Seja gentil e respeitoso para manter nossa comunidade segura.",
-                color = ConversationMuted, fontSize = 10.sp, lineHeight = 14.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp))
-        }
+        if (voiceNoticeAtEnd) item(key = "voice-safety") { VoiceSafetyText() }
     }
+}
+
+@Composable
+private fun VoiceSafetyText() {
+    Text("Envie mensagens de voz apenas para amigos de confiança. Seja gentil e respeitoso para manter nossa comunidade segura.",
+        color = ConversationMuted, fontSize = 10.sp, lineHeight = 14.sp, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp))
 }
 
 @Composable
