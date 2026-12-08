@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.afilishop.app.data.AfiliShopRepository
 import com.afilishop.app.data.RefreshPolicy
+import com.afilishop.app.data.CommunityConversation
 import com.afilishop.app.model.Profile
 import com.afilishop.app.model.FavoriteTogglePayload
 import com.afilishop.app.model.PointBalance
@@ -125,6 +126,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private var searchJob: Job? = null
     private var accountLoadJob: Job? = null
     private var refreshJob: Job? = null
+    private var communityCache: Pair<String, List<CommunityConversation>>? = null
+
+    fun cachedCommunityConversations(userId: String): List<CommunityConversation>? =
+        communityCache?.takeIf { it.first == userId && _uiState.value.user?.id == userId }?.second
+
+    fun cacheCommunityConversations(userId: String, conversations: List<CommunityConversation>) {
+        if (_uiState.value.user?.id == userId && conversations.all { it.userA == userId || it.userB == userId }) {
+            communityCache = userId to conversations
+        }
+    }
     private val homeRefreshPolicy = RefreshPolicy(HOME_REFRESH_TTL_MS, SystemClock::elapsedRealtime)
     private val accountRefreshPolicy = RefreshPolicy(ACCOUNT_REFRESH_TTL_MS, SystemClock::elapsedRealtime)
     private val videoInteractions = VideoInteractionTracker()
@@ -1533,6 +1544,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun signOut() {
+        communityCache = null
         socialProfileLoadJob?.cancel()
         socialProfileLoadJob = null
         videoInteractions.reset()
