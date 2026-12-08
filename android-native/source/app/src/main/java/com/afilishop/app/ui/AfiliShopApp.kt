@@ -457,6 +457,19 @@ fun AfiliShopApp(
                     onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } },
                 )
             }
+            composable("activities") {
+                if (state.user != null) {
+                    NotificationsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onProduct = { productId -> navController.navigate("product/$productId") },
+                        onConversation = { conversationId -> navController.navigate("conversation/$conversationId") },
+                        onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } },
+                        activitiesOnly = true,
+                    )
+                }
+            }
             composable("favorites") {
                 FavoritesScreen(
                     viewModel = viewModel,
@@ -485,6 +498,7 @@ fun AfiliShopApp(
                         padding,
                         onBack = { navController.navigate("home") { launchSingleTop = true } },
                         onConversation = { navController.navigate("conversation/$it") },
+                        onActivities = { navController.navigate("activities") { launchSingleTop = true } },
                     )
                 }
             }
