@@ -190,7 +190,9 @@ fun NewMessageScreen(
                                 scope.launch {
                                     repository.startConversation(profile.id)
                                         .onSuccess(onConversation)
-                                        .onFailure { error = "Não foi possível iniciar a conversa agora. Tente novamente." }
+                                        .onFailure { failure ->
+                                            error = com.afilishop.app.data.backendFailureMessage(failure, "conversa")
+                                        }
                                     startingId = null
                                 }
                             },

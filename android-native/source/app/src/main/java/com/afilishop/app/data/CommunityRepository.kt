@@ -837,8 +837,9 @@ class CommunityRepository(context: Context) {
     }
 
     suspend fun startConversation(targetUserId: String): Result<String> = runCatching {
-        require(targetUserId.isNotBlank()) { "Usuário inválido." }
+        require(parseConversationRpcId(targetUserId) == targetUserId) { "Usuário inválido." }
         val session = sessionStore.read() ?: error("Faça login para iniciar uma conversa.")
+        require(targetUserId != session.user?.id) { "Você não pode iniciar uma conversa consigo." }
 
         val direct = if (configured) {
             runCatching {
@@ -852,7 +853,9 @@ class CommunityRepository(context: Context) {
                 if (response.status.value !in 200..299) {
                     throw BackendFailure.http(response.status.value, "conversa", response.bodyAsText())
                 }
-                response.body<String>().takeIf(String::isNotBlank)
+                parseConversationRpcId(response.bodyAsText())
+                    ?: throw BackendFailure(BackendFailureKind.RESPONSE, response.status.value, null,
+                        "O servidor retornou uma conversa inválida.")
             }.onFailure { if (it is CancellationException) throw it }.getOrThrow()
         } else {
             null
@@ -863,8 +866,23 @@ class CommunityRepository(context: Context) {
             targetUserId = targetUserId,
         )?.conversationId?.takeIf(String::isNotBlank)
             ?: error("Não foi possível iniciar a conversa.")
-        if (sessionStore.read()?.user?.id != session.user?.id) error("Sua conta mudou. Abra o contato novamente.")
+        val viewer = session.user?.id ?: error("Faça login para iniciar uma conversa.")
+        check(currentUserId() == viewer) { "Sua conta mudou. Abra o contato novamente." }
+        // An explicit invite reopens the caller's own hidden conversation.
+        // Do not navigate with an unconfirmed or malformed ID.
         setConversationHidden(conversationId, false)
+        val confirmed = loadConversation(conversationId, reportFailure = true)
+            ?: throw BackendFailure(BackendFailureKind.PERMISSION, null, null,
+                "Esta conversa não está disponível para sua conta.")
+        check(currentUserId() == viewer && confirmed.otherUserId(viewer) == targetUserId) {
+            "Não foi possível confirmar o destinatário da conversa."
+        }
+        // The server-confirmed conversation is already cached by loadConversation.
+        // Use the profile found in search immediately; refresh metadata inside chat.
+        val profile = publicProfileCache[targetUserId]
+        if (confirmed.otherProfile == null && profile != null) {
+            putConversation(viewer, confirmed.copy(otherProfile = profile))
+        }
         conversationId
     }.onFailure { if (it is CancellationException) throw it }
 
