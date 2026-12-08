@@ -83,7 +83,8 @@ fun AfiliShopApp(
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val bottomRoutes = setOf("home", "videos", "upload", "community", "account")
     val loginRequiredBottomRoutes = setOf("upload", "community", "account")
-    val hasVipFeatureAccess = state.effectiveTier >= 1
+    val accountAccessResolved = state.user?.id?.let { it == state.accountAccessUserId } == true
+    val hasVipFeatureAccess = accountAccessResolved && state.effectiveTier >= 1
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
     val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
@@ -191,7 +192,7 @@ fun AfiliShopApp(
                     onNavigate = { route ->
                         if (route == "upload") viewModel.clearSelectedProduct()
                         val destination = if (
-                            state.user == null && route in loginRequiredBottomRoutes
+                            !state.restoringSession && state.user == null && route in loginRequiredBottomRoutes
                         ) {
                             pendingPrivateRoute = route
                             "login"
@@ -216,7 +217,7 @@ fun AfiliShopApp(
             ) {
                 AfiliFloatingActions(
                     showMenu = state.user != null,
-                    showAdmin = state.isAdmin,
+                    showAdmin = accountAccessResolved && state.isAdmin,
                     onAdmin = { navController.navigate("admin") },
                     onPostVideo = {
                         viewModel.clearSelectedProduct()
@@ -332,7 +333,9 @@ fun AfiliShopApp(
                 }
             }
             composable("vip-assistant") {
-                if (!hasVipFeatureAccess) {
+                if (state.restoringSession || (state.user != null && !accountAccessResolved)) {
+                    LaunchedEffect(state.user?.id) { viewModel.loadAccountData(force = true) }
+                } else if (!hasVipFeatureAccess) {
                     LaunchedEffect("vip-assistant-access") {
                         if (state.user == null) pendingPrivateRoute = "vip-assistant"
                         navController.navigate(if (state.user == null) "login" else "vip") {
@@ -347,7 +350,9 @@ fun AfiliShopApp(
                 }
             }
             composable("account") {
-                if (state.user == null) {
+                if (state.restoringSession && state.user == null) {
+                    // Keep the current route while the session is restored.
+                } else if (state.user == null) {
                     LaunchedEffect("profile-login-required") {
                         pendingPrivateRoute = "account"
                         navController.navigate("login") { launchSingleTop = true }
@@ -467,7 +472,9 @@ fun AfiliShopApp(
                 PointsScreen(viewModel, padding, onBack = { navController.popBackStack() })
             }
             composable("community") {
-                if (state.user == null) {
+                if (state.restoringSession && state.user == null) {
+                    // Wait for the restored identity instead of bouncing to login.
+                } else if (state.user == null) {
                     LaunchedEffect("community-login-required") {
                         pendingPrivateRoute = "community"
                         navController.navigate("login") { launchSingleTop = true }
@@ -608,7 +615,9 @@ fun AfiliShopApp(
                 }
             }
             composable("upload") {
-                if (state.user == null) {
+                if (state.restoringSession || (state.user != null && !accountAccessResolved)) {
+                    LaunchedEffect(state.user?.id) { viewModel.loadAccountData(force = true) }
+                } else if (state.user == null) {
                     LaunchedEffect("upload-login-required") {
                         pendingPrivateRoute = "upload"
                         navController.navigate("login") { launchSingleTop = true }
