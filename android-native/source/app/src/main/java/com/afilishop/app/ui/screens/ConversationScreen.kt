@@ -1240,13 +1240,13 @@ private fun ChatAvatar(profile: CommunityProfile?, online: Boolean, size: Int) {
 
 @Composable
 internal fun MessageBubble(
-    outgoingColor: Color = Color(0xFFA74714),
     message: CommunityMessage,
     own: Boolean,
     repository: CommunityRepository,
     onProduct: (String) -> Unit,
     onUpdate: (CommunityMessage) -> Unit,
     onDeleted: (String) -> Unit,
+    outgoingColor: Color = Color(0xFFA74714),
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("chat-message-" + message.id), contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
         val maxWidth = (this.maxWidth * 0.84f).coerceAtMost(420.dp)
