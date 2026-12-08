@@ -1,10 +1,8 @@
 // Server-only AI moderation engine. Called by the DB trigger route and by user actions.
 import { createHash, randomUUID } from "node:crypto";
 import {
-  MUTUAL_CHAT_PAUSE_SECONDS,
-  canCauseMutualPause,
+  chatEnforcement,
   cooldownSecondsForOffense,
-  shouldBlockBeforeDelivery,
 } from "@/lib/moderation-policy";
 
 export const RISK_LEVELS = ["low", "medium", "high", "critical"] as const;
@@ -31,7 +29,7 @@ Analise o conteúdo considerando o contexto. Classifique o risco:
 - medium: spam leve, autopromoção insistente, link desconhecido, linguagem ofensiva sem ameaça.
 - high: tentativa de golpe, pedido de PIX/dinheiro suspeito, phishing, assédio, ofensa grave direcionada, discurso de ódio.
 - critical: ameaça de violência, extorsão, exploração de menores, golpe explícito com coleta de dados/senhas.
-Classifique exclusivamente a mensagem que está sendo enviada. O histórico serve apenas para interpretar seu sentido; não atribua ao autor a ofensa do outro participante nem puna respostas neutras por causa de mensagens anteriores. Saudações, agradecimentos, respostas curtas e conversas comuns não são spam apenas por se repetirem. Menções a prêmio, PIX ou dinheiro sem evidência de fraude não bastam para classificar como golpe. Não exagere: na dúvida entre dois níveis, escolha o menor. Explique o motivo em português, em até 200 caracteres.`;
+Classifique exclusivamente a mensagem que está sendo enviada. O histórico serve apenas para interpretar seu sentido; não atribua ao autor a ofensa do outro participante nem puna respostas neutras por causa de mensagens anteriores. Saudações, agradecimentos, respostas curtas e conversas comuns não são spam apenas por se repetirem. Menções a prêmio, PIX ou dinheiro sem evidência de fraude não bastam para classificar como golpe. Não atribua gravidade alta a uma discussão comum, a um palavrão isolado ou a uma resposta de defesa sem ameaça. Diferencie briga pontual de assédio persistente. Preserve a proteção contra exploração de menores, ameaças, golpes e ódio. Não exagere: na dúvida entre dois níveis, escolha o menor. Explique o motivo em português, em até 200 caracteres.`;
 
 const SCHEMA = {
   type: "object",
@@ -162,13 +160,13 @@ async function loadContent(db: any, type: ContentType, id: string) {
 function quickMessageVerdict(text: string): Verdict | null {
   const t = text.toLowerCase();
   if (/(me\s+(envie|manda|passa)\s+(sua\s+)?senha|c[oó]digo\s+(do|da)\s+(banco|sms)|acess[ae]\s+sua\s+conta\s+com\s+seu\s+login)/i.test(t)) {
-    return { risk_level: "critical", categories: ["phishing", "golpe"], reason: "Pedido de senha, código ou acesso à conta.", confidence: 0.99 };
+    return { risk_level: "high", categories: ["phishing", "golpe"], reason: "Possível pedido de senha, código ou acesso à conta.", confidence: 0.89 };
   }
   if (/(bit\.ly|tinyurl|t\.me\/|wa\.me\/\d{8,}|free\-?pix|premio|sorteio.*click|reivindicar.*premio)/i.test(t)) {
-    return { risk_level: "high", categories: ["phishing", "link_malicioso"], reason: "Link ou promessa suspeita detectada.", confidence: 0.95 };
+    return { risk_level: "medium", categories: ["phishing", "link_malicioso"], reason: "Link ou promessa suspeita detectada.", confidence: 0.80 };
   }
   if (/(me\s+(envie|manda|transfere)\s+(um\s+)?pix|chave\s+pix|preciso\s+que\s+(voc[eê]\s+)?deposite|deposit[ae]\s+r\$)/i.test(t)) {
-    return { risk_level: "high", categories: ["golpe"], reason: "Pedido de dinheiro ou PIX fora da compra protegida.", confidence: 0.94 };
+    return { risk_level: "medium", categories: ["golpe"], reason: "Possível pedido de dinheiro ou PIX fora da compra protegida.", confidence: 0.80 };
   }
   if (/(filh[ao]\s+da\s+put|vai\s+toma\s+no|seu\s+idiota|sua\s+idiota)/i.test(t)) {
     return { risk_level: "medium", categories: ["ofensa"], reason: "Ofensa direcionada ao outro participante.", confidence: 0.96 };
@@ -182,48 +180,42 @@ function waitLabel(seconds: number) {
   return `${minutes} ${minutes === 1 ? "minuto" : "minutos"}`;
 }
 
-async function applyChatPenalty(db: any, author: string, conversationId: string, verdict: Verdict, delivered: boolean) {
-  const { data: previous } = await db.from("chat_user_moderation").select("offense_count,last_offense_at")
-    .eq("user_id", author).maybeSingle();
-  const recent = previous?.last_offense_at && Date.now() - new Date(previous.last_offense_at).getTime() < 86400_000;
-  const offenseCount = recent ? Number(previous.offense_count ?? 0) + 1 : 1;
-  const seconds = cooldownSecondsForOffense(offenseCount);
-  const cooldownUntil = new Date(Date.now() + seconds * 1000).toISOString();
-  await db.from("chat_user_moderation").upsert({
-    user_id: author, offense_count: offenseCount, cooldown_until: cooldownUntil,
-    last_offense_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-  });
-
-  let conversationPausedUntil: string | null = null;
-  let otherUser: string | null = null;
-  if (canCauseMutualPause(verdict.categories)) {
-    const { data: conversation } = await db.from("conversations").select("user_a,user_b").eq("id", conversationId).maybeSingle();
-    otherUser = conversation ? (conversation.user_a === author ? conversation.user_b : conversation.user_a) : null;
-    if (otherUser) {
-      const since = new Date(Date.now() - 600_000).toISOString();
-      const { data: otherOffenses } = await db.from("ai_moderation_events").select("id")
-        .eq("conversation_id", conversationId).eq("author_id", otherUser)
-        .in("risk_level", ["medium", "high", "critical"])
-        .overlaps("categories", ["ofensa", "ameaca", "assedio", "discurso_de_odio"])
-        .gte("created_at", since).limit(1);
-      if (otherOffenses?.length) {
-        conversationPausedUntil = new Date(Date.now() + MUTUAL_CHAT_PAUSE_SECONDS * 1000).toISOString();
-        await db.from("chat_conversation_moderation").upsert({
-          conversation_id: conversationId, paused_until: conversationPausedUntil,
-          reason: "Pausa mútua para restabelecer uma conversa respeitosa.", updated_at: new Date().toISOString(),
-        });
-      }
-    }
+async function applyChatPenalty(db: any, author: string, _conversationId: string, verdict: Verdict, delivered: boolean) {
+  const prefix = delivered ? "Sua mensagem foi sinalizada." : "Sua mensagem não foi enviada.";
+  if (chatEnforcement(verdict) !== "restrict_sender") {
+    return { cooldownUntil: null, conversationPausedUntil: null, offenseCount: null,
+      notice: `${prefix} ${verdict.reason} Você pode reformular e enviar outra mensagem.` };
   }
-
-  const wait = waitLabel(conversationPausedUntil ? MUTUAL_CHAT_PAUSE_SECONDS : seconds);
-  const title = conversationPausedUntil ? "Conversa pausada por 3 minutos" : "Lembrete de convivência AfiliShop";
-  const body = conversationPausedUntil
-    ? "Detectamos ofensas dos dois lados. O envio foi pausado para ambos por 3 minutos. Respirem e retomem o diálogo com respeito."
-    : `${delivered ? "Sua mensagem foi sinalizada" : "Sua mensagem não foi enviada"}. ${verdict.reason} Aguarde ${wait} e mantenha um diálogo saudável e respeitoso.`;
-  // Notices are shown inside the conversation itself; nothing goes to the notification center.
-  void title; void otherUser;
-  return { cooldownUntil, conversationPausedUntil, offenseCount, notice: body };
+  const { data: previous, error: stateError } = await db.from("chat_user_moderation")
+    .select("offense_count,last_offense_at,cooldown_until").eq("user_id", author).maybeSingle();
+  if (stateError) {
+    console.error("[chat-moderation] could not read restriction state");
+    return { cooldownUntil: null, conversationPausedUntil: null, offenseCount: null,
+      notice: `${prefix} ${verdict.reason}` };
+  }
+  const now = Date.now();
+  // A retry or a delayed legacy event must not restart an active restriction.
+  if (previous?.cooldown_until && new Date(previous.cooldown_until).getTime() > now) {
+    return { cooldownUntil: previous.cooldown_until as string, conversationPausedUntil: null,
+      offenseCount: Number(previous.offense_count ?? 0),
+      notice: `${prefix} Seu envio continua temporariamente restrito. Consulte o contador.` };
+  }
+  const recent = previous?.last_offense_at && now - new Date(previous.last_offense_at).getTime() < 86400_000;
+  const offenseCount = recent ? Math.max(0, Number(previous.offense_count ?? 0)) + 1 : 1;
+  const seconds = cooldownSecondsForOffense(offenseCount);
+  const cooldownUntil = new Date(now + seconds * 1000).toISOString();
+  const { error: saveError } = await db.from("chat_user_moderation").upsert({
+    user_id: author, offense_count: offenseCount, cooldown_until: cooldownUntil,
+    last_offense_at: new Date(now).toISOString(), updated_at: new Date(now).toISOString(),
+  });
+  if (saveError) {
+    console.error("[chat-moderation] could not save restriction");
+    return { cooldownUntil: null, conversationPausedUntil: null, offenseCount: null,
+      notice: `${prefix} ${verdict.reason}` };
+  }
+  // Restrict only the offending sender. Do not punish the other participant.
+  return { cooldownUntil, conversationPausedUntil: null, offenseCount,
+    notice: `${prefix} ${verdict.reason} Envio restrito por ${waitLabel(seconds)}.` };
 }
 
 /** Applies automatic action after legacy/direct INSERT. No administrator is notified. */
@@ -231,6 +223,7 @@ async function applyAction(db: any, type: ContentType, id: string, verdict: Verd
   const hide = riskRank(verdict.risk_level) >= riskRank(s.hide_from_level);
   if (!hide) return "approved";
   if (type === "message") {
+    if (chatEnforcement(verdict) === "allow") return "approved";
     const critical = riskRank(verdict.risk_level) >= riskRank("high");
     await db.from("messages").update({
       is_flagged: true, flag_reason: verdict.reason, flag_severity: verdict.risk_level === "critical" ? "high" : verdict.risk_level,
@@ -367,7 +360,8 @@ export async function sendModeratedMessage({ userDb, db, userId, conversationId,
   }
 
   const settings = await getSettings(db);
-  let verdict = quickMessageVerdict(content);
+  const preliminaryVerdict = quickMessageVerdict(content);
+  let verdict = preliminaryVerdict?.confidence === 0.80 ? null : preliminaryVerdict;
   let usage = { inTok: 0, outTok: 0, model: settings.model, provider: settings.provider };
   const reusedFrom: string | null = null;
   let analysisError: string | null = null;
@@ -399,9 +393,9 @@ export async function sendModeratedMessage({ userDb, db, userId, conversationId,
       }
     }
   }
-  verdict ??= { risk_level: "low", categories: ["nenhum"], reason: analysisError ? "Análise indisponível; mensagem liberada." : "Conversa sem risco identificado.", confidence: 0 };
+  verdict ??= preliminaryVerdict ?? { risk_level: "low", categories: ["nenhum"], reason: analysisError ? "Análise indisponível; mensagem liberada." : "Conversa sem risco identificado.", confidence: 0 };
 
-  if (!shouldBlockBeforeDelivery(verdict.risk_level)) {
+  if (chatEnforcement(verdict) === "allow") {
     const { data: inserted, error } = await userDb.from("messages").insert({
       conversation_id: conversationId, sender_id: userId, content: content.trim(), reply_to_id: replyToId, ai_prechecked: true,
     }).select("id").single();
