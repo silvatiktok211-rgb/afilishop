@@ -1305,29 +1305,16 @@ private fun ConversationContent(
     }
 
     if (showSharePosts) {
-        val available = appState.videos.distinctBy { it.id }
-        AlertDialog(
-            onDismissRequest = { showSharePosts = false },
-            title = { Text("Compartilhar publicação") },
-            text = {
-                if (available.isEmpty()) Text("Não há publicações disponíveis para compartilhar agora.")
-                else LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    itemsIndexed(available, key = { _, video -> video.id }) { _, video ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                showSharePosts = false
-                                sendText("${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v=${Uri.encode(video.id)}")
-                            }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            AsyncImage(video.thumbnailUrl, null, Modifier.size(48.dp, 60.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-                            Text(video.caption.orEmpty().ifBlank { video.productTitle ?: "Vídeo AfiliShop" },
-                                Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
+        SharePublicationScreen(
+            videos = appState.videos.filter { it.isActive }.distinctBy { it.id },
+            recipient = other?.displayName ?: "Conversa",
+            dark = ConversationDark,
+            canSend = canSend && !uploading && !recording,
+            onBack = { showSharePosts = false },
+            onSend = { video ->
+                showSharePosts = false
+                sendText("${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v=${Uri.encode(video.id)}")
             },
-            confirmButton = { TextButton(onClick = { showSharePosts = false }) { Text("Fechar") } },
         )
     }
 
