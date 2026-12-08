@@ -95,6 +95,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -126,6 +135,7 @@ import kotlinx.coroutines.launch
 private val ConversationOrange = Color(0xFFFF6A00)
 private val ConversationBlack = Color(0xFF050505)
 private val ConversationIncoming = Color(0xFF22252C)
+private val ConversationOutgoing = Color(0xFF9C400F)
 private val ConversationInput = Color(0xFF171A20)
 private val ConversationMenu = Color(0xFF1B1E24)
 private val ConversationMuted = Color(0xFFA7ABB3)
@@ -680,27 +690,26 @@ fun ConversationScreen(
                     else -> LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         itemsIndexed(visibleMessages, key = { _, item -> item.id }) { index, message ->
                             val previous = visibleMessages.getOrNull(index - 1)
                             val own = message.senderId == userId
                             val showDate = previous == null ||
                                 chatDateKey(previous.createdAt) != chatDateKey(message.createdAt)
-                            val showAvatar = !own && (
-                                previous == null ||
-                                    previous.senderId != message.senderId ||
-                                    showDate
-                                )
+                            val startsGroup = previous == null ||
+                                previous.senderId != message.senderId || showDate
 
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(top = if (startsGroup && !showDate) 5.dp else 0.dp),
+                            ) {
                                 if (showDate) DateChip(chatDateLabel(message.createdAt))
                                 MessageBubble(
                                     message = message,
                                     own = own,
-                                    sender = if (own) null else other,
-                                    showAvatar = showAvatar,
+                                    showTail = startsGroup,
                                     repository = repository,
                                     onProduct = onProduct,
                                 )
@@ -1195,85 +1204,161 @@ private fun ChatAvatar(profile: CommunityProfile?, online: Boolean, size: Int) {
 private fun MessageBubble(
     message: CommunityMessage,
     own: Boolean,
-    sender: CommunityProfile?,
-    showAvatar: Boolean,
+    showTail: Boolean,
     repository: CommunityRepository,
     onProduct: (String) -> Unit,
 ) {
+    val bubbleColor = if (own) ConversationOutgoing else ConversationIncoming
+    val content = message.content.orEmpty()
+    val hasAttachment = !message.attachmentType.isNullOrBlank()
+    val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
+        color = Color.White,
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
+    )
+
     Box(
         modifier = Modifier.fillMaxWidth(),
-        contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart,
+        contentAlignment = if (own) Alignment.TopEnd else Alignment.TopStart,
     ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = if (own) Arrangement.End else Arrangement.Start,
-            modifier = Modifier.fillMaxWidth(),
+        Card(
+            modifier = Modifier.padding(horizontal = 6.dp).widthIn(max = 315.dp),
+            shape = RoundedCornerShape(
+                topStart = if (!own && showTail) 2.dp else 15.dp,
+                topEnd = if (own && showTail) 2.dp else 15.dp,
+                bottomStart = 15.dp,
+                bottomEnd = 15.dp,
+            ),
+            colors = CardDefaults.cardColors(containerColor = bubbleColor),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         ) {
-            if (!own) {
-                if (showAvatar) {
-                    ChatAvatar(profile = sender, online = false, size = 34)
-                } else {
-                    Spacer(modifier = Modifier.size(34.dp))
-                }
-                Spacer(modifier = Modifier.width(7.dp))
-            }
-
-            Card(
-                modifier = Modifier.widthIn(max = 315.dp),
-                shape = RoundedCornerShape(
-                    topStart = 18.dp,
-                    topEnd = 18.dp,
-                    bottomStart = if (own) 18.dp else 5.dp,
-                    bottomEnd = if (own) 5.dp else 18.dp,
-                ),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (own) ConversationOrange else ConversationIncoming,
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            ) {
-                Column(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
-                    if (!message.attachmentType.isNullOrBlank()) {
-                        ChatAttachmentPreview(
-                            repository = repository,
-                            type = message.attachmentType,
-                            value = message.attachmentUrl,
-                            own = own,
-                            onProduct = onProduct,
-                        )
+            Column(Modifier.padding(horizontal = 11.dp, vertical = 6.dp)) {
+                if (hasAttachment) {
+                    ChatAttachmentPreview(
+                        repository = repository,
+                        type = message.attachmentType,
+                        value = message.attachmentUrl,
+                        own = own,
+                        onProduct = onProduct,
+                    )
+                    if (content.isNotBlank()) {
+                        Text(content, style = bodyStyle)
                     }
-
-                    if (!message.content.isNullOrBlank()) {
-                        Text(
-                            message.content,
-                            color = Color.White,
-                            fontSize = 17.sp,
-                            lineHeight = 22.sp,
-                        )
+                    Box(Modifier.align(Alignment.End).padding(top = 3.dp)) {
+                        BubbleReceipt(message, own)
                     }
-
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.End)
-                            .padding(top = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            chatTime(message.createdAt),
-                            fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.72f),
+                } else if (content.isNotBlank()) {
+                    val measurer = rememberTextMeasurer()
+                    Layout(
+                        content = {
+                            Text(content, style = bodyStyle)
+                            BubbleReceipt(message, own)
+                        },
+                    ) { children, constraints ->
+                        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                        val body = children[0].measure(loose)
+                        val receipt = children[1].measure(loose)
+                        val result = measurer.measure(
+                            text = AnnotatedString(content),
+                            style = bodyStyle,
+                            constraints = loose,
+                            layoutDirection = layoutDirection,
+                            density = this,
                         )
-                        if (own) {
-                            Text(
-                                when {
-                                    message.readAt != null -> "  ✓✓"
-                                    message.deliveredAt != null -> "  ✓"
-                                    else -> "  •"
-                                },
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.92f),
+                        val last = result.lineCount - 1
+                        val gap = 8.dp.roundToPx()
+                        val lastRight = if (last >= 0) {
+                            kotlin.math.ceil(result.getLineRight(last)).toInt()
+                        } else body.width
+                        val inlineWidth = lastRight + gap + receipt.width
+                        val canInline = last >= 0 &&
+                            layoutDirection == LayoutDirection.Ltr &&
+                            result.getParagraphDirection(result.getLineStart(last)) == ResolvedTextDirection.Ltr &&
+                            inlineWidth <= constraints.maxWidth &&
+                            body.height >= receipt.height
+                        val width = maxOf(body.width, if (canInline) inlineWidth else receipt.width)
+                            .coerceIn(constraints.minWidth, constraints.maxWidth)
+                        val footerGap = 2.dp.roundToPx()
+                        val height = (if (canInline) body.height else body.height + footerGap + receipt.height)
+                            .coerceIn(constraints.minHeight, constraints.maxHeight)
+                        layout(width, height) {
+                            body.placeRelative(0, 0)
+                            receipt.placeRelative(
+                                width - receipt.width,
+                                if (canInline) body.height - receipt.height else body.height + footerGap,
                             )
                         }
                     }
+                } else {
+                    BubbleReceipt(message, own)
+                }
+            }
+        }
+        if (showTail) {
+            Canvas(
+                Modifier
+                    .align(if (own) Alignment.TopEnd else Alignment.TopStart)
+                    .size(width = 11.dp, height = 10.dp),
+            ) {
+                val tail = Path().apply {
+                    if (own) {
+                        moveTo(0f, 0f)
+                        lineTo(size.width, 0f)
+                        lineTo(size.width * 0.48f, size.height * 0.7f)
+                        lineTo(0f, size.height)
+                    } else {
+                        moveTo(size.width, 0f)
+                        lineTo(0f, 0f)
+                        lineTo(size.width * 0.52f, size.height * 0.7f)
+                        lineTo(size.width, size.height)
+                    }
+                    close()
+                }
+                drawPath(tail, bubbleColor)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BubbleReceipt(message: CommunityMessage, own: Boolean) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            chatTime(message.createdAt),
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            color = Color.White.copy(alpha = 0.76f),
+            maxLines = 1,
+        )
+        if (own) {
+            val read = message.readAt != null
+            val delivered = message.deliveredAt != null
+            val tint = if (read) Color(0xFF8BD8FF) else Color(0xFFF4DDD0)
+            val description = when {
+                read -> "Visualizada"
+                delivered -> "Entregue, não visualizada"
+                else -> "Ainda sem confirmação de entrega"
+            }
+            Canvas(
+                Modifier
+                    .size(width = 19.dp, height = 13.dp)
+                    .semantics { contentDescription = description },
+            ) {
+                val stroke = 1.65.dp.toPx()
+                fun check(x: Float) {
+                    drawLine(tint, Offset(size.width * x, size.height * 0.53f),
+                        Offset(size.width * (x + 0.17f), size.height * 0.79f), stroke, StrokeCap.Round)
+                    drawLine(tint, Offset(size.width * (x + 0.17f), size.height * 0.79f),
+                        Offset(size.width * (x + 0.48f), size.height * 0.25f), stroke, StrokeCap.Round)
+                }
+                when {
+                    read -> { check(0.08f); check(0.47f) }
+                    delivered -> check(0.42f)
+                    else -> drawCircle(tint, radius = 1.8.dp.toPx(),
+                        center = Offset(size.width * 0.78f, size.height * 0.55f))
                 }
             }
         }
