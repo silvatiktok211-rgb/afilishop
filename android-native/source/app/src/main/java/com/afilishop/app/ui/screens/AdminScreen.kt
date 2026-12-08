@@ -88,8 +88,8 @@ fun AdminScreen(
     var localMessage by remember { mutableStateOf<String?>(null) }
     var bannerPendingDelete by remember { mutableStateOf<AdminBanner?>(null) }
 
-    LaunchedEffect(state.isAdmin) {
-        if (state.isAdmin) viewModel.loadAdminData()
+    LaunchedEffect(state.isAdmin, state.accountAccessUserId) {
+        if (state.isAdmin && state.user?.id == state.accountAccessUserId && state.accountAccessUserId != null) viewModel.loadAdminData()
     }
     LaunchedEffect(state.adminBannerMessage) {
         if (state.adminBannerMessage == "Banner publicado na Home.") {
@@ -166,6 +166,10 @@ fun AdminScreen(
             )
         },
     ) { inner ->
+        if (state.restoringSession || (state.user != null && state.accountAccessUserId != state.user?.id)) {
+            LaunchedEffect(state.user?.id) { viewModel.loadAccountData(force = true) }
+            return@Scaffold
+        }
         if (!state.isAdmin) {
             Text(
                 "Acesso restrito à conta administradora autorizada.",
