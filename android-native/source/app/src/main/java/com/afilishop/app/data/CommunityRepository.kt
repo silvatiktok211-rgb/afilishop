@@ -156,15 +156,22 @@ class CommunityRepository(context: Context) {
 
     suspend fun currentUserId(): String? = sessionStore.read()?.user?.id
 
-    suspend fun touchLastSeen() {
+    suspend fun touchLastSeen(expectedUserId: String? = null) {
         if (!configured) return
         val session = sessionStore.read() ?: return
-        runCatching {
+        val userId = session.user?.id ?: return
+        if (expectedUserId != null && expectedUserId != userId) return
+        try {
             client.post("$supabaseUrl/rest/v1/rpc/touch_last_seen") {
                 commonHeaders(session.accessToken)
                 header("Content-Type", "application/json")
                 setBody(emptyMap<String, String>())
+                timeout { requestTimeoutMillis = 10_000 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Presence is best effort; the next foreground heartbeat retries.
         }
     }
 
