@@ -4,6 +4,21 @@ import com.afilishop.app.ui.components.ProfileFrameAvatar
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.HeadsetMic
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import com.afilishop.app.data.AccountSettingsRepository
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -112,16 +127,16 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 
 private val ChatOrange = Color(0xFFFF7A1A)
-private val ChatBlack = Color(0xFF0B0B0F)
-private val ChatSurface = Color(0xFF1E1E24)
+private val ChatBlack = InboxTokens.Background
+private val ChatSurface = InboxTokens.Chip
 private val ChatSurfaceSoft = ChatSurface
-private val ChatMuted = Color(0xFF9A9AA3)
+private val ChatMuted = InboxTokens.Secondary
 private val ChatBorder = Color(0xFF2A2A32)
 private val ChatPinned = Color(0xFF3A241A)
 private val ChatGradient = Brush.horizontalGradient(listOf(Color(0xFFFF8A00), Color(0xFFFF6A00)))
 private val ChatCardShape = RoundedCornerShape(20.dp)
 
-internal enum class CommunityTab { ALL, UNREAD, REQUESTS }
+internal enum class CommunityTab { ALL, UNREAD, REQUESTS, STARRED }
 
 /** Render the inbox chrome before authorization, without revealing any private conversation. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -198,6 +213,8 @@ fun CommunityScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val userId = state.user?.id
     var history by rememberSaveable(userId) { mutableStateOf(false) }
+    var systemHistory by rememberSaveable(userId) { mutableStateOf(false) }
+    val systemEvents = state.notifications.filter { userId != null && (it.userId == userId || it.isBroadcast) && it.type !in activityTypes && it.type !in setOf("message", "new_message") }.sortedByDescending { it.createdAt }
     val activity = state.notifications.filter { userId != null && it.userId == userId && it.type in activityTypes }
         .sortedByDescending { it.createdAt }
     val covers = remember(state.profileVideos, state.videos) {
@@ -228,6 +245,29 @@ fun CommunityScreen(
                 // Leave transient failures eligible for the next refresh.
             }
         }
+    }
+    if (systemHistory) {
+        BackHandler { systemHistory = false }
+        MessagingScaffold(padding = padding, containerColor = ChatBlack, topBar = {
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { systemHistory = false }) { Text("Voltar") }
+                Text("Notificações do sistema", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+        }) { inner ->
+            if (systemEvents.isEmpty()) CommunityEmptyState("Nenhuma notificação do sistema")
+            else LazyColumn(Modifier.fillMaxSize().padding(inner)) {
+                items(systemEvents, key = { it.id }) { event ->
+                    var expanded by remember(event.id) { mutableStateOf(false) }
+                    InboxFixedRow(event.title, event.body.orEmpty(), event.createdAt, if (event.isRead) 0 else 1, InboxFixedKind.SYSTEM) {
+                        viewModel.markNotificationRead(event.id)
+                        expanded = true
+                    }
+                    if (expanded) AlertDialog(onDismissRequest = { expanded = false }, title = { Text(event.title) }, text = { Text(event.body.orEmpty()) },
+                        confirmButton = { TextButton(onClick = { expanded = false }) { Text("Fechar") } })
+                }
+            }
+        }
+        return
     }
     if (history) {
         BackHandler { history = false }
@@ -268,6 +308,24 @@ fun CommunityScreen(
     var deleteCandidate by remember { mutableStateOf<CommunityConversation?>(null) }
     var deletingId by remember { mutableStateOf<String?>(null) }
     var deleteError by remember { mutableStateOf<String?>(null) }
+    val prefs = remember(context) { context.getSharedPreferences("afilishop_chat_preferences", android.content.Context.MODE_PRIVATE) }
+    var favorites by remember(userId) { mutableStateOf(prefs.getStringSet("inbox-favorites-$userId", emptySet()).orEmpty().toSet()) }
+    var actionTarget by remember { mutableStateOf<CommunityConversation?>(null) }
+    var quickActions by remember { mutableStateOf(false) }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var showOptions by remember { mutableStateOf(false) }
+    var showStatus by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val settings = remember(context) { AccountSettingsRepository(context) }
+    var activityStatus by remember(userId) { mutableStateOf<Boolean?>(AccountSettingsRepository.cached(userId)?.activityStatusEnabled) }
+    DisposableEffect(settings) { onDispose { settings.close() } }
+    LaunchedEffect(userId) {
+        if (userId != null) {
+            runCatching { settings.load() }.onSuccess { activityStatus = it.activityStatusEnabled }
+        }
+    }
+    BackHandler(showSearch) { showSearch = false; query = "" }
 
     DisposableEffect(repository) { onDispose { repository.close() } }
 
@@ -325,18 +383,54 @@ fun CommunityScreen(
         it.status == "pending" && it.requestedBy != null && it.requestedBy != userId
     }
     val unreadConversations = inboxConversations.filter {
-        it.unread > 0 && it.lastMessageSender != userId
+        it.unread > 0
     }
+    val starredConversations = inboxConversations.filter { it.pinned || it.id in favorites }
     val source = when (selectedTab) {
         CommunityTab.ALL -> inboxConversations
         CommunityTab.UNREAD -> unreadConversations
         CommunityTab.REQUESTS -> requests
+        CommunityTab.STARRED -> starredConversations
     }
     val filtered = source.filter { conversation ->
         val needle = query.trim().lowercase()
         needle.isBlank() ||
             conversation.otherProfile?.displayName.orEmpty().lowercase().contains(needle) ||
             conversation.lastMessagePreview.orEmpty().lowercase().contains(needle)
+    }.sortedWith(compareByDescending<CommunityConversation> { it.pinned || it.id in favorites }.thenByDescending { it.lastMessageAt.orEmpty() })
+
+    actionTarget?.let { target ->
+        val isMuted = prefs.getBoolean("chat-muted-${target.id}", false)
+        AlertDialog(
+            onDismissRequest = { actionTarget = null },
+            title = { Text(target.otherProfile?.displayName ?: "Conversa") },
+            text = {
+                Column {
+                    if (!quickActions) {
+                        TextButton(onClick = {
+                            actionTarget = null
+                            scope.launch {
+                                if (repository.setConversationPinned(target.id, !target.pinned)) {
+                                    conversations = conversations.map { if (it.id == target.id) it.copy(pinned = !target.pinned) else it }
+                                } else snackbar.showSnackbar("Não foi possível alterar a conversa fixada.")
+                            }
+                        }) { Text(if (target.pinned) "Desafixar" else "Fixar") }
+                        TextButton(onClick = {
+                            val next = if (target.id in favorites) favorites - target.id else favorites + target.id
+                            favorites = next
+                            prefs.edit().putStringSet("inbox-favorites-$userId", next).apply()
+                            actionTarget = null
+                        }) { Text(if (target.id in favorites) "Remover dos favoritos" else "Favoritar") }
+                    }
+                    TextButton(onClick = {
+                        prefs.edit().putBoolean("chat-muted-${target.id}", !isMuted).apply()
+                        actionTarget = null
+                    }) { Text(if (isMuted) "Ativar notificações" else "Silenciar") }
+                    TextButton(onClick = { actionTarget = null; deleteError = null; deleteCandidate = target }) { Text("Excluir", color = InboxTokens.Badge) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { actionTarget = null }) { Text("Cancelar") } },
+        )
     }
 
     deleteCandidate?.let { target ->
@@ -408,179 +502,164 @@ fun CommunityScreen(
         padding = padding,
         containerColor = ChatBlack,
         topBar = {
-            TopAppBar(
-                modifier = Modifier.background(ChatBlack),
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                title = {
-                    Text(
-                        "Mensagens",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 34.sp),
-                    )
-                },
-                actions = {
-                    Box(
-                        modifier = Modifier.padding(end = 14.dp)
-                            .size(width = 64.dp, height = 44.dp)
-                            .clip(CircleShape)
-                            .background(ChatGradient)
-                            .clickable { showNewMessage = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Default.Edit, contentDescription = "Nova mensagem",
-                            tint = Color.Black, modifier = Modifier.size(22.dp))
+            InboxHeader(
+                activityStatus = activityStatus,
+                onAdd = { showNewMessage = true },
+                onSearch = { showSearch = !showSearch; if (!showSearch) query = "" },
+                onStatus = { showStatus = true },
+                onOptions = { showOptions = true },
+                statusMenu = {
+                    DropdownMenu(expanded = showStatus, onDismissRequest = { showStatus = false }) {
+                        listOf(true to "Ativo", false to "Ocultar status").forEach { (enabled, label) ->
+                            DropdownMenuItem(text = { Text(label + if (activityStatus == enabled) " ✓" else "") }, onClick = {
+                                showStatus = false
+                                scope.launch {
+                                    if (settings.setActivityStatus(enabled)) activityStatus = enabled
+                                    else snackbar.showSnackbar("Não foi possível alterar seu status.")
+                                }
+                            })
+                        }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                optionsMenu = {
+                    DropdownMenu(expanded = showOptions, onDismissRequest = { showOptions = false }) {
+                        DropdownMenuItem(text = { Text("Marcar tudo como lido") }, onClick = {
+                            showOptions = false
+                            scope.launch {
+                                val confirmed = mutableSetOf<String>()
+                                for (target in unreadConversations) if (repository.markRead(target.id)) confirmed.add(target.id)
+                                conversations = conversations.map { if (it.id in confirmed) it.copy(unread = 0) else it }
+                                viewModel.markAllNotificationsRead()
+                            }
+                        })
+                        DropdownMenuItem(text = { Text("Configurações de mensagens") }, onClick = { showOptions = false; onActivityVideo("settings") })
+                    }
+                },
             )
         },
     ) { inner ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(ChatBlack)
-                .padding(inner)
-                .consumeWindowInsets(inner),
-        ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it.take(80) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = ChatMuted) },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                placeholder = { Text("Pesquisar conversas...", color = ChatMuted) },
-                shape = CircleShape,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ChatSurfaceSoft,
-                    unfocusedContainerColor = ChatSurfaceSoft,
-                    focusedBorderColor = ChatOrange,
-                    unfocusedBorderColor = ChatBorder,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    cursorColor = ChatOrange,
-                ),
-            )
-
-            CommunityFilters(
-                selectedTab = selectedTab,
-                acceptedUnreadCount = inboxConversations.sumOf { if (it.lastMessageSender != userId) it.unread else 0 },
-                unreadCount = unreadConversations.size, requestsCount = requests.size,
-                onTab = { selectedTab = it },
-            )
-
-            val unreadActivity = activity.count { !it.isRead }
-            if ((selectedTab == CommunityTab.ALL || selectedTab == CommunityTab.UNREAD && unreadActivity > 0) &&
-                "Atividades AfiliShop".contains(query.trim(), ignoreCase = true)) {
-                val latest = activity.firstOrNull()
-                ActivityInboxRow("Atividades AfiliShop", latest?.let { listOfNotNull(it.title, it.body).joinToString(" · ") }
-                    ?: "Curtidas e comentários nos seus vídeos", latest?.createdAt, unreadActivity,
-                    latest?.activityVideoId()?.let { covers[it] ?: fetchedCovers[it] }) { history = true }
+        Column(Modifier.fillMaxSize().background(ChatBlack).padding(inner).consumeWindowInsets(inner)) {
+            if (showSearch) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it.take(80) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null, tint = ChatMuted) },
+                    placeholder = { Text("Pesquisar conversas...", color = ChatMuted) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = ChatSurface, unfocusedContainerColor = ChatSurface,
+                        focusedBorderColor = InboxTokens.SelectedText, unfocusedBorderColor = ChatSurface,
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = InboxTokens.SelectedText),
+                )
             }
-            Spacer(Modifier.height(4.dp))
-
-            when {
-                loading -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    repeat(4) {
-                        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(48.dp).clip(CircleShape).background(ChatSurfaceSoft))
-                            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(Modifier.fillMaxWidth(.46f).height(11.dp).clip(RoundedCornerShape(6.dp)).background(ChatSurfaceSoft))
-                                Box(Modifier.fillMaxWidth(.78f).height(9.dp).clip(RoundedCornerShape(6.dp)).background(ChatSurfaceSoft))
+            CommunityFilters(selectedTab, inboxConversations.size, unreadConversations.size, requests.size) { selectedTab = it }
+            val unreadActivity = activity.count { !it.isRead }
+            val unreadSystem = systemEvents.count { !it.isRead }
+            val showActivity = query.isBlank() && (selectedTab == CommunityTab.ALL || selectedTab == CommunityTab.UNREAD && unreadActivity > 0)
+            val showSystem = query.isBlank() && (selectedTab == CommunityTab.ALL || selectedTab == CommunityTab.UNREAD && unreadSystem > 0)
+            val showSupport = query.isBlank() && selectedTab == CommunityTab.ALL
+            val starred = filtered.filter { it.pinned || it.id in favorites }
+            val others = filtered.filterNot { it.pinned || it.id in favorites }
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    if (!refreshing) {
+                        refreshing = true
+                        scope.launch {
+                            try {
+                                conversations = repository.loadConversations()
+                                viewModel.refreshNotifications()
+                            } finally { refreshing = false }
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                if (loading) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        repeat(5) {
+                            Row(Modifier.fillMaxWidth().height(76.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(52.dp).clip(CircleShape).background(ChatSurface))
+                                Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.fillMaxWidth(.46f).height(11.dp).clip(RoundedCornerShape(6.dp)).background(ChatSurface))
+                                    Box(Modifier.fillMaxWidth(.78f).height(9.dp).clip(RoundedCornerShape(6.dp)).background(ChatSurface))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val empty = filtered.isEmpty() && !showActivity && !showSystem && !showSupport
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
+                        if (showActivity) item(key = "activity") {
+                            val latest = activity.firstOrNull()
+                            InboxFixedRow("Atividade e novos seguidores", latest?.let { listOfNotNull(it.title, it.body).joinToString(" · ") }
+                                ?: "Curtidas, comentários e novos seguidores", latest?.createdAt, unreadActivity, InboxFixedKind.ACTIVITY) { history = true }
+                        }
+                        fun androidx.compose.foundation.lazy.LazyListScope.conversationItems(rows: List<CommunityConversation>) {
+                            items(rows, key = { it.id }) { conversation ->
+                                ConversationRow(
+                                    conversation = conversation, currentUserId = userId,
+                                    requestMode = selectedTab == CommunityTab.REQUESTS, accepting = acceptingId == conversation.id,
+                                    onOpen = {
+                                        conversations = conversations.map { if (it.id == conversation.id) it.copy(unread = 0) else it }
+                                        repository.markOpened(userId, conversation.id)
+                                        onConversation(conversation.id)
+                                    },
+                                    onAccept = {
+                                        acceptingId = conversation.id
+                                        scope.launch {
+                                            try {
+                                                if (repository.acceptConversation(conversation.id)) {
+                                                    conversations = repository.loadConversations()
+                                                    selectedTab = CommunityTab.ALL
+                                                }
+                                            } finally { acceptingId = null }
+                                        }
+                                    },
+                                    onLongPress = { quickActions = false; actionTarget = conversation },
+                                    favorite = conversation.id in favorites,
+                                    onSwipe = { quickActions = true; actionTarget = conversation },
+                                )
+                            }
+                        }
+                        conversationItems(starred)
+                        if (showSystem) item(key = "system") {
+                            val latest = systemEvents.firstOrNull()
+                            InboxFixedRow("Notificações do sistema", latest?.body?.takeIf { it.isNotBlank() } ?: latest?.title ?: "Novidades e atualizações do AfiliShop",
+                                latest?.createdAt, unreadSystem, InboxFixedKind.SYSTEM) { systemHistory = true }
+                        }
+                        if (showSupport) item(key = "support") {
+                            InboxFixedRow("Suporte AfiliShop", "Ajuda e configurações da conta", null, 0, InboxFixedKind.SUPPORT) { onActivityVideo("settings") }
+                        }
+                        conversationItems(others)
+                        if (empty) item(key = "empty") {
+                            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(when {
+                                    query.isNotBlank() -> "Nenhuma conversa encontrada"
+                                    selectedTab == CommunityTab.UNREAD -> "Você leu todas as mensagens"
+                                    selectedTab == CommunityTab.REQUESTS -> "Nenhuma solicitação pendente"
+                                    selectedTab == CommunityTab.STARRED -> "Nenhuma conversa com estrela"
+                                    else -> "Nenhuma mensagem ainda"
+                                }, color = ChatMuted)
                             }
                         }
                     }
                 }
-
-                filtered.isEmpty() -> CommunityEmptyState(
-                    message = when {
-                        query.isNotBlank() -> "Nenhuma conversa encontrada"
-                        selectedTab == CommunityTab.UNREAD -> "Você leu todas as mensagens"
-                        selectedTab == CommunityTab.REQUESTS -> "Nenhuma solicitação pendente"
-                        else -> "Suas conversas aparecerão aqui"
-                    },
-                )
-
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(filtered, key = { it.id }) { conversation ->
-                        ConversationRow(
-                            conversation = conversation,
-                            currentUserId = userId,
-                            requestMode = selectedTab == CommunityTab.REQUESTS,
-                            accepting = acceptingId == conversation.id,
-                            onOpen = {
-                                conversations = conversations.map { if (it.id == conversation.id) it.copy(unread = 0) else it }
-                                repository.markOpened(userId, conversation.id)
-                                onConversation(conversation.id)
-                            },
-                            onAccept = {
-                                acceptingId = conversation.id
-                                scope.launch {
-                                    if (repository.acceptConversation(conversation.id)) {
-                                        conversations = repository.loadConversations()
-                                        selectedTab = CommunityTab.ALL
-                                    }
-                                    acceptingId = null
-                                }
-                            },
-                            onLongPress = {
-                                deleteError = null
-                                deleteCandidate = conversation
-                            },
-                        )
-                    }
-                }
             }
+            SnackbarHost(snackbar)
         }
     }
 }
 
 @Composable
-private fun ChatFilterChip(
-    text: String,
-    count: Int,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
+private fun ChatFilterChip(text: String, count: Int, selected: Boolean, onClick: () -> Unit, chevron: Boolean = false) {
     Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .then(if (selected) Modifier.background(ChatGradient) else Modifier.background(ChatSurface).border(1.dp, ChatBorder, CircleShape))
-            .clickable(onClick = onClick)
-            .heightIn(min = 36.dp)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.clip(RoundedCornerShape(12.dp)).background(if (selected) InboxTokens.SelectedBackground else InboxTokens.Chip)
+            .clickable(onClick = onClick).height(36.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Text(
-            text,
-            color = Color.White,
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (count > 0) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) Color.White else ChatOrange),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    if (count > 99) "99" else count.toString(),
-                    color = if (selected) ChatOrange else Color.White,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
+        Text(if (count > 0) "$text $count" else text, color = if (selected) InboxTokens.SelectedText else Color.White,
+            fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
+        if (chevron) Icon(Icons.Default.ChevronRight, null, tint = if (selected) InboxTokens.SelectedText else InboxTokens.Secondary, modifier = Modifier.size(19.dp))
     }
 }
 
@@ -594,134 +673,53 @@ internal fun ConversationRow(
     onOpen: () -> Unit,
     onAccept: () -> Unit,
     onLongPress: () -> Unit = {},
+    favorite: Boolean = false,
+    onSwipe: () -> Unit = onLongPress,
 ) {
     val profile = conversation.otherProfile
-    val online = isCommunityOnline(profile?.lastSeenAt)
-    val meSentLast = conversation.lastMessageSender == currentUserId
-    val unread = conversation.unread > 0 && !meSentLast
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(ChatCardShape)
-            .then(if (conversation.pinned) Modifier
-                .background(Brush.horizontalGradient(listOf(ChatPinned, Color(0xFF251A18))))
-                .border(1.dp, ChatOrange.copy(alpha = .35f), ChatCardShape)
-                else Modifier.background(ChatSurface))
-            .testTag("conversation-row-" + conversation.id)
-            .combinedClickable(
-                onClick = { if (!requestMode) onOpen() },
-                onLongClick = onLongPress,
-            )
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(modifier = Modifier.size(56.dp)) {
-            ProfileFrameAvatar(
-                userId = profile?.id,
-                avatarUrl = profile?.avatarUrl,
-                displayName = profile?.displayName,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (online) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .semantics { contentDescription = "Online" }
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(ChatBlack)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF16C784)),
-                )
-            }
+    val meSentLast = currentUserId != null && conversation.lastMessageSender == currentUserId
+    val unread = conversation.unread > 0
+    val time = communityTimeAgo(conversation.lastMessageAt)
+    val starred = conversation.pinned || favorite
+    val preview = when {
+        requestMode -> "Quer conversar com você"
+        meSentLast && time.isNotBlank() -> "Enviado há $time"
+        meSentLast -> "Mensagem enviada"
+        else -> inboxPreview(conversation.lastMessagePreview)
+    }
+    Box(Modifier.fillMaxWidth()
+        .testTag("conversation-row-" + conversation.id)
+        .pointerInput(conversation.id) {
+            var drag = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { drag = 0f },
+                onDragEnd = { if (kotlin.math.abs(drag) > 64.dp.toPx()) onSwipe() },
+            ) { change, amount -> change.consume(); drag += amount }
         }
-
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (conversation.pinned) {
-                        Icon(Icons.Default.PushPin, "Conversa fixada", tint = ChatOrange, modifier = Modifier.size(14.dp))
-                    }
-                    Text(
-                        profile?.displayName ?: "Usuário AfiliShop",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).testTag("conversation-name-" + conversation.id),
-                    )
-                    if (profile?.isVerified == true) {
-                        Box(Modifier.size(15.dp).clip(CircleShape).background(ChatOrange), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Check, "Conta verificada", tint = Color.White, modifier = Modifier.size(11.dp))
-                        }
-                    }
-                }
-                if (profile?.isVerified == true) {
-                    Icon(Icons.Default.Verified, null, tint = ChatOrange, modifier = Modifier.padding(start = 6.dp).size(16.dp))
-                }
-                Text(
-                    communityTimeAgo(conversation.lastMessageAt),
-                    modifier = Modifier.padding(start = 7.dp).testTag("conversation-time-" + conversation.id),
-                    maxLines = 1,
-                    fontSize = 12.sp,
-                    color = ChatMuted,
-                    fontWeight = FontWeight.Normal,
-                )
+        .combinedClickable(onClick = { if (requestMode) onAccept() else onOpen() }, onLongClick = onLongPress)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(52.dp)) {
+                ProfileFrameAvatar(userId = profile?.id, avatarUrl = profile?.avatarUrl, displayName = profile?.displayName, modifier = Modifier.fillMaxSize())
             }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 4.dp),
-            ) {
-                Text(
-                    text = if (requestMode) {
-                        "Quer conversar com você"
-                    } else if (meSentLast) {
-                        "Você: ${conversation.lastMessagePreview ?: "…"}"
-                    } else {
-                        conversation.lastMessagePreview ?: "Toque para abrir"
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 19.sp),
-                    color = ChatMuted,
-                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (unread) {
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .size(23.dp)
-                            .clip(CircleShape)
-                            .background(ChatOrange),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            if (conversation.unread > 99) "99" else conversation.unread.toString(),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(profile?.displayName ?: "Usuário AfiliShop", color = Color.White,
+                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal, fontSize = 17.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("conversation-name-" + conversation.id))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(preview, color = if (unread) Color.White else ChatMuted,
+                        fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (!meSentLast && time.isNotBlank()) Text(" · $time", color = ChatMuted, fontSize = 14.sp,
+                        fontWeight = FontWeight.Normal, maxLines = 1, modifier = Modifier.testTag("conversation-time-" + conversation.id))
                 }
+                if (requestMode) TextButton(onClick = onAccept, enabled = !accepting) { Text(if (accepting) "Aceitando…" else "Aceitar", color = InboxTokens.SelectedText) }
             }
-
-            if (requestMode) {
-                Button(
-                    onClick = onAccept,
-                    enabled = !accepting,
-                    modifier = Modifier.padding(top = 8.dp),
-                ) {
-                    Text(if (accepting) "Aceitando…" else "Aceitar conversa")
-                }
-            }
+            if (unread) InboxUnreadBadge(conversation.unread)
+            else Spacer(Modifier.width(22.dp))
         }
+        if (starred) Icon(Icons.Default.Star, "Com estrela", tint = InboxTokens.Star,
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 1.dp).size(13.dp))
     }
 }
 
@@ -766,8 +764,9 @@ private fun communityTimeAgo(value: String?): String {
         when {
             minutes < 1 -> "agora"
             minutes < 60 -> "${minutes}m"
-            minutes < 1_440 -> DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(instant)
-            minutes < 10_080 -> "${minutes / 1_440}d"
+            minutes < 1_440 -> "${minutes / 60}h"
+            minutes < 2_880 -> "1 dia"
+            minutes < 10_080 -> "${minutes / 1_440} dias"
             else -> DateTimeFormatter.ofPattern("dd/MM").withZone(ZoneId.systemDefault()).format(instant)
         }
     }.getOrDefault("")
@@ -779,35 +778,16 @@ internal fun CommunityFilters(
     selectedTab: CommunityTab, acceptedUnreadCount: Int, unreadCount: Int, requestsCount: Int,
     onTab: (CommunityTab) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ChatFilterChip(
-            text = "Todas",
-            count = acceptedUnreadCount,
-            selected = selectedTab == CommunityTab.ALL,
-            onClick = { onTab(CommunityTab.ALL) },
-        )
-        ChatFilterChip(
-            text = "Não lidas",
-            count = unreadCount,
-            selected = selectedTab == CommunityTab.UNREAD,
-            onClick = { onTab(CommunityTab.UNREAD) },
-        )
-        ChatFilterChip(
-            text = "Solicitações",
-            count = requestsCount,
-            selected = selectedTab == CommunityTab.REQUESTS,
-            onClick = { onTab(CommunityTab.REQUESTS) },
-        )
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChatFilterChip("Principal", acceptedUnreadCount, selectedTab == CommunityTab.ALL, { onTab(CommunityTab.ALL) })
+        ChatFilterChip("Solicitações", requestsCount, selectedTab == CommunityTab.REQUESTS, { onTab(CommunityTab.REQUESTS) }, chevron = true)
+        ChatFilterChip("Não lidas", unreadCount, selectedTab == CommunityTab.UNREAD, { onTab(CommunityTab.UNREAD) })
+        ChatFilterChip("Com estrela", 0, selectedTab == CommunityTab.STARRED, { onTab(CommunityTab.STARRED) })
     }
 }
 
-private val activityTypes = setOf("video_like", "video_comment", "video_reply")
+private val activityTypes = setOf("video_like", "video_comment", "video_reply", "follow", "new_follower", "follower", "video_save", "profile_like")
 
 private fun NotificationItem.activityVideoId(): String? {
     val uri = Uri.parse(link ?: return null)
