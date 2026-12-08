@@ -549,10 +549,10 @@ class CommunityRepository(context: Context) {
         return response.body()
     }
 
-    private suspend fun loadChatProfiles(ids: List<String>, token: String): List<CommunityProfile> {
-        if (ids.isEmpty()) return emptyList()
+    private suspend fun loadChatProfiles(ids: List<String>, token: String): List<CommunityProfile> = coroutineScope {
+        if (ids.isEmpty()) return@coroutineScope emptyList()
 
-        val publicProfiles = runCatching {
+        val publicRequest = async { runCatching {
             val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
                 commonHeaders(token)
                 url.parameters.append(
@@ -562,9 +562,12 @@ class CommunityRepository(context: Context) {
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
             if (response.status.value in 200..299) response.body<List<CommunityProfile>>() else emptyList()
-        }.getOrElse { emptyList() }
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            emptyList()
+        } }
 
-        val chatProfiles = runCatching {
+        val chatRequest = async { runCatching {
             val response = client.get("$supabaseUrl/rest/v1/profiles_chat") {
                 commonHeaders(token)
                 url.parameters.append(
@@ -574,10 +577,15 @@ class CommunityRepository(context: Context) {
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
             if (response.status.value in 200..299) response.body<List<CommunityProfile>>() else emptyList()
-        }.getOrElse { emptyList() }.associateBy(CommunityProfile::id)
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            emptyList()
+        } }
+        val publicProfiles = publicRequest.await()
+        val chatProfiles = chatRequest.await().associateBy(CommunityProfile::id)
 
-        if (publicProfiles.isEmpty()) return chatProfiles.values.toList()
-        return publicProfiles.map { base ->
+        if (publicProfiles.isEmpty()) return@coroutineScope chatProfiles.values.toList()
+        publicProfiles.map { base ->
             val chat = chatProfiles[base.id]
             if (chat == null) base else base.copy(
                 displayName = base.displayName ?: chat.displayName,
