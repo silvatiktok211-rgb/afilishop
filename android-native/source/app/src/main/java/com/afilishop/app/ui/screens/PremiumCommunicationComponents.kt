@@ -105,8 +105,9 @@ private fun PremiumDialog(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 24.dp).imePadding(), contentAlignment = Alignment.Center) {
+            val availableHeight = (maxHeight - 32.dp).coerceAtLeast(120.dp)
             PremiumPanel(dark, Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
-                Column(Modifier.heightIn(max = (maxHeight - 32.dp).coerceAtLeast(120.dp)).verticalScroll(rememberScrollState()),
+                Column(Modifier.heightIn(max = availableHeight).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
             }
         }
