@@ -89,6 +89,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.key
+import com.afilishop.app.data.VideoTopicSearchResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -207,11 +211,93 @@ fun VideosScreen(
     onUseSound: (SocialVideo) -> Unit = {},
     onOpenVideo: (String) -> Unit = {},
 ) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var query by rememberSaveable(state.user?.id) { mutableStateOf<String?>(null) }
+    var draft by rememberSaveable(state.user?.id) { mutableStateOf("") }
+    var searchOpen by rememberSaveable(state.user?.id) { mutableStateOf(false) }
+    val canSearchTopics = creatorUserId == null && startVideoId == null && onBack == null
+    val activeQuery = query.takeIf { canSearchTopics && state.user != null }
+    val openSearch: () -> Unit = {
+        if (!canSearchTopics) onSearch()
+        else if (state.user == null) onLogin()
+        else {
+            draft = activeQuery.orEmpty()
+            searchOpen = true
+        }
+    }
+    BackHandler(enabled = activeQuery != null && !searchOpen) { query = null }
+    key(activeQuery) {
+        VideoFeedContent(
+            viewModel = viewModel, padding = padding, onProfile = onProfile,
+            onProduct = onProduct, onLive = onLive, onSearch = openSearch,
+            onLiveRoom = onLiveRoom, liveDiscoveryEnabled = liveDiscoveryEnabled,
+            startVideoId = startVideoId, activityComment = activityComment,
+            creatorUserId = creatorUserId,
+            onBack = if (activeQuery != null) ({ query = null }) else onBack,
+            onLogin = onLogin, onUseSound = onUseSound, onOpenVideo = onOpenVideo,
+            topicQuery = activeQuery,
+        )
+    }
+    if (searchOpen && state.user != null && canSearchTopics) {
+        val submit: () -> Unit = {
+            val cleaned = draft.trim().take(120)
+            if (cleaned.length >= 2) {
+                query = cleaned
+                searchOpen = false
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { searchOpen = false },
+            title = { Text("Pesquisar vídeos") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = draft, onValueChange = { draft = it.take(120) },
+                        label = { Text("Assunto ou palavra") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { submit() }),
+                    )
+                    Text("Encontre vídeos e criadores relacionados ao que você procura.")
+                }
+            },
+            confirmButton = { TextButton(onClick = submit, enabled = draft.trim().length >= 2) { Text("Pesquisar") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    searchOpen = false
+                    if (activeQuery != null) query = null
+                }) { Text(if (activeQuery != null) "Limpar pesquisa" else "Cancelar") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun VideoFeedContent(
+    viewModel: AfiliShopViewModel,
+    padding: PaddingValues,
+    onProfile: (String) -> Unit,
+    onProduct: (String) -> Unit,
+    onLive: () -> Unit,
+    onSearch: () -> Unit,
+    onLiveRoom: (String) -> Unit,
+    liveDiscoveryEnabled: Boolean = false,
+    startVideoId: String? = null,
+    activityComment: String? = null,
+    creatorUserId: String? = null,
+    onBack: (() -> Unit)? = null,
+    onLogin: () -> Unit = {},
+    onUseSound: (SocialVideo) -> Unit = {},
+    onOpenVideo: (String) -> Unit = {},
+    topicQuery: String? = null,
+) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val liveController = viewModel.liveController
     val liveState by liveController.state.collectAsStateWithLifecycle()
-    val showLiveDiscovery = liveDiscoveryEnabled && creatorUserId == null
+    val showLiveDiscovery = liveDiscoveryEnabled && creatorUserId == null && topicQuery == null
+    var topicResult by remember(topicQuery) { mutableStateOf<VideoTopicSearchResult?>(null) }
     val liveSeed = rememberSaveable(state.user?.id, creatorUserId, startVideoId) { Random.nextInt() }
     var liveQueue by rememberSaveable(state.user?.id, creatorUserId, startVideoId, stateSaver = FeedLiveQueueSaver) {
         mutableStateOf(FeedLiveQueue())
@@ -230,6 +316,7 @@ fun VideosScreen(
     // on Dispatchers.Default below so regex/affinity scoring never blocks first frame.
     val initialVideos = remember(creatorUserId, state.user?.id) {
         when {
+            topicQuery != null -> emptyList()
             creatorUserId == null -> recommendationEngine.orderQueue(
                 state.videos,
                 selectedVideoId = startVideoId,
@@ -299,6 +386,21 @@ fun VideosScreen(
         refreshingFeed = true
         feedLoadError = null
         if (videos.isEmpty()) loading = true
+        if (topicQuery != null) {
+            try {
+                val result = feedRepository.searchVideoTopics(topicQuery)
+                topicResult = result
+                videos = result.videos
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                feedLoadError = failure.message ?: "Não foi possível pesquisar agora."
+            } finally {
+                loading = false
+                refreshingFeed = false
+            }
+            return@LaunchedEffect
+        }
         val initialLimit = if (creatorUserId == null) 40 else 100
         var refreshedVideos = try {
             feedRepository.loadVideos(
@@ -360,7 +462,7 @@ fun VideosScreen(
     // Late-arriving shared Home results must be visible even if the first
     // feed request completed with an empty result or a network failure.
     LaunchedEffect(state.videos, creatorUserId, startVideoId) {
-        if (creatorUserId == null && videos.isEmpty() && state.videos.isNotEmpty()) {
+        if (topicQuery == null && creatorUserId == null && videos.isEmpty() && state.videos.isNotEmpty()) {
             videos = withContext(Dispatchers.Default) {
                 recommendationEngine.orderQueue(
                     state.videos,
@@ -401,15 +503,15 @@ fun VideosScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     if (requestedVideoUnavailable) "Não foi possível abrir este vídeo. Tente novamente."
-                    else feedLoadError ?: "Nenhum vídeo publicado ainda.",
+                    else feedLoadError ?: if (topicQuery != null) "Nenhum vídeo encontrado para “$topicQuery”." else "Nenhum vídeo publicado ainda.",
                     color = Color.White,
                 )
                 if (creatorUserId == null && !requestedVideoUnavailable) {
                     TextButton(
-                        onClick = { feedRetryToken++ },
+                        onClick = { if (topicQuery != null && feedLoadError == null) onSearch() else feedRetryToken++ },
                         modifier = Modifier.padding(top = 8.dp),
                     ) {
-                        Text(if (feedLoadError == null) "Atualizar vídeos" else "Tentar novamente")
+                        Text(if (topicQuery != null && feedLoadError == null) "Pesquisar novamente" else if (feedLoadError == null) "Atualizar vídeos" else "Tentar novamente")
                     }
                 }
                 onBack?.let { back ->
@@ -466,7 +568,7 @@ fun VideosScreen(
     // Load the next candidate page before the viewer reaches the end. Existing
     // pages never get re-ranked, so the video currently on screen cannot jump.
     LaunchedEffect(pagerState, creatorUserId, state.user?.id) {
-        if (creatorUserId != null) return@LaunchedEffect
+        if (creatorUserId != null || topicQuery != null) return@LaunchedEffect
         // Sequential collection deliberately survives page changes while a
         // request is in flight; collectLatest/page-keyed effects would cancel it.
         snapshotFlow {
@@ -511,7 +613,7 @@ fun VideosScreen(
     }
 
     fun rerankFuture(keepPage: Int = pagerState.currentPage) {
-        if (creatorUserId != null) return
+        if (creatorUserId != null || topicQuery != null) return
         val keep = protectedFeedVideoCount(pages, pagerState.currentPage,
             pagerState.targetPage, pagerState.settledPage, keepPage)
         val prefix = videos.take(keep)
@@ -681,7 +783,7 @@ fun VideosScreen(
             )
         }
 
-        if (pagerState.currentPage == pages.lastIndex && creatorUserId == null && !cleanScreen) {
+        if (pagerState.currentPage == pages.lastIndex && creatorUserId == null && topicQuery == null && !cleanScreen) {
             if (loadingMore) {
                 CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).size(22.dp),
                     color = Color.White, strokeWidth = 2.dp)
@@ -716,6 +818,34 @@ fun VideosScreen(
                     modifier = Modifier.align(Alignment.TopCenter)
                         .statusBarsPadding().padding(top = 4.dp),
                 )
+            }
+
+            if (topicQuery != null) {
+                Column(
+                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
+                        .padding(start = 48.dp, end = 12.dp, top = 4.dp)
+                        .background(Color.Black.copy(alpha = .72f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 8.dp),
+                ) {
+                    TextButton(onClick = onSearch) {
+                        Text("Pesquisar: $topicQuery", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    topicResult?.let { result ->
+                        Text(
+                            "${videos.size} vídeos · " + if (result.semantic) "Por assunto e palavras" else "Por palavras",
+                            color = Color.White, style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (result.creators.isNotEmpty()) {
+                            LazyRow(modifier = Modifier.fillMaxWidth()) {
+                                items(result.creators, key = { it.id }) { creator ->
+                                    TextButton(onClick = { onProfile(creator.id) }) {
+                                        Text("${creator.displayName ?: "Criador"} (${creator.videoCount})", color = Color.White, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             (state.videoActionMessage ?: state.moderationMessage)?.let { message ->
