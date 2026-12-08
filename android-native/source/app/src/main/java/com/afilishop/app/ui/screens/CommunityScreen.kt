@@ -1,7 +1,26 @@
 package com.afilishop.app.ui.screens
 
 import com.afilishop.app.ui.components.ProfileFrameAvatar
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -164,8 +183,9 @@ fun CommunityScreen(
                 Text("Atividades AfiliShop", color = Color.White, fontWeight = FontWeight.Bold)
             }
         }) { inner ->
-            LazyColumn(Modifier.fillMaxSize().padding(inner)) {
-                if (activity.isEmpty()) item { Text("As curtidas e os comentários nos seus vídeos aparecem aqui.", Modifier.padding(16.dp), color = ChatMuted) }
+            if (activity.isEmpty()) {
+                ActivityEmptyState(Modifier.fillMaxSize().padding(inner))
+            } else LazyColumn(Modifier.fillMaxSize().padding(inner)) {
                 items(activity, key = { it.id }) { event ->
                     ActivityInboxRow(event.title, event.body.orEmpty(), event.createdAt, if (event.isRead) 0 else 1, event.activityVideoId()?.let { covers[it] ?: fetchedCovers[it] }) {
                         viewModel.markNotificationRead(event.id)
@@ -731,6 +751,85 @@ private fun NotificationItem.activityVideoId(): String? {
     if (!uri.isHierarchical) return null
     return uri.getQueryParameter("v") ?: uri.getQueryParameter("videoId") ?: uri.getQueryParameter("video_id")
         ?: uri.pathSegments.takeIf { it.firstOrNull() in setOf("videos", "video") }?.getOrNull(1)
+}
+
+/** The approved mascot is packaged locally, requiring no network request. */
+@Composable
+private fun ActivityEmptyState(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val mascot = remember(context) {
+        runCatching {
+            val encoded = context.assets.open("activity_mascot.webp.b64").bufferedReader().use { it.readText() }
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }.getOrNull()
+    }
+    val background = Color(0xFF0E0D0F)
+    BoxWithConstraints(
+        modifier = modifier.background(background),
+        contentAlignment = Alignment.Center,
+    ) {
+        val artworkWidth = minOf(maxWidth * .78f, maxHeight * .54f, 310.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            mascot?.let { image ->
+                Image(
+                    bitmap = image,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.width(artworkWidth).aspectRatio(260f / 233f)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    0f to Color.Transparent, .09f to Color.White,
+                                    .91f to Color.White, 1f to Color.Transparent,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Transparent, .08f to Color.White,
+                                    .92f to Color.White, 1f to Color.Transparent,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        },
+                )
+            }
+            Spacer(Modifier.height(22.dp))
+            Text(
+                text = "Ainda não há atividades\npor aqui",
+                color = Color(0xFFF7F5F6),
+                fontSize = 24.sp,
+                lineHeight = 29.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(13.dp))
+            Canvas(Modifier.width(68.dp).height(10.dp)) {
+                val curve = Path().apply {
+                    moveTo(0f, size.height * .80f)
+                    quadraticTo(size.width * .55f, -size.height * .18f, size.width, size.height * .27f)
+                }
+                drawPath(curve, color = ChatOrange, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+            }
+            Spacer(Modifier.height(15.dp))
+            Text(
+                text = "Quando alguém curtir ou comentar seus vídeos, tudo vai aparecer aqui.",
+                color = Color(0xFFB9B9C1),
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth(),
+            )
+        }
+    }
 }
 
 @Composable
