@@ -274,7 +274,7 @@ fun VideoSearchScreen(
     var selectedVideoId by remember(accountId) { mutableStateOf<String?>(null) }
     var result by remember(accountId) { mutableStateOf<VideoTopicSearchResult?>(null) }
     var loading by remember(accountId) { mutableStateOf(false) }
-    var error by remember(accountId) { mutableStateOf<String?>(null) }
+    var error by remember(accountId) { mutableStateOf<SearchEmptyReason?>(null) }
     var editing by rememberSaveable(accountId) { mutableStateOf(true) }
     val gridState = rememberLazyGridState()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -314,9 +314,19 @@ fun VideoSearchScreen(
             gridState.scrollToItem(0)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             result = null
-            error = "Não foi possível pesquisar agora. Verifique sua conexão e tente novamente."
+            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val connected = runCatching {
+                manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
+                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            }.getOrNull()
+            error = when ((failure as? com.afilishop.app.data.VideoSearchFailure)?.kind) {
+                com.afilishop.app.data.VideoSearchFailureKind.SESSION -> SearchEmptyReason.SESSION
+                com.afilishop.app.data.VideoSearchFailureKind.INVALID_QUERY -> SearchEmptyReason.INVALID
+                com.afilishop.app.data.VideoSearchFailureKind.SERVER -> SearchEmptyReason.SERVER
+                null -> if (connected == false && manager != null) SearchEmptyReason.OFFLINE else SearchEmptyReason.SERVER
+            }
         } finally {
             loading = false
         }
@@ -441,10 +451,34 @@ fun VideoSearchScreen(
             }
             when {
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = accent) }
-                error != null -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text(error.orEmpty())
-                    TextButton(onClick = { submit(submitted) }) { Text("Tentar novamente", color = accent) }
-                }
+                error != null -> SearchEmptyPanel(
+                    query = submitted,
+                    reason = error ?: SearchEmptyReason.SERVER,
+                    onRetry = { error = null; loading = true; requestVersion++ },
+                    onEdit = { editing = true; focusRequester.requestFocus(); keyboard?.show() },
+                    onLogin = onLogin,
+                )
+                currentResult != null && when (selectedTab) {
+                    1 -> currentResult.videos.isEmpty()
+                    2 -> currentResult.creators.isEmpty()
+                    else -> currentResult.videos.isEmpty() && currentResult.creators.isEmpty()
+                } -> SearchEmptyPanel(
+                    query = submitted,
+                    reason = when (selectedTab) {
+                        1 -> SearchEmptyReason.NO_VIDEOS
+                        2 -> SearchEmptyReason.NO_CREATORS
+                        else -> SearchEmptyReason.NO_RESULTS
+                    },
+                    onRetry = { requestVersion++ },
+                    onEdit = { editing = true; focusRequester.requestFocus(); keyboard?.show() },
+                    onLogin = onLogin,
+                    alternativeTab = when {
+                        selectedTab == 1 && currentResult.creators.isNotEmpty() -> "Ver criadores"
+                        selectedTab == 2 && currentResult.videos.isNotEmpty() -> "Ver vídeos"
+                        else -> null
+                    },
+                    onAlternative = { selectedTab = if (selectedTab == 1) 2 else 1 },
+                )
                 currentResult != null -> LazyVerticalGrid(
                     columns = GridCells.Fixed(2), state = gridState,
                     contentPadding = PaddingValues(8.dp),
@@ -460,14 +494,14 @@ fun VideoSearchScreen(
                         creators.forEach { creator ->
                             item(key = "creator-${creator.id}", span = { GridItemSpan(maxLineSpan) }) {
                                 Row(Modifier.fillMaxWidth().clickable { onProfile(creator.id) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    val avatar = currentResult.videos.firstOrNull { it.userId == creator.id }?.profile?.avatarUrl
+                                    val avatar = creator.avatarUrl ?: currentResult.videos.firstOrNull { it.userId == creator.id }?.profile?.avatarUrl
                                     Box(Modifier.size(44.dp).clip(CircleShape).background(foreground.copy(alpha = .1f)), contentAlignment = Alignment.Center) {
                                         if (avatar.isNullOrBlank()) Icon(Icons.Default.Person, null, tint = foreground)
                                         else AsyncImage(model = avatar, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     }
                                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                         Text(creator.displayName ?: "Criador", fontWeight = FontWeight.SemiBold)
-                                        Text("${creator.videoCount} vídeos relacionados", style = MaterialTheme.typography.bodySmall, color = foreground.copy(alpha = .6f))
+                                        if (creator.videoCount > 0) Text("${creator.videoCount} vídeos relacionados", style = MaterialTheme.typography.bodySmall, color = foreground.copy(alpha = .6f))
                                     }
                                     Text("Ver perfil", color = accent, style = MaterialTheme.typography.labelMedium)
                                 }
@@ -487,11 +521,6 @@ fun VideoSearchScreen(
                                 Text(video.caption.orEmpty().ifBlank { video.productTitle ?: "Vídeo AfiliShop" }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                                 Text(video.profile?.displayName ?: "Criador", maxLines = 1, overflow = TextOverflow.Ellipsis, color = foreground.copy(alpha = .6f), style = MaterialTheme.typography.labelSmall)
                             }
-                        }
-                    }
-                    if ((selectedTab == 2 && currentResult.creators.isEmpty()) || (selectedTab != 2 && currentResult.videos.isEmpty())) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Text(if (selectedTab == 2) "Nenhum criador encontrado." else "Nenhum vídeo encontrado para “$submitted”.", modifier = Modifier.padding(24.dp), color = foreground.copy(alpha = .7f))
                         }
                     }
                 }

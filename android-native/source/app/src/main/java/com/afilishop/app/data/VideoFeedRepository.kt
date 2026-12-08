@@ -27,10 +27,14 @@ import kotlinx.serialization.json.Json
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
+enum class VideoSearchFailureKind { SESSION, SERVER, INVALID_QUERY }
+class VideoSearchFailure(val kind: VideoSearchFailureKind) : IllegalStateException(kind.name)
+
 @Serializable
 data class VideoTopicCreator(
     val id: String,
     @SerialName("display_name") val displayName: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
     val videoCount: Int = 0,
 )
 
@@ -77,14 +81,18 @@ class VideoFeedRepository(context: Context) {
         val normalized = query.trim().take(120)
         require(normalized.length >= 2) { "Digite pelo menos duas letras." }
         val token = SessionStore(appContext).read()?.accessToken
-            ?: error("Entre na sua conta para pesquisar vídeos.")
+            ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-search") {
             bearerAuth(token)
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject { put("query", normalized) })
         }
-        if (response.status.value == 401) error("Sua sessão precisa ser renovada. Entre novamente.")
-        if (response.status.value !in 200..299) error("Não foi possível pesquisar agora. Tente novamente.")
+        when (response.status.value) {
+            401, 403 -> throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+            400, 422 -> throw VideoSearchFailure(VideoSearchFailureKind.INVALID_QUERY)
+            in 200..299 -> Unit
+            else -> throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
+        }
         val result = response.body<VideoTopicSearchResult>()
         return result.copy(videos = attachCachedProducts(attachRemoteRelations(result.videos.distinctBy { it.id })))
     }
