@@ -14,10 +14,32 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+
+@Serializable
+data class VideoTopicCreator(
+    val id: String,
+    @SerialName("display_name") val displayName: String? = null,
+    val videoCount: Int = 0,
+)
+
+@Serializable
+data class VideoTopicSearchResult(
+    val videos: List<SocialVideo> = emptyList(),
+    val creators: List<VideoTopicCreator> = emptyList(),
+    val semantic: Boolean = false,
+)
 
 class VideoFeedRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -48,6 +70,23 @@ class VideoFeedRepository(context: Context) {
             )
         }
         expectSuccess = false
+    }
+
+    /** Search is authenticated and uses the same Lovable ranking as the web feed. */
+    suspend fun searchVideoTopics(query: String): VideoTopicSearchResult {
+        val normalized = query.trim().take(120)
+        require(normalized.length >= 2) { "Digite pelo menos duas letras." }
+        val token = SessionStore(appContext).read()?.accessToken
+            ?: error("Entre na sua conta para pesquisar vídeos.")
+        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-search") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("query", normalized) })
+        }
+        if (response.status.value == 401) error("Sua sessão precisa ser renovada. Entre novamente.")
+        if (response.status.value !in 200..299) error("Não foi possível pesquisar agora. Tente novamente.")
+        val result = response.body<VideoTopicSearchResult>()
+        return result.copy(videos = attachCachedProducts(attachRemoteRelations(result.videos.distinctBy { it.id })))
     }
 
     suspend fun loadVideoById(videoId: String, creatorUserId: String? = null): SocialVideo? =
