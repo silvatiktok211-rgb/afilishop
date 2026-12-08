@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,6 +46,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.PushPin
@@ -109,11 +111,15 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 
-private val ChatOrange = Color(0xFFFF6A00)
-private val ChatBlack = Color(0xFF100F10)
-private val ChatSurface = Color(0xFF111318)
-private val ChatSurfaceSoft = Color(0xFF242123)
-private val ChatMuted = Color(0xFFA7ABB3)
+private val ChatOrange = Color(0xFFFF7A1A)
+private val ChatBlack = Color(0xFF0B0B0F)
+private val ChatSurface = Color(0xFF1E1E24)
+private val ChatSurfaceSoft = ChatSurface
+private val ChatMuted = Color(0xFF9A9AA3)
+private val ChatBorder = Color(0xFF2A2A32)
+private val ChatPinned = Color(0xFF3A241A)
+private val ChatGradient = Brush.horizontalGradient(listOf(Color(0xFFFF8A00), Color(0xFFFF6A00)))
+private val ChatCardShape = RoundedCornerShape(20.dp)
 
 internal enum class CommunityTab { ALL, UNREAD, REQUESTS }
 
@@ -131,9 +137,9 @@ fun CommunityAccessScreen(
         containerColor = ChatBlack,
         topBar = {
             TopAppBar(
-                modifier = Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF472B1C), ChatBlack, Color(0xFF211916)))),
+                modifier = Modifier.background(ChatBlack),
                 windowInsets = WindowInsets(0, 0, 0, 0),
-                title = { Text("Mensagens", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall) },
+                title = { Text("Mensagens", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 34.sp)) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
         },
@@ -403,33 +409,27 @@ fun CommunityScreen(
         containerColor = ChatBlack,
         topBar = {
             TopAppBar(
-                modifier = Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF472B1C), ChatBlack, Color(0xFF211916)))),
+                modifier = Modifier.background(ChatBlack),
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
                     Text(
                         "Mensagens",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 34.sp),
                     )
                 },
                 actions = {
-                    Surface(
-                        onClick = { showNewMessage = true },
-                        shape = RoundedCornerShape(13.dp),
-                        color = ChatSurfaceSoft,
-                        modifier = Modifier
-                            .padding(end = 10.dp)
-                            .size(42.dp),
+                    Box(
+                        modifier = Modifier.padding(end = 14.dp)
+                            .size(width = 64.dp, height = 44.dp)
+                            .clip(CircleShape)
+                            .background(ChatGradient)
+                            .clickable { showNewMessage = true },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = "Nova mensagem",
-                                tint = ChatOrange,
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
+                        Icon(Icons.Default.Edit, contentDescription = "Nova mensagem",
+                            tint = Color.Black, modifier = Modifier.size(22.dp))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
@@ -451,13 +451,14 @@ fun CommunityScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Default.Search, null, tint = ChatMuted) },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
                 placeholder = { Text("Pesquisar conversas...", color = ChatMuted) },
                 shape = CircleShape,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = ChatSurfaceSoft,
                     unfocusedContainerColor = ChatSurfaceSoft,
                     focusedBorderColor = ChatOrange,
-                    unfocusedBorderColor = Color(0xFF30343C),
+                    unfocusedBorderColor = ChatBorder,
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
                     cursorColor = ChatOrange,
@@ -505,7 +506,8 @@ fun CommunityScreen(
 
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(filtered, key = { it.id }) { conversation ->
                         ConversationRow(
@@ -549,18 +551,19 @@ private fun ChatFilterChip(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) Color(0xFF944417) else ChatSurfaceSoft)
+            .clip(CircleShape)
+            .then(if (selected) Modifier.background(ChatGradient) else Modifier.background(ChatSurface).border(1.dp, ChatBorder, CircleShape))
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 9.dp),
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             text,
             color = Color.White,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+            fontWeight = FontWeight.SemiBold,
         )
         if (count > 0) {
             Box(
@@ -600,21 +603,21 @@ internal fun ConversationRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(ChatCardShape)
             .then(if (conversation.pinned) Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(Brush.horizontalGradient(listOf(Color(0xFF392A24), Color(0xFF211A18))))
-                .border(1.dp, Color(0xFF70503B), RoundedCornerShape(16.dp)) else Modifier)
+                .background(Brush.horizontalGradient(listOf(ChatPinned, Color(0xFF251A18))))
+                .border(1.dp, ChatOrange.copy(alpha = .35f), ChatCardShape)
+                else Modifier.background(ChatSurface))
             .testTag("conversation-row-" + conversation.id)
             .combinedClickable(
                 onClick = { if (!requestMode) onOpen() },
                 onLongClick = onLongPress,
             )
-            .padding(horizontal = 10.dp, vertical = 11.dp),
+            .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(modifier = Modifier.size(54.dp)) {
+        Box(modifier = Modifier.size(56.dp)) {
             ProfileFrameAvatar(
                 userId = profile?.id,
                 avatarUrl = profile?.avatarUrl,
@@ -638,38 +641,36 @@ internal fun ConversationRow(
 
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (conversation.pinned) {
-                    Icon(
-                        Icons.Default.PushPin,
-                        null,
-                        tint = ChatOrange,
-                        modifier = Modifier.size(14.dp),
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (conversation.pinned) {
+                        Icon(Icons.Default.PushPin, "Conversa fixada", tint = ChatOrange, modifier = Modifier.size(14.dp))
+                    }
+                    Text(
+                        profile?.displayName ?: "Usuário AfiliShop",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).testTag("conversation-name-" + conversation.id),
                     )
+                    if (profile?.isVerified == true) {
+                        Box(Modifier.size(15.dp).clip(CircleShape).background(ChatOrange), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Check, "Conta verificada", tint = Color.White, modifier = Modifier.size(11.dp))
+                        }
+                    }
                 }
-                Text(
-                    profile?.displayName ?: "Usuário AfiliShop",
-                    color = Color.White,
-                    fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = if (conversation.pinned) 5.dp else 0.dp)
-                        .testTag("conversation-name-" + conversation.id),
-                )
                 if (profile?.isVerified == true) {
-                    Icon(
-                        Icons.Default.Verified,
-                        contentDescription = "Conta verificada",
-                        tint = ChatOrange,
-                        modifier = Modifier.padding(start = 5.dp).size(17.dp),
-                    )
+                    Icon(Icons.Default.Verified, null, tint = ChatOrange, modifier = Modifier.padding(start = 6.dp).size(16.dp))
                 }
                 Text(
                     communityTimeAgo(conversation.lastMessageAt),
-                    modifier = Modifier.padding(start = 8.dp).testTag("conversation-time-" + conversation.id),
+                    modifier = Modifier.padding(start = 7.dp).testTag("conversation-time-" + conversation.id),
                     maxLines = 1,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (unread) ChatOrange else ChatMuted,
-                    fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
+                    fontSize = 12.sp,
+                    color = ChatMuted,
+                    fontWeight = FontWeight.Normal,
                 )
             }
 
@@ -685,8 +686,8 @@ internal fun ConversationRow(
                     } else {
                         conversation.lastMessagePreview ?: "Toque para abrir"
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (unread) Color.White else ChatMuted,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 19.sp),
+                    color = ChatMuted,
                     fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -896,14 +897,18 @@ private fun ActivityEmptyState(modifier: Modifier = Modifier) {
 
 @Composable
 private fun ActivityInboxRow(title: String, preview: String, time: String?, unread: Int, cover: String?, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        AsyncImage(com.afilishop.app.R.drawable.activity_astronaut, null, Modifier.size(46.dp).clip(CircleShape))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold)
-            Text(preview, color = ChatMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp)
+        .clip(ChatCardShape).background(ChatSurface).clickable(onClick = open).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(ChatGradient), contentAlignment = Alignment.Center) {
+            AsyncImage(com.afilishop.app.R.drawable.activity_astronaut, null,
+                Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
         }
-        Column(horizontalAlignment = Alignment.End) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(preview, color = ChatMuted, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (!time.isNullOrBlank() || unread > 0) Column(horizontalAlignment = Alignment.End) {
             Text(communityTimeAgo(time), color = ChatMuted, style = MaterialTheme.typography.labelSmall)
             if (unread > 0) Text(unread.toString(), Modifier.background(ChatOrange, CircleShape).padding(horizontal = 6.dp), color = Color.Black)
         }
