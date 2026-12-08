@@ -22,6 +22,9 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -165,21 +168,33 @@ class CommunityRepository(context: Context) {
         }
     }
 
-    suspend fun loadConversations(): List<CommunityConversation> {
-        if (!configured) return emptyList()
-        val session = sessionStore.read() ?: return emptyList()
-        val userId = session.user?.id ?: return emptyList()
+    suspend fun loadConversations(): List<CommunityConversation> =
+        loadConversationsOrNull() ?: emptyList()
+
+    // null means a failed/unavailable refresh; an empty list is a successful result.
+    suspend fun loadConversationsOrNull(expectedUserId: String? = null): List<CommunityConversation>? {
+        if (!configured) return null
+        val session = sessionStore.read() ?: return null
+        val userId = session.user?.id ?: return null
+        if (expectedUserId != null && expectedUserId != userId) return null
         val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
 
-        val rows = runCatching {
-            val asA = getConversations(select, "user_a", userId, session.accessToken)
-            val asB = getConversations(select, "user_b", userId, session.accessToken)
-            (asA + asB).distinctBy { it.id }
-        }.getOrElse { emptyList() }
+        val rows = try {
+            coroutineScope {
+                val asA = async { getConversations(select, "user_a", userId, session.accessToken) }
+                val asB = async { getConversations(select, "user_b", userId, session.accessToken) }
+                (asA.await() + asB.await()).distinctBy { it.id }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
 
         if (rows.isEmpty()) return emptyList()
         val otherIds = rows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
         val profiles = loadChatProfiles(otherIds, session.accessToken).associateBy { it.id }
+        if (currentUserId() != userId) return null
 
         return rows.map { row ->
             val isA = row.userA == userId
@@ -530,7 +545,8 @@ class CommunityRepository(context: Context) {
             url.parameters.append("order", "last_message_at.desc")
             url.parameters.append("limit", "100")
         }
-        return if (response.status.value in 200..299) response.body() else emptyList()
+        check(response.status.value in 200..299) { "Falha ao atualizar conversas" }
+        return response.body()
     }
 
     private suspend fun loadChatProfiles(ids: List<String>, token: String): List<CommunityProfile> {
