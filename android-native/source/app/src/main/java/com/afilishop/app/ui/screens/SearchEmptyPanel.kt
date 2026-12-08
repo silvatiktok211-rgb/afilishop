@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -67,40 +69,56 @@ internal fun SearchEmptyPanel(
     }
     val canEdit = reason in setOf(SearchEmptyReason.NO_RESULTS, SearchEmptyReason.NO_VIDEOS, SearchEmptyReason.NO_CREATORS, SearchEmptyReason.INVALID)
     val shape = RoundedCornerShape(20.dp)
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Image(painterResource(R.drawable.activity_astronaut), contentDescription = "Astronauta AfiliShop",
-            modifier = Modifier.fillMaxWidth(.72f).heightIn(max = 200.dp).aspectRatio(1f))
-        Text(title, color = text, fontSize = 23.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        Text(description, color = muted, fontSize = 14.sp, textAlign = TextAlign.Center)
-        PremiumActionButton(
-            label = when { reason == SearchEmptyReason.SESSION -> "Entrar"; canEdit -> "Pesquisar novamente"; else -> "Tentar novamente" },
-            onClick = when { reason == SearchEmptyReason.SESSION -> onLogin; canEdit -> onEdit; else -> onRetry },
-            modifier = Modifier.fillMaxWidth(), dark = dark, primary = true,
-            icon = if (canEdit) Icons.Default.Search else Icons.Default.Refresh,
-        )
-        alternativeTab?.let { PremiumActionButton(it, onAlternative, Modifier.fillMaxWidth(), dark = dark) }
-        if (canEdit) {
-            Column(Modifier.fillMaxWidth().clip(shape)
-                .background(Brush.verticalGradient(if (dark) listOf(Color(0xFF242228), Color(0xFF15171D)) else listOf(Color.White, Color(0xFFF2F3F5))))
-                .border(1.dp, accent.copy(alpha = .38f), shape).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Lightbulb, null, tint = accent)
-                    Text("Dicas de pesquisa", color = text, fontWeight = FontWeight.Bold)
-                }
-                val tips = listOf(Icons.Default.Search to "Confira a escrita do termo.",
-                    Icons.Default.Tune to "Use palavras mais simples.", Icons.Default.Tag to "Tente hashtags ou nomes relacionados.")
-                tips.forEachIndexed { i, (icon, tip) ->
-                    if (i != 0) HorizontalDivider(color = muted.copy(alpha = .18f))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(icon, null, Modifier.size(21.dp), tint = accent)
-                        Text(tip, color = muted, fontSize = 13.sp)
+    val illustration = when (reason) {
+        SearchEmptyReason.NO_RESULTS -> R.drawable.search_astronaut_empty
+        SearchEmptyReason.NO_VIDEOS -> R.drawable.search_astronaut_video
+        SearchEmptyReason.NO_CREATORS, SearchEmptyReason.INVALID -> R.drawable.search_astronaut_detective
+        SearchEmptyReason.OFFLINE -> R.drawable.search_astronaut_offline
+        SearchEmptyReason.SERVER, SearchEmptyReason.SESSION -> R.drawable.activity_astronaut
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val illustrationHeight = (maxHeight * .38f).coerceIn(108.dp, 224.dp)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Image(
+                painter = painterResource(illustration),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(.90f)
+                    .height(illustrationHeight).clip(RoundedCornerShape(18.dp))
+                    .testTag("search-illustration-${reason.name}"),
+            )
+            Text(title, color = text, fontSize = 23.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(description, color = muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+            PremiumActionButton(
+                label = when { reason == SearchEmptyReason.SESSION -> "Entrar"; canEdit -> "Pesquisar novamente"; else -> "Tentar novamente" },
+                onClick = when { reason == SearchEmptyReason.SESSION -> onLogin; canEdit -> onEdit; else -> onRetry },
+                modifier = Modifier.fillMaxWidth(), dark = dark, primary = true,
+                icon = if (canEdit) Icons.Default.Search else Icons.Default.Refresh,
+            )
+            alternativeTab?.let { PremiumActionButton(it, onAlternative, Modifier.fillMaxWidth(), dark = dark) }
+            if (canEdit) {
+                Column(Modifier.fillMaxWidth().clip(shape)
+                    .background(Brush.verticalGradient(if (dark) listOf(Color(0xFF242228), Color(0xFF15171D)) else listOf(Color.White, Color(0xFFF2F3F5))))
+                    .border(1.dp, accent.copy(alpha = .38f), shape).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Lightbulb, null, tint = accent)
+                        Text("Dicas de pesquisa", color = text, fontWeight = FontWeight.Bold)
+                    }
+                    val tips = listOf(Icons.Default.Search to "Confira a escrita do termo.",
+                        Icons.Default.Tune to "Use palavras mais simples.", Icons.Default.Tag to "Tente hashtags ou nomes relacionados.")
+                    tips.forEachIndexed { i, (icon, tip) ->
+                        if (i != 0) HorizontalDivider(color = muted.copy(alpha = .18f))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(icon, null, Modifier.size(21.dp), tint = accent)
+                            Text(tip, color = muted, fontSize = 13.sp)
+                        }
                     }
                 }
             }
         }
     }
-}
+    }
