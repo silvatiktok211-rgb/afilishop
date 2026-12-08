@@ -8,6 +8,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -213,6 +216,15 @@ private val ConversationLine: Color
 private val ConversationText: Color
     @Composable get() = MaterialTheme.colorScheme.onBackground
 
+/** Keep confirmed receipts when a concurrent refresh returns an older snapshot. */
+private fun mergeReceiptSnapshot(previous: List<CommunityMessage>, fresh: List<CommunityMessage>): List<CommunityMessage> {
+    val byId = previous.associateBy { it.id }
+    return fresh.map { message ->
+        val old = byId[message.id]
+        message.copy(readAt = message.readAt ?: old?.readAt, deliveredAt = message.deliveredAt ?: old?.deliveredAt)
+    }
+}
+
 private val ChatEmojis = listOf("❤️", "😂", "🔥", "👍", "😮", "😢")
 
 private fun mergeChatMessageFast(
@@ -221,9 +233,14 @@ private fun mergeChatMessageFast(
 ): List<CommunityMessage> {
     val sameIndex = existing.indexOfFirst { it.id == incoming.id }
     if (sameIndex >= 0) {
-        if (existing[sameIndex] == incoming) return existing
+        val previous = existing[sameIndex]
+        val confirmed = incoming.copy(
+            readAt = incoming.readAt ?: previous.readAt,
+            deliveredAt = incoming.deliveredAt ?: previous.deliveredAt,
+        )
+        if (previous == confirmed) return existing
         val copy = existing.toMutableList()
-        copy[sameIndex] = incoming
+        copy[sameIndex] = confirmed
         val previousTime = copy.getOrNull(sameIndex - 1)?.createdAt.orEmpty()
         val currentTime = incoming.createdAt.orEmpty()
         val nextTime = copy.getOrNull(sameIndex + 1)?.createdAt.orEmpty()
@@ -579,7 +596,6 @@ private fun ConversationContent(
             // Presence must never block the chat's first frame.
             launch { repository.touchLastSeen() }
             repository.markOpened(activeViewerId, conversationId)
-            launch { repository.markRead(conversationId) }
 
             messagesLoadFailed = false
             messagesLoadError = null
@@ -623,13 +639,11 @@ private fun ConversationContent(
             messagesLoadError = loadedMessages.exceptionOrNull()?.let { backendFailureMessage(it, "mensagens") }
             loadedMessages.onSuccess { loaded ->
                 val localPending = messages.filter { it.id.startsWith("local-") }
-                messages = (loaded + localPending).distinctBy { it.id }.sortedBy { it.createdAt.orEmpty() }
+                messages = mergeReceiptSnapshot(messages, (loaded + localPending).distinctBy { it.id }).sortedBy { it.createdAt.orEmpty() }
             }
             loading = false
 
-            if (messages.any { it.senderId != activeViewerId && it.readAt == null }) {
-                launch { repository.markRead(conversationId) }
-            }
+
 
             // Realtime entrega novas mensagens assim que o Supabase confirmar o INSERT.
             // O fallback de 30 s existe só para autocorreção após perda/reconexão de rede.
@@ -669,12 +683,7 @@ private fun ConversationContent(
                             mergeChatMessageFast(withoutMatchingOptimistic, incoming)
                         }
 
-                        if (incoming.deletedAt == null &&
-                            incoming.senderId != activeViewerId &&
-                            incoming.readAt == null
-                        ) {
-                            launch { repository.markRead(conversationId) }
-                        }
+
                     }
             }
 
@@ -699,14 +708,11 @@ private fun ConversationContent(
                 messagesLoadError = freshResult.exceptionOrNull()?.let { backendFailureMessage(it, "mensagens") }
                 val freshMessages = freshResult.getOrElse { messages.filterNot { it.id.startsWith("local-") } }
                 val pendingLocal = messages.filter { it.id.startsWith("local-") }
-                val mergedMessages = (freshMessages + pendingLocal)
-                    .distinctBy { it.id }
+                val mergedMessages = mergeReceiptSnapshot(messages, (freshMessages + pendingLocal).distinctBy { it.id })
                     .sortedBy { it.createdAt.orEmpty() }
                 if (mergedMessages != messages) {
                     messages = mergedMessages
-                    if (freshMessages.any { it.senderId != activeViewerId && it.readAt == null }) {
-                        launch { repository.markRead(conversationId) }
-                    }
+
                 }
 
                 repository.loadConversation(conversationId)?.let { conversation = it }
@@ -802,6 +808,52 @@ private fun ConversationContent(
 
     LaunchedEffect(otherId) {
         blocked = otherId?.let { repository.isUserBlocked(it) } ?: false
+    }
+
+    // Delivery requires the recipient's client to receive the record. Reading
+    // requires the message to be visible while this conversation is foregrounded.
+    val receiptAllowed = userId != null && conversation != null && !blocked && !safetyLocked
+    val latestReceiptMessages by rememberUpdatedState(clearedMessages)
+    val latestSearchMode by rememberUpdatedState(searchMode || searchQuery.isNotBlank())
+    LaunchedEffect(viewerId, conversationId, receiptAllowed, lifecycleOwner) {
+        if (!receiptAllowed) return@LaunchedEffect
+        val recipient = userId ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val deliveryRetry = mutableMapOf<String, Long>()
+            val readRetry = mutableMapOf<String, Long>()
+            while (true) {
+                val now = SystemClock.elapsedRealtime()
+                val received = latestReceiptMessages.filter { it.senderId != recipient && it.deletedAt == null && !it.id.startsWith("local-") }
+                val deliverIds = received.filter {
+                    it.deliveredAt == null && it.readAt == null && now >= (deliveryRetry[it.id] ?: 0L)
+                }.map { it.id }
+                if (deliverIds.isNotEmpty()) {
+                    deliverIds.forEach { deliveryRetry[it] = now + 3_000L }
+                    repository.acknowledgeChatMessages(conversationId, deliverIds, false).forEach { receipt ->
+                        messages = mergeChatMessageFast(messages, receipt)
+                    }
+                }
+                if (!latestSearchMode) {
+                    val layout = listState.layoutInfo
+                    val visible = layout.visibleItemsInfo.filter { item ->
+                        val shown = minOf(item.offset + item.size, layout.viewportEndOffset) -
+                            maxOf(item.offset, layout.viewportStartOffset)
+                        shown > 0 && shown >= minOf(item.size, layout.viewportEndOffset - layout.viewportStartOffset) * .55f
+                    }.mapNotNull { it.key as? String }.toSet()
+                    val readIds = latestReceiptMessages.filter {
+                        it.id in visible && it.senderId != recipient && it.deletedAt == null &&
+                            it.readAt == null && now >= (readRetry[it.id] ?: 0L)
+                    }.map { it.id }
+                    if (readIds.isNotEmpty()) {
+                        readIds.forEach { readRetry[it] = now + 3_000L }
+                        repository.acknowledgeChatMessages(conversationId, readIds, true).forEach { receipt ->
+                            messages = mergeChatMessageFast(messages, receipt)
+                        }
+                    }
+                }
+                delay(400L)
+            }
+        }
     }
 
     LaunchedEffect(safetyLocked) {
@@ -1458,34 +1510,61 @@ private fun MessageMetadata(message: CommunityMessage, own: Boolean, modifier: M
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
         Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
-        if (own) {
-            val read = message.readAt != null
-            val delivered = message.deliveredAt != null
-            val tint = if (read) Color(0xFF8BD8FF) else Color(0xFFF4DDD0)
-            val description = when {
-                read -> "Visualizada"
-                delivered -> "Entregue, não visualizada"
-                else -> "Ainda sem confirmação de entrega"
+        if (own) AnimatedMessageReceipt(message)
+    }
+}
+
+/** A one-shot animation for actual status changes, never a timed simulation of reading. */
+@Composable
+private fun AnimatedMessageReceipt(message: CommunityMessage) {
+    val stage = when {
+        message.readAt != null -> 3
+        message.deliveredAt != null -> 2
+        !message.id.startsWith("local-") -> 1
+        else -> 0
+    }
+    var previousStage by remember(message.id) { mutableIntStateOf(stage) }
+    val progress = remember(message.id) { Animatable(1f) }
+    LaunchedEffect(stage) {
+        if (stage != previousStage) {
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+            previousStage = stage
+        }
+    }
+    val description = when (stage) {
+        3 -> "Visualizada"
+        2 -> "Entregue, não visualizada"
+        1 -> "Enviada, aguardando entrega"
+        else -> "Enviando"
+    }
+    Canvas(Modifier.size(width = 19.dp, height = 13.dp).semantics { contentDescription = description }) {
+        val p = progress.value
+        val white = Color(0xFFF4E9E1)
+        val blue = Color(0xFF35C8FF)
+        val oldColor = if (previousStage == 3) blue else white
+        val tint = androidx.compose.ui.graphics.lerp(oldColor, if (stage == 3) blue else white, p)
+        val stroke = 1.65.dp.toPx()
+        val pulse = if (stage == 3 && previousStage != 3) kotlin.math.sin(Math.PI * p).toFloat() else 0f
+        fun check(x: Float, alpha: Float) {
+            val start = Offset(size.width * x, size.height * .53f)
+            val middle = Offset(size.width * (x + .17f), size.height * .79f)
+            val end = Offset(size.width * (x + .48f), size.height * .25f)
+            val c = tint.copy(alpha = alpha)
+            if (pulse > 0f) {
+                drawLine(blue.copy(alpha = .17f * pulse), start, middle, stroke * 2.7f, StrokeCap.Round)
+                drawLine(blue.copy(alpha = .17f * pulse), middle, end, stroke * 2.7f, StrokeCap.Round)
             }
-            Canvas(
-                Modifier
-                    .size(width = 19.dp, height = 13.dp)
-                    .semantics { contentDescription = description },
-            ) {
-                val stroke = 1.65.dp.toPx()
-                fun check(x: Float) {
-                    drawLine(tint, Offset(size.width * x, size.height * 0.53f),
-                        Offset(size.width * (x + 0.17f), size.height * 0.79f), stroke, StrokeCap.Round)
-                    drawLine(tint, Offset(size.width * (x + 0.17f), size.height * 0.79f),
-                        Offset(size.width * (x + 0.48f), size.height * 0.25f), stroke, StrokeCap.Round)
-                }
-                when {
-                    read -> { check(0.08f); check(0.47f) }
-                    delivered -> check(0.42f)
-                    else -> drawCircle(tint, radius = 1.8.dp.toPx(),
-                        center = Offset(size.width * 0.78f, size.height * 0.55f))
-                }
+            drawLine(c, start, middle, stroke, StrokeCap.Round)
+            drawLine(c, middle, end, stroke, StrokeCap.Round)
+        }
+        when {
+            stage >= 2 -> {
+                check(.08f, if (previousStage == 0) p else 1f)
+                check(.47f, if (previousStage < 2) p else 1f)
             }
+            stage == 1 -> check(.42f, if (previousStage == 0) p else 1f)
+            else -> drawCircle(white.copy(alpha = .7f), radius = 1.8.dp.toPx(), center = Offset(size.width * .78f, size.height * .55f))
         }
     }
 }
