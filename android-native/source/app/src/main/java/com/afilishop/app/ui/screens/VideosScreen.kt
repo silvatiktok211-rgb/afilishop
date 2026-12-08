@@ -1205,6 +1205,7 @@ private fun VideoFeedItem(
     val shares = countOverride?.sharesCount ?: video.sharesCount
     val views = countOverride?.viewsCount ?: video.viewsCount
     var paused by remember(video.id) { mutableStateOf(false) }
+    var timelineScrubbing by remember(video.id) { mutableStateOf(false) }
     var showAudioPanel by remember(video.id) { mutableStateOf(false) }
     var pausedBeforeAudio by remember(video.id) { mutableStateOf(false) }
     if (showAudioPanel && isActive) {
@@ -1258,7 +1259,7 @@ private fun VideoFeedItem(
     val currentIsForeground by rememberUpdatedState(isAppForeground)
     val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
-    val currentAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled && photoAlbum == null)
+    val currentAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled && photoAlbum == null && !timelineScrubbing)
     val isOwner = state.user?.id != null && state.user?.id == video.userId
     val hasProduct = !video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank()
     val productImage = video.productImage ?: video.product?.imageUrl
@@ -1280,9 +1281,9 @@ private fun VideoFeedItem(
             pictureInPicturePlayback = false
         }
     }
-    LaunchedEffect(paused, isActive, isAppForeground, backgroundAudioEnabled, pictureInPicturePlayback) {
+    LaunchedEffect(paused, isActive, isAppForeground, backgroundAudioEnabled, pictureInPicturePlayback, timelineScrubbing) {
         val canPlayOutsideForeground = backgroundAudioEnabled || pictureInPicturePlayback
-        if (isActive && !paused && (isAppForeground || canPlayOutsideForeground)) player.play() else player.pause()
+        if (isActive && !paused && !timelineScrubbing && (isAppForeground || canPlayOutsideForeground)) player.play() else player.pause()
     }
     LaunchedEffect(isAppForeground) {
         if (isAppForeground) {
@@ -2092,6 +2093,15 @@ private fun VideoFeedItem(
                     )
                 }
             }
+        }
+        // Topmost, narrow hit area above the bottom navigation: seek gestures
+        // never go through to the pause/like layer under the video.
+        if (photoAlbum == null && isActive && isAppForeground && !playbackError && !cleanScreen && !pictureInPicturePlayback) {
+            FeedPlaybackTimeline(
+                player = player,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                onScrubbingChanged = { timelineScrubbing = it },
+            )
         }
     }
 }
