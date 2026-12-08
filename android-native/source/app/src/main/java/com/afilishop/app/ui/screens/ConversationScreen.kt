@@ -167,6 +167,10 @@ fun ConversationScreen(
     }
 
     var currentUserId by remember { mutableStateOf<String?>(null) }
+    var appearance by remember(currentUserId, conversationId) {
+        mutableStateOf(currentUserId?.let { ConversationAppearance.read(context, it, conversationId) } ?: ConversationAppearance())
+    }
+    var showThemePicker by remember(currentUserId, conversationId) { mutableStateOf(false) }
     var conversation by remember { mutableStateOf<CommunityConversation?>(null) }
     var messages by remember { mutableStateOf<List<CommunityMessage>>(emptyList()) }
     var content by remember { mutableStateOf("") }
@@ -406,6 +410,23 @@ fun ConversationScreen(
         moderationNow = System.currentTimeMillis()
     }
 
+    if (showThemePicker) {
+        val owner = currentUserId
+        if (owner != null) {
+            ConversationThemeDialog(
+                current = appearance,
+                onDismiss = { showThemePicker = false },
+                onApply = { selected ->
+                    if (currentUserId == owner) {
+                        selected.save(context, owner, conversationId)
+                        appearance = selected
+                    }
+                    showThemePicker = false
+                },
+            )
+        }
+    }
+
     val userId = currentUserId
     val otherId = userId?.let { conversation?.otherUserId(it) }
     val other = conversation?.otherProfile
@@ -510,6 +531,12 @@ fun ConversationScreen(
                             ChatMenuItem(Icons.Default.Person, "Ver perfil") {
                                 menuExpanded = false
                                 otherId?.let(onProfile)
+                            }
+                            if (currentUserId != null) {
+                                ChatMenuItem(Icons.Default.Image, "Tema da conversa") {
+                                    menuExpanded = false
+                                    showThemePicker = true
+                                }
                             }
                             ChatMenuItem(Icons.Default.Search, "Buscar na conversa") {
                                 menuExpanded = false
@@ -692,7 +719,11 @@ fun ConversationScreen(
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                ChatWallpaper(Modifier.fillMaxSize())
+                if (appearance.wallpaperId == "original" && appearance.photoUri == null) {
+                    ChatWallpaper(Modifier.fillMaxSize())
+                } else {
+                    ThemeWallpaper(appearance, Modifier.fillMaxSize())
+                }
 
                 when {
                     loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -730,6 +761,7 @@ fun ConversationScreen(
                                     message = message,
                                     own = own,
                                     showTail = startsGroup,
+                                    outgoingColor = appearance.bubbleColor,
                                     repository = repository,
                                     onProduct = onProduct,
                                 )
@@ -1225,10 +1257,11 @@ private fun MessageBubble(
     message: CommunityMessage,
     own: Boolean,
     showTail: Boolean,
+    outgoingColor: Color,
     repository: CommunityRepository,
     onProduct: (String) -> Unit,
 ) {
-    val bubbleColor = if (own) ConversationOutgoing else ConversationIncoming
+    val bubbleColor = if (own) outgoingColor else ConversationIncoming
     val content = message.content.orEmpty()
     val hasAttachment = !message.attachmentType.isNullOrBlank()
     val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
