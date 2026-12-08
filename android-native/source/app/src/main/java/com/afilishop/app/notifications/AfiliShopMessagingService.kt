@@ -32,7 +32,8 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
         val type = data["type"] ?: "admin"
         val tag = data["tag"] ?: message.messageId ?: System.currentTimeMillis().toString()
         val route = notificationDestination(link)
-        if (isMutedConversation(type, link)) return
+        if (isMutedConversation(type, link) || (conversationNotificationKey(type, route) != null &&
+            AfiliMessageAudio.isMuted(this, route.orEmpty().removePrefix("conversation/")))) return
         NativeNotificationPublisher(this).showNotification(title, body, link, route, type, tag)
         sendBroadcast(Intent(ACTION_NOTIFICATION_RECEIVED).setPackage(packageName))
     }
@@ -94,10 +95,15 @@ internal class NativeNotificationPublisher(private val context: Context) {
             manager.createNotificationChannel(channel)
         }
         val conversationKey = conversationNotificationKey(type, route)
-        if (conversationKey != null && VisibleConversation.isVisible(route)) return
+        if (conversationKey != null && (VisibleConversation.isVisible(route) ||
+            AfiliMessageAudio.isMuted(context, route.orEmpty().removePrefix("conversation/")))) return
+        val isMessage = type == "message" || type == "new_message"
+        val channelId = if (isMessage) AfiliMessageAudio.CHANNEL_ID else AfiliShopMessagingService.CHANNEL_ID
+        if (isMessage) AfiliMessageAudio.ensureChannel(context)
         val notificationTag = conversationKey ?: tag
         val requestCode = notificationTag.hashCode()
         val previous = manager.activeNotifications.firstOrNull { it.tag == notificationTag }
+        if (isMessage && !MessagePushDedup.claim(notificationTag, tag, body)) return
         val requestTitle = if (conversationKey != null) conversationNotificationTitle(title) else title
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -123,13 +129,17 @@ internal class NativeNotificationPublisher(private val context: Context) {
             messagingStyle.addMessage(body, System.currentTimeMillis(), sender)
             messagingStyle
         } else NotificationCompat.BigTextStyle().bigText(body)
-        val notification = NotificationCompat.Builder(context, AfiliShopMessagingService.CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(requestTitle)
             .setContentText(body)
             .setSubText("AfiliShop")
             .setStyle(style)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(!isMessage)
+            .apply {
+                if (isMessage && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) setSound(AfiliMessageAudio.notificationUri(context))
+                if (conversationKey != null && !ChatSoundHandoff.claim(route.orEmpty().removePrefix("conversation/"), true)) setSilent(true)
+            }
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .setColor(0xFFFF6A00.toInt())
@@ -151,4 +161,19 @@ internal class NativeNotificationPublisher(private val context: Context) {
     }
 
 
+}
+
+/** FCM retransmission protection; notification grouping stays per conversation. */
+private object MessagePushDedup {
+    private val recent = LinkedHashMap<String, Long>()
+    @Synchronized fun claim(route: String, event: String, body: String): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val key = "$route:$event:${body.hashCode()}"
+        val last = recent[key]
+        if (last != null && now - last < 60_000L) return false
+        recent.remove(key)
+        recent[key] = now
+        while (recent.size > 128) recent.remove(recent.keys.first())
+        return true
+    }
 }

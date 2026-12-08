@@ -20,6 +20,7 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import android.os.SystemClock
 import com.afilishop.app.notifications.TrackVisibleConversation
+import com.afilishop.app.notifications.ConversationSounds
 import com.afilishop.app.ui.components.ProfileFrameAvatar
 import android.Manifest
 import android.content.Context
@@ -316,6 +317,8 @@ private fun ConversationContent(
     val viewerId = appState.user?.id
     TrackVisibleConversation(conversationId, viewerId)
     val repository = remember { CommunityRepository(context) }
+    val chatSounds = remember(context, conversationId) { runCatching { ConversationSounds(context, conversationId) }.getOrNull() }
+    DisposableEffect(chatSounds) { onDispose { chatSounds?.close() } }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -415,6 +418,7 @@ private fun ConversationContent(
                     extension = ext,
                 ).onSuccess { sentMessage ->
                     messages = mergeChatMessageFast(messages, sentMessage)
+                    chatSounds?.sent(sentMessage.id)
                 }.onFailure { failure ->
                     if ((failure as? SocialModerationRejected)?.receipt?.conversationLocked == true) {
                         conversation = conversation?.copy(moderationLocked = true)
@@ -572,6 +576,7 @@ private fun ConversationContent(
                     repository.sendMessage(conversationId, text, requestId)
                         .onSuccess { sentMessage ->
                             messages = mergeChatMessageFast(messages.filterNot { it.id == localId }, sentMessage)
+                            chatSounds?.sent(sentMessage.id)
                             pendingTextContent = null
                             pendingTextRequestId = null
                         }
@@ -690,7 +695,15 @@ private fun ConversationContent(
                     }
                     .catch { /* fallback abaixo mantém a conversa consistente */ }
                     .collect { incoming ->
-                        if (incoming.senderId != activeViewerId) remoteTyping = false
+                        if (incoming.senderId != activeViewerId) {
+                            val isNew = messages.none { it.id == incoming.id }
+                            remoteTyping = false
+                            val age = System.currentTimeMillis() - messageEpochMillis(incoming.createdAt)
+                            if (activeViewerId != null && isNew && incoming.readAt == null && incoming.deletedAt == null &&
+                                !blocked && conversation?.moderationLocked != true && age in -5_000L..30_000L) {
+                                chatSounds?.received(incoming.id)
+                            }
+                        }
                         val withoutMatchingOptimistic = if (incoming.senderId == activeViewerId) {
                             val optimistic = messages.firstOrNull { message ->
                                 message.id.startsWith("local-") &&
