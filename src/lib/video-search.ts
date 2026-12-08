@@ -93,3 +93,13 @@ export function rankVideoCreators<T extends VideoSearchSource>(videos: T[]): Vid
     .slice(0, 8)
     .map(({ bestSimilarity: _bestSimilarity, ...creator }) => creator);
 }
+
+/** Search hashtags, punctuation and separate words without allowing raw filter syntax. */
+export function videoSearchTerms(value: string): string[] {
+  const normalized = escapeVideoTextQuery(value).replace(/[^\p{L}\p{N}\s'-]/gu, " ").trim();
+  const words = normalized.split(/\s+/).map(word => word.replace(/^['-]+|['-]+$/g, ""))
+    .filter(word => word.length >= 2);
+  const stop = new Set(["de", "da", "do", "das", "dos", "em", "um", "uma", "com", "para"]);
+  const meaningful = words.filter(word => !stop.has(word.toLowerCase()));
+  return [...new Set(meaningful.length ? meaningful : words)].slice(0, 6);
+}

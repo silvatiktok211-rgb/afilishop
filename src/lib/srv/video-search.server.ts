@@ -4,6 +4,7 @@ import {
   filterRelevantVideoMatches,
   mergeVideoSearchResults,
   rankVideoCreators,
+  videoSearchTerms,
   type VideoSearchSource,
 } from "@/lib/video-search";
 
@@ -63,12 +64,11 @@ export async function indexPendingVideos(db: any, limit = 24) {
 
 export async function searchVideosByMeaning(db: any, userDb: any, query: string) {
   let semanticAvailable = true;
-  let indexed = 0;
-  try {
-    indexed = await indexPendingVideos(db);
-  } catch {
-    // A pesquisa continua com os vídeos já indexados e com a busca textual.
-  }
+  // Indexing is separate from the user-facing request. Search also includes
+  // unindexed videos via the permission-scoped textual path.
+  const indexed = 0;
+  const terms = videoSearchTerms(query);
+  if (!terms.length) return { videos: [], creators: [], semantic: false, indexed };
 
   let semanticMatches: { video_id: string; similarity: number }[] = [];
   try {
@@ -92,15 +92,24 @@ export async function searchVideosByMeaning(db: any, userDb: any, query: string)
     : { data: [], error: null };
   if (semanticError) throw semanticError;
 
-  const { data: textVideos, error: textError } = await userDb
-    .from("social_videos")
-    .select("*")
-    .eq("is_active", true)
-    .eq("moderation_disabled", false)
-    .or(`description.ilike.%${query}%,product_title.ilike.%${query}%`)
-    .order("created_at", { ascending: false })
-    .limit(30);
+  // Require every meaningful term, but allow it to appear in different fields.
+  // This matches hashtags and multiword queries regardless of word order.
+  const filters = terms.map(term => `or(description.ilike.%${term}%,product_title.ilike.%${term}%)`);
+  const textQuery = userDb.from("social_videos").select("*")
+    .eq("is_active", true).eq("moderation_disabled", false)
+    .or(filters.length === 1 ? filters[0] : `and(${filters.join(",")})`)
+    .order("created_at", { ascending: false }).limit(30);
+  const { data: textVideos, error: textError } = await textQuery;
   if (textError) throw textError;
+
+  // Search names through the existing public-profile RLS projection.
+  // Creator results are independent of whether a video matches the query.
+  const profileFilters = terms.map(term => `display_name.ilike.%${term}%`);
+  const { data: namedProfiles, error: namedProfilesError } = await userDb
+    .from("profiles_public").select("id,display_name,avatar_url")
+    .or(profileFilters.length === 1 ? profileFilters[0] : `and(${profileFilters.join(",")})`)
+    .limit(8);
+  if (namedProfilesError) throw namedProfilesError;
 
   const videos = mergeVideoSearchResults(
     semanticMatches,
@@ -127,7 +136,12 @@ export async function searchVideosByMeaning(db: any, userDb: any, query: string)
 
   return {
     videos: withProfiles,
-    creators: rankVideoCreators(withProfiles),
+    creators: [
+      ...(namedProfiles ?? []).map((profile: { id: string; display_name: string | null; avatar_url: string | null }) =>
+        rankVideoCreators(withProfiles).find(creator => creator.id === profile.id) ??
+        { ...profile, videoCount: 0 }),
+      ...rankVideoCreators(withProfiles).filter(creator => !(namedProfiles ?? []).some((p: { id: string }) => p.id === creator.id)),
+    ].slice(0, 8),
     semantic: semanticAvailable,
     indexed,
   };

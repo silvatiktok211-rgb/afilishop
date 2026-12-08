@@ -6,6 +6,7 @@ import {
   filterRelevantVideoMatches,
   mergeVideoSearchResults,
   rankVideoCreators,
+  videoSearchTerms,
   type VideoSearchSource,
 } from "../src/lib/video-search.ts";
 
@@ -67,4 +68,11 @@ test("assunto sem vídeos relacionados não retorna aproximações fracas", () =
     { video_id: "moda", similarity: 0.626 },
   ];
   assert.deepEqual(filterRelevantVideoMatches(matches), []);
+});
+
+test("pesquisa textual aceita hashtags, espaços e palavras em outra ordem", () => {
+  assert.deepEqual(videoSearchTerms("  #edit   de vídeo "), ["edit", "vídeo"]);
+  assert.deepEqual(videoSearchTerms("@castiel"), ["castiel"]);
+  assert.deepEqual(videoSearchTerms('moda%,_()," verão'), ["moda", "verão"]);
+  assert.deepEqual(videoSearchTerms("##"), []);
 });
