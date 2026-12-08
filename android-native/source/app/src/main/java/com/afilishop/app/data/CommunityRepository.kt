@@ -48,6 +48,13 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
+data class ChatTypingState(
+    @SerialName("conversation_id") val conversationId: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("typing_until") val typingUntil: String,
+)
+
+@Serializable
 data class CommunityProfile(
     val id: String,
     @SerialName("display_name") val displayName: String? = null,
@@ -437,6 +444,45 @@ class CommunityRepository(context: Context) {
                     message.copy(liked = state?.liked ?: false, likesCount = state?.likesCount ?: message.likesCount)
                 } else message.copy(liked = false)
                 emit(enriched)
+            }
+        } finally {
+            runCatching { realtimeClient.realtime.removeChannel(channel) }
+        }
+    }
+
+    /** Send only an expiring boolean signal; never transmit an unsent message or keystroke. */
+    suspend fun setChatTyping(conversationId: String, typing: Boolean): Boolean {
+        if (!configured || conversationId.isBlank()) return false
+        return try {
+            kotlinx.coroutines.withTimeoutOrNull(2_500L) {
+                interactionRpc<Boolean>("set_chat_typing", kotlinx.serialization.json.JsonObject(mapOf(
+                    "_conversation_id" to kotlinx.serialization.json.JsonPrimitive(conversationId),
+                    "_typing" to kotlinx.serialization.json.JsonPrimitive(typing),
+                )))
+            } ?: false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false // Optional presence signal never affects actual messages.
+        }
+    }
+
+    fun observeChatTyping(conversationId: String, peerId: String): Flow<ChatTypingState> = flow {
+        if (!configured || conversationId.isBlank() || peerId.isBlank() || peerId == currentUserId()) return@flow
+        val channel = realtimeClient.channel("chat-typing-$conversationId-${UUID.randomUUID()}")
+        val inserts = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            table = "chat_typing_state"
+            filter("conversation_id", FilterOperator.EQ, conversationId)
+        }
+        val updates = channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+            table = "chat_typing_state"
+            filter("conversation_id", FilterOperator.EQ, conversationId)
+        }
+        try {
+            channel.subscribe(blockUntilSubscribed = true)
+            merge(inserts.map { it.decodeRecordOrNull<ChatTypingState>() },
+                updates.map { it.decodeRecordOrNull<ChatTypingState>() }).collect { state ->
+                if (state != null && state.conversationId == conversationId && state.userId == peerId) emit(state)
             }
         } finally {
             runCatching { realtimeClient.realtime.removeChannel(channel) }
