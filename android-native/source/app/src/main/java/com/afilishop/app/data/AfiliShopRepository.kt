@@ -999,19 +999,30 @@ class AfiliShopRepository(context: Context) {
         true
     }
 
-    suspend fun isAdmin(userId: String): Boolean {
-        if (!configured || userId.isBlank()) return false
-        return runCatching { getTable<UserRole>("user_roles", mapOf("select" to "user_id,role", "user_id" to "eq.$userId", "role" to "eq.admin", "limit" to "1")).isNotEmpty() }.getOrDefault(false)
+    suspend fun isAdmin(userId: String): Boolean = checkAdminAccess(userId) ?: false
+
+    // An unavailable session or failed HTTP request is not an authorization decision.
+    suspend fun checkAdminAccess(userId: String): Boolean? {
+        if (!configured || userId.isBlank() || session?.user?.id != userId || session?.accessToken.isNullOrBlank()) return null
+        return try {
+            getTable<UserRole>("user_roles", mapOf("select" to "user_id,role", "user_id" to "eq.$userId", "role" to "eq.admin", "limit" to "1")).isNotEmpty()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**
      * Mesma autoridade usada pelo site para VIP: inclui plano ativo, expiração
      * e os papéis admin/editor. O Android não inventa regras locais.
      */
-    suspend fun loadEffectiveTier(userId: String): Int {
+    suspend fun loadEffectiveTier(userId: String): Int = checkEffectiveTier(userId) ?: 0
+
+    suspend fun checkEffectiveTier(userId: String): Int? {
         val token = session?.accessToken
-        if (!configured || userId.isBlank() || token.isNullOrBlank()) return 0
-        return runCatching {
+        if (!configured || userId.isBlank() || token.isNullOrBlank() || session?.user?.id != userId) return null
+        return try {
             val response = client.post("$supabaseUrl/rest/v1/rpc/effective_tier") {
                 header("apikey", anonKey)
                 bearerAuth(token)
@@ -1020,7 +1031,11 @@ class AfiliShopRepository(context: Context) {
             }
             if (response.status.value !in 200..299) error("Não foi possível validar o acesso VIP.")
             response.body<Int>().coerceAtLeast(0)
-        }.getOrDefault(0)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     suspend fun loadNotifications(userId: String): List<NotificationItem> {
