@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,8 +31,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -61,7 +58,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
@@ -77,8 +73,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -104,7 +98,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -152,9 +145,6 @@ private val ConversationMuted = Color(0xFFA7ABB3)
 private val ConversationLine = Color(0xFF31353D)
 
 private val ChatEmojis = listOf("❤️", "😂", "🔥", "👍", "😮", "😢")
-private const val ChatFontSizeKey = "chat-font-size-sp"
-private const val DefaultChatFontSize = 16
-private val ChatFontSizes = listOf(14, 16, 18, 20, 22)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -175,12 +165,6 @@ fun ConversationScreen(
     val chatPrefs = remember {
         context.getSharedPreferences("afilishop_chat_preferences", Context.MODE_PRIVATE)
     }
-
-    var chatFontSize by remember(chatPrefs) {
-        mutableStateOf(chatPrefs.getInt(ChatFontSizeKey, DefaultChatFontSize)
-            .takeIf { it in ChatFontSizes } ?: DefaultChatFontSize)
-    }
-    var showFontSizePicker by remember { mutableStateOf(false) }
 
     var currentUserId by remember { mutableStateOf<String?>(null) }
     var appearance by remember(currentUserId, conversationId) {
@@ -554,10 +538,6 @@ fun ConversationScreen(
                                     showThemePicker = true
                                 }
                             }
-                            ChatMenuItem(Icons.Default.TextFields, "Tamanho da fonte") {
-                                menuExpanded = false
-                                showFontSizePicker = true
-                            }
                             ChatMenuItem(Icons.Default.Search, "Buscar na conversa") {
                                 menuExpanded = false
                                 searchMode = true
@@ -782,7 +762,6 @@ fun ConversationScreen(
                                     own = own,
                                     showTail = startsGroup,
                                     outgoingColor = appearance.bubbleColor,
-                                    fontSizeSp = chatFontSize,
                                     repository = repository,
                                     onProduct = onProduct,
                                 )
@@ -837,11 +816,7 @@ fun ConversationScreen(
                         onValueChange = { content = it.take(2_000) },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 56.dp),
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            fontSize = chatFontSize.sp,
-                            lineHeight = (chatFontSize + 5).sp,
-                        ),
+                            .height(56.dp),
                         placeholder = {
                             Text(
                                 when {
@@ -852,8 +827,7 @@ fun ConversationScreen(
                                     else -> "Aceite a conversa para responder"
                                 },
                                 color = ConversationMuted,
-                                fontSize = chatFontSize.sp,
-                                lineHeight = (chatFontSize + 5).sp,
+                                fontSize = 17.sp,
                             )
                         },
                         leadingIcon = {
@@ -973,18 +947,6 @@ fun ConversationScreen(
                 }
             }
         }
-    }
-
-    if (showFontSizePicker) {
-        ChatFontSizeDialog(
-            currentSize = chatFontSize,
-            onDismiss = { showFontSizePicker = false },
-            onApply = { size ->
-                chatFontSize = size
-                chatPrefs.edit().putInt(ChatFontSizeKey, size).apply()
-                showFontSizePicker = false
-            },
-        )
     }
 
     if (showBlockDialog) {
@@ -1113,67 +1075,6 @@ fun ConversationScreen(
             },
         )
     }
-}
-
-@Composable
-private fun ChatFontSizeDialog(
-    currentSize: Int,
-    onDismiss: () -> Unit,
-    onApply: (Int) -> Unit,
-) {
-    var selectedSize by remember(currentSize) { mutableStateOf(currentSize) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = ConversationMenu,
-        title = { Text("Tamanho da fonte", color = Color.White, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                Text("Vale para todas as conversas neste aparelho.", color = ConversationMuted)
-                Column(Modifier.selectableGroup()) {
-                    ChatFontSizes.forEach { size ->
-                        val label = when (size) {
-                            14 -> "Pequena"
-                            16 -> "Padrão"
-                            18 -> "Média"
-                            20 -> "Grande"
-                            else -> "Muito grande"
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().selectable(
-                                selected = selectedSize == size,
-                                onClick = { selectedSize = size },
-                                role = Role.RadioButton,
-                            ).padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = selectedSize == size,
-                                onClick = null,
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = ConversationOrange,
-                                    unselectedColor = ConversationMuted,
-                                ),
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(label, color = Color.White, fontSize = size.sp)
-                        }
-                    }
-                }
-                Text(
-                    "Olá! Tudo bem com você?",
-                    color = Color.White,
-                    fontSize = selectedSize.sp,
-                    lineHeight = (selectedSize + 5).sp,
-                )
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.White) } },
-        confirmButton = {
-            TextButton(onClick = { onApply(selectedSize) }) {
-                Text("Aplicar", color = ConversationOrange)
-            }
-        },
-    )
 }
 
 @Composable
@@ -1357,7 +1258,6 @@ private fun MessageBubble(
     own: Boolean,
     showTail: Boolean,
     outgoingColor: Color,
-    fontSizeSp: Int,
     repository: CommunityRepository,
     onProduct: (String) -> Unit,
 ) {
@@ -1366,8 +1266,8 @@ private fun MessageBubble(
     val hasAttachment = !message.attachmentType.isNullOrBlank()
     val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
         color = Color.White,
-        fontSize = fontSizeSp.sp,
-        lineHeight = (fontSizeSp + 5).sp,
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
     )
 
     Box(
