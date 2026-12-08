@@ -1,7 +1,6 @@
 package com.afilishop.app.ui.screens
 
 import com.afilishop.app.ui.components.ProfileFrameAvatar
-import com.afilishop.app.ui.components.minimumProfileFramePhotoFraction
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -29,6 +28,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
@@ -63,7 +66,7 @@ private val VideoBrandOrange = Color(0xFFFF6A00)
 /**
  * Coluna lateral do feed inspirada no comportamento de apps de vídeo curto.
  * Círculos grafite com contagem abaixo; a área de toque inclui círculo e texto.
- * As molduras mantêm seu espaço próprio e o disco continua no final da coluna.
+ * Foto circular sem moldura, com ação de seguir independente do perfil.
  */
 @Composable
 internal fun VideoInteractionRail(
@@ -86,13 +89,16 @@ internal fun VideoInteractionRail(
     onSave: () -> Unit,
     onMore: () -> Unit,
     onSound: () -> Unit = {},
+    showFollow: Boolean = false,
+    followPending: Boolean = false,
+    onFollow: () -> Unit = {},
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val dimensions = when {
         screenWidthDp <= 340 -> RailDimensions(
             touch = 48.dp,
             icon = 26.dp,
-            avatar = 34.dp,
+            avatar = 48.dp,
             disc = 40.dp,
             gap = 5.dp,
             countSize = 11.sp,
@@ -101,7 +107,7 @@ internal fun VideoInteractionRail(
         screenWidthDp >= 600 -> RailDimensions(
             touch = 56.dp,
             icon = 29.dp,
-            avatar = 42.dp,
+            avatar = 54.dp,
             disc = 48.dp,
             gap = 8.dp,
             countSize = 13.sp,
@@ -110,7 +116,7 @@ internal fun VideoInteractionRail(
         else -> RailDimensions(
             touch = 50.dp,
             icon = 27.dp,
-            avatar = 36.dp,
+            avatar = 50.dp,
             disc = 44.dp,
             gap = 6.dp,
             countSize = 12.sp,
@@ -142,6 +148,9 @@ internal fun VideoInteractionRail(
             enabled = canOpenProfile,
             onClick = onProfile,
             onMore = onMore,
+            showFollow = showFollow,
+            followPending = followPending,
+            onFollow = onFollow,
         )
 
         Spacer(Modifier.height(dimensions.gap + 3.dp))
@@ -219,19 +228,47 @@ private fun CreatorAvatarButton(
     enabled: Boolean,
     onClick: () -> Unit,
     onMore: () -> Unit,
+    showFollow: Boolean,
+    followPending: Boolean,
+    onFollow: () -> Unit,
 ) {
+    // Reserve the same space for both states to avoid shifting the other actions.
     Box(
-        modifier = Modifier.size(size / minimumProfileFramePhotoFraction)
-            .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick,
-                onLongClickLabel = "Mais ações", onLongClick = onMore),
-        contentAlignment = Alignment.Center,
+        modifier = Modifier.width(size.coerceAtLeast(48.dp)).height(size + 12.dp),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        ProfileFrameAvatar(
-            userId = userId,
-            avatarUrl = avatarUrl,
-            photoDiameter = size,
-            description = "Abrir perfil",
-        )
+        Box(
+            Modifier.size(size).clip(CircleShape)
+                .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick,
+                    onLongClickLabel = "Mais ações", onLongClick = onMore),
+            contentAlignment = Alignment.Center,
+        ) {
+            ProfileFrameAvatar(
+                userId = userId,
+                avatarUrl = avatarUrl,
+                modifier = Modifier.size(size),
+                description = "Abrir perfil",
+            )
+        }
+        if (showFollow || followPending) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).width(44.dp).height(24.dp)
+                    .clickable(enabled = showFollow && !followPending, role = Role.Button, onClick = onFollow)
+                    .semantics { contentDescription = if (followPending) "Seguindo criador…" else "Seguir criador" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(20.dp).clip(CircleShape).background(VideoBrandOrange)
+                        .border(1.dp, Color.White.copy(alpha = .92f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (followPending) CircularProgressIndicator(
+                        modifier = Modifier.size(11.dp), color = Color.White, strokeWidth = 1.5.dp,
+                    ) else Icon(Icons.Default.Add, contentDescription = null,
+                        tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
     }
 }
 

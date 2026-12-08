@@ -1171,6 +1171,17 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         }
     }
 
+    /** Unlike the legacy convenience check, lookup failures are not interpreted as non-following. */
+    suspend fun confirmedFollowing(followerId: String, followingId: String): Boolean {
+        require(configured && session?.user?.id == followerId && followerId != followingId)
+        val following = getTable<FollowRow>("user_follows", mapOf(
+            "select" to "follower_id,following_id", "follower_id" to "eq.$followerId",
+            "following_id" to "eq.$followingId", "limit" to "1",
+        )).isNotEmpty()
+        check(session?.user?.id == followerId)
+        return following
+    }
+
     override suspend fun isFollowing(followerId: String, followingId: String): Boolean {
         if (!configured || followerId.isBlank() || followingId.isBlank() || followerId == followingId) return false
         return runCatching { getTable<FollowRow>("user_follows", mapOf("select" to "follower_id,following_id", "follower_id" to "eq.$followerId", "following_id" to "eq.$followingId", "limit" to "1")).isNotEmpty() }.getOrDefault(false)

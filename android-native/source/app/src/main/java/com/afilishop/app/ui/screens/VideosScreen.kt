@@ -1169,6 +1169,25 @@ private fun VideoFeedItem(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val followViewer = state.user?.id
+    val followCreator = video.userId
+    var followingCreator by remember(followViewer, followCreator) { mutableStateOf<Boolean?>(null) }
+    var followingPending by remember(followViewer, followCreator) { mutableStateOf(false) }
+    val followScope = rememberCoroutineScope()
+    LaunchedEffect(followViewer, followCreator, isActive, state.isFollowingPublicProfile, state.publicProfileId) {
+        if (!isActive || followViewer == null || followCreator.isNullOrBlank() || followViewer == followCreator) return@LaunchedEffect
+        if (followingPending) return@LaunchedEffect
+        followingCreator = null
+        try {
+            val confirmed = viewModel.feedFollowingStatus(followViewer, followCreator)
+            if (!followingPending) followingCreator = confirmed
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Unknown state is not permission to offer an unnecessary follow action.
+            followingCreator = null
+        }
+    }
     val photoAlbum = remember(video.videoUrl) { PhotoAlbum.fromVideoUrl(video.videoUrl) }
     val player = remember(video.videoUrl) {
         val renderersFactory = DefaultRenderersFactory(context)
@@ -2057,6 +2076,24 @@ private fun VideoFeedItem(
                         userId = video.userId,
                         avatarUrl = video.profile?.avatarUrl,
                         canOpenProfile = !video.userId.isNullOrBlank(),
+                        showFollow = isActive && followViewer != null && !followCreator.isNullOrBlank() &&
+                            followViewer != followCreator && followingCreator == false,
+                        followPending = followingPending,
+                        onFollow = {
+                            if (followViewer != null && followCreator != null && followViewer != followCreator &&
+                                followingCreator == false && !followingPending) {
+                                followingPending = true
+                                followScope.launch {
+                                    try {
+                                        if (viewModel.followCreatorFromFeed(followViewer, followCreator)) {
+                                            followingCreator = true
+                                        }
+                                    } finally {
+                                        followingPending = false
+                                    }
+                                }
+                            }
+                        },
                         liked = liked,
                         saved = saved,
                         likePending = likePending || state.user == null,

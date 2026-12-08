@@ -1281,6 +1281,32 @@ class AfiliShopViewModel(
     suspend fun socialUsers(id: String, followers: Boolean, query: String, offset: Int) =
         repository.socialUsers(id, followers, query, offset)
 
+    suspend fun feedFollowingStatus(viewerId: String, creatorId: String): Boolean {
+        check(_uiState.value.user?.id == viewerId && viewerId != creatorId)
+        val following = repository.confirmedFollowing(viewerId, creatorId)
+        check(_uiState.value.user?.id == viewerId)
+        return following
+    }
+
+    suspend fun followCreatorFromFeed(viewerId: String, creatorId: String): Boolean {
+        if (_uiState.value.user?.id != viewerId || viewerId == creatorId) return false
+        if (!ensureSocialFeatures("seguir perfis")) return false
+        return try {
+            val confirmed = setSocialFollowing(creatorId, true)
+            if (!confirmed) _uiState.update {
+                if (it.user?.id == viewerId) it.copy(videoActionMessage = "Não foi possível seguir este perfil. Tente novamente.") else it
+            }
+            confirmed && _uiState.value.user?.id == viewerId
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            _uiState.update {
+                if (it.user?.id == viewerId) it.copy(videoActionMessage = "Não foi possível seguir este perfil. Tente novamente.") else it
+            }
+            false
+        }
+    }
+
     suspend fun setSocialFollowing(id: String, following: Boolean): Boolean {
         if (!ensureSocialFeatures("seguir perfis")) return _uiState.value.isFollowingPublicProfile
         val viewer = _uiState.value.user?.id ?: error("Entre para seguir este perfil.")
