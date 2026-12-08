@@ -41,6 +41,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -107,6 +110,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
@@ -123,6 +127,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -198,6 +203,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
+
+private const val ChatFontSizeKey = "chat-font-size-sp"
+private const val DefaultChatFontSize = 17
+private val ChatFontSizes = listOf(14, 17, 18, 20, 22)
 
 private val ConversationOrange = Color(0xFFFF6A00)
 private val ConversationDark: Boolean
@@ -326,6 +335,11 @@ private fun ConversationContent(
     val chatPrefs = remember {
         context.getSharedPreferences("afilishop_chat_preferences", Context.MODE_PRIVATE)
     }
+    var chatFontSize by remember(chatPrefs) {
+        mutableIntStateOf(chatPrefs.getInt(ChatFontSizeKey, DefaultChatFontSize)
+            .takeIf { it in ChatFontSizes } ?: DefaultChatFontSize)
+    }
+    var showFontSizePicker by rememberSaveable { mutableStateOf(false) }
     val initialConversation = remember(viewerId, conversationId) {
         CommunityRepository.cachedConversation(viewerId, conversationId)
     }
@@ -991,6 +1005,10 @@ private fun ConversationContent(
                                     showThemePicker = true
                                 }
                             }
+                            ChatMenuItem(Icons.Default.TextFields, "Tamanho da fonte") {
+                                menuExpanded = false
+                                showFontSizePicker = true
+                            }
                             ChatMenuItem(Icons.Default.Search, "Buscar na conversa") {
                                 menuExpanded = false
                                 searchMode = true
@@ -1205,6 +1223,7 @@ private fun ConversationContent(
                             MessageSafetyNotice()
                         }
                         MessageBubble(
+                            fontSizeSp = chatFontSize,
                             outgoingColor = if (appearance.bubbleId == "original") Color(0xFFA84A15) else appearance.bubbleColor,
                             incomingProfile = other,
                             showIncomingAvatar = visibleMessages.getOrNull(visibleMessages.indexOfFirst { it.id == message.id } + 1)?.senderId != message.senderId,
@@ -1266,6 +1285,7 @@ private fun ConversationContent(
                 }
             }
             ChatComposer(
+                fontSizeSp = chatFontSize,
                 content = content, onContentChange = { next ->
                     if (next != content) lastTypingEdit = if (next.isBlank()) 0L else SystemClock.elapsedRealtime()
                     content = next
@@ -1333,6 +1353,18 @@ private fun ConversationContent(
                     showSharePosts = false
                     sendText("${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v=${Uri.encode(video.id)}")
                 }
+            },
+        )
+    }
+
+    if (showFontSizePicker) {
+        ChatFontSizeDialog(
+            currentSize = chatFontSize,
+            onDismiss = { showFontSizePicker = false },
+            onApply = { size ->
+                chatFontSize = size
+                chatPrefs.edit().putInt(ChatFontSizeKey, size).apply()
+                showFontSizePicker = false
             },
         )
     }
@@ -1434,6 +1466,59 @@ private fun ConversationContent(
 }
 
 @Composable
+private fun ChatFontSizeDialog(
+    currentSize: Int,
+    onDismiss: () -> Unit,
+    onApply: (Int) -> Unit,
+) {
+    var selectedSize by rememberSaveable(currentSize) { mutableIntStateOf(currentSize) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ConversationMenu,
+        title = { Text("Tamanho da fonte", color = ConversationText, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Vale para todas as conversas neste aparelho.", color = ConversationMuted)
+                Column(Modifier.selectableGroup()) {
+                    ChatFontSizes.forEach { size ->
+                        val label = when (size) {
+                            14 -> "Pequena"
+                            17 -> "Padrão"
+                            18 -> "Média"
+                            20 -> "Grande"
+                            else -> "Muito grande"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                                selected = selectedSize == size,
+                                onClick = { selectedSize = size },
+                                role = Role.RadioButton,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = selectedSize == size, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(label, color = ConversationText, fontSize = size.sp)
+                        }
+                    }
+                }
+                Surface(shape = RoundedCornerShape(16.dp), color = ConversationIncoming) {
+                    Text(
+                        "Olá! Tudo bem com você?",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        color = ConversationText,
+                        fontSize = selectedSize.sp,
+                        lineHeight = (selectedSize + 7).sp,
+                    )
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = ConversationText) } },
+        confirmButton = { TextButton(onClick = { onApply(selectedSize) }) { Text("Aplicar", color = ConversationOrange) } },
+    )
+}
+
+@Composable
 private fun ChatMenuItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
@@ -1491,6 +1576,7 @@ internal fun MessageBubble(
     outgoingColor: Color = Color(0xFFA84A15),
     incomingProfile: CommunityProfile? = null,
     showIncomingAvatar: Boolean = false,
+    fontSizeSp: Int = DefaultChatFontSize,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("chat-message-" + message.id), contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
         val maxWidth = (this.maxWidth * 0.78f).coerceAtMost(440.dp)
@@ -1521,12 +1607,13 @@ internal fun MessageBubble(
                         if (!message.attachmentType.isNullOrBlank()) {
                             ChatAttachmentPreview(repository, message.attachmentType, message.attachmentUrl, own, onProduct)
                             if (!message.content.isNullOrBlank()) {
-                                Text(message.content, style = MaterialTheme.typography.bodyLarge,
+                                Text(message.content, style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = fontSizeSp.sp, lineHeight = (fontSizeSp + 7).sp),
                                     modifier = Modifier.padding(top = 6.dp))
                             }
                             MessageMetadata(message, own, Modifier.align(Alignment.End).padding(top = 4.dp), bubbleColor = if (own) outgoingColor else ConversationIncoming)
                         } else {
-                            ChatTextWithMetadata(message, own, if (own) outgoingColor else ConversationIncoming)
+                            ChatTextWithMetadata(message, own, if (own) outgoingColor else ConversationIncoming, fontSizeSp)
                         }
                     }
                 }
@@ -1537,13 +1624,13 @@ internal fun MessageBubble(
 }
 
 @Composable
-private fun ChatTextWithMetadata(message: CommunityMessage, own: Boolean, bubbleColor: Color) {
+private fun ChatTextWithMetadata(message: CommunityMessage, own: Boolean, bubbleColor: Color, fontSizeSp: Int) {
     val text = message.content.orEmpty()
-    val style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 24.sp)
+    val style = MaterialTheme.typography.bodyLarge.copy(fontSize = fontSizeSp.sp, lineHeight = (fontSizeSp + 7).sp)
     // A larger accessibility font or edited receipt gets its own metadata row.
     // Reserve inline timestamps for very short messages so the body stays readable.
     if (text.length <= 12 && !text.contains('\n') && message.editedAt == null &&
-        LocalDensity.current.fontScale <= 1.15f) {
+        LocalDensity.current.fontScale * fontSizeSp / DefaultChatFontSize <= 1.15f) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(text, style = style, modifier = Modifier.weight(1f, fill = false))
             MessageMetadata(message, own, bubbleColor = bubbleColor)
@@ -1950,6 +2037,7 @@ internal fun ChatComposer(
     onSharePost: (() -> Unit)? = null,
     onCancelAudio: () -> Unit = {},
     readRecordingAmplitude: () -> Int = { 0 },
+    fontSizeSp: Int = DefaultChatFontSize,
 ) {
     var emojiExpanded by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
@@ -2029,7 +2117,7 @@ internal fun ChatComposer(
                             value = content, onValueChange = { onContentChange(it.take(2_000)) },
                             modifier = Modifier.weight(1f).testTag("chat-input").padding(vertical = 9.dp),
                             enabled = canCompose, maxLines = 5,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = ConversationText, fontSize = 16.sp, lineHeight = 23.sp),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = ConversationText, fontSize = fontSizeSp.sp, lineHeight = (fontSizeSp + 7).sp),
                             cursorBrush = SolidColor(ConversationOrange),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { onSend() }),
@@ -2040,7 +2128,7 @@ internal fun ChatComposer(
                                         waitingForRequestAcceptance -> "Aguardando aceite"
                                         conversationPending -> "Escreva sua mensagem..."
                                         else -> "Enviar mensagem..."
-                                    }, color = ConversationMuted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }, color = ConversationMuted, fontSize = fontSizeSp.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     inner()
                                 }
                             },
