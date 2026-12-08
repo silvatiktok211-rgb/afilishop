@@ -42,8 +42,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -127,7 +125,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -188,6 +187,7 @@ import com.afilishop.app.data.backendFailureMessage
 import com.afilishop.app.ui.theme.conversationTypography
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.io.File
+import kotlin.math.roundToInt
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -206,7 +206,7 @@ import kotlinx.coroutines.launch
 
 private const val ChatFontSizeKey = "chat-font-size-sp"
 private const val DefaultChatFontSize = 17
-private val ChatFontSizes = listOf(14, 17, 18, 20, 22)
+private val ChatFontSizes = 14..22
 
 private val ConversationOrange = Color(0xFFFF6A00)
 private val ConversationDark: Boolean
@@ -1479,28 +1479,39 @@ private fun ChatFontSizeDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Vale para todas as conversas neste aparelho.", color = ConversationMuted)
-                Column(Modifier.selectableGroup()) {
-                    ChatFontSizes.forEach { size ->
-                        val label = when (size) {
-                            14 -> "Pequena"
-                            17 -> "Padrão"
-                            18 -> "Média"
-                            20 -> "Grande"
-                            else -> "Muito grande"
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                                selected = selectedSize == size,
-                                onClick = { selectedSize = size },
-                                role = Role.RadioButton,
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = selectedSize == size, onClick = null)
-                            Spacer(Modifier.width(12.dp))
-                            Text(label, color = ConversationText, fontSize = size.sp)
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Tamanho do texto", color = ConversationText)
+                    Text("${selectedSize}", color = ConversationMuted)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("A", color = ConversationText, fontSize = 14.sp)
+                    Slider(
+                        value = selectedSize.toFloat(),
+                        onValueChange = { selectedSize = it.roundToInt().coerceIn(ChatFontSizes.first, ChatFontSizes.last) },
+                        valueRange = ChatFontSizes.first.toFloat()..ChatFontSizes.last.toFloat(),
+                        steps = ChatFontSizes.last - ChatFontSizes.first - 1,
+                        modifier = Modifier.weight(1f).semantics { contentDescription = "Tamanho da fonte das mensagens" },
+                        colors = SliderDefaults.colors(
+                            thumbColor = ConversationOrange,
+                            activeTrackColor = ConversationOrange,
+                        ),
+                    )
+                    Text("A", color = ConversationText, fontSize = 26.sp)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Menor", color = ConversationMuted, fontSize = 12.sp)
+                    TextButton(onClick = { selectedSize = DefaultChatFontSize }) {
+                        Text("Restaurar padrão", color = ConversationOrange)
                     }
+                    Text("Maior", color = ConversationMuted, fontSize = 12.sp)
                 }
                 Surface(shape = RoundedCornerShape(16.dp), color = ConversationIncoming) {
                     Text(
