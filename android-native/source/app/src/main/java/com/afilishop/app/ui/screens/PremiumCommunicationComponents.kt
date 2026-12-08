@@ -246,7 +246,6 @@ internal fun PremiumProfileEditor(
     accountMessage: String?,
     onChooseCover: () -> Unit,
     onRemoveCover: () -> Unit,
-    onChooseFrame: () -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -266,7 +265,6 @@ internal fun PremiumProfileEditor(
             }
         }
         HorizontalDivider(color = p.border.copy(alpha = .6f))
-        ProfileEditorAction("Escolher moldura", Icons.Outlined.WorkspacePremium, onChooseFrame, Modifier.fillMaxWidth())
         PremiumField(displayName, onDisplayNameChange, true, label = "Nome de exibição", singleLine = true)
         PremiumField(bio, onBioChange, true, label = "Bio", maxLines = 4)
         Text("${bio.length}/160", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp))

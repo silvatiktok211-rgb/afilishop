@@ -1278,6 +1278,7 @@ private fun ConversationContent(
                 waitingForRequestAcceptance = waitingForRequestAcceptance,
                 uploading = uploading,
                 recording = recording,
+                readRecordingAmplitude = { recorder?.maxAmplitude ?: 0 },
                 onSend = { sendText(null) },
                 onQuickReaction = { sendText(it) },
                 onSharePost = { showSharePosts = true },
@@ -1939,6 +1940,7 @@ internal fun ChatComposer(
     onQuickReaction: ((String) -> Unit)? = null,
     onSharePost: (() -> Unit)? = null,
     onCancelAudio: () -> Unit = {},
+    readRecordingAmplitude: () -> Int = { 0 },
 ) {
     var emojiExpanded by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
@@ -2000,8 +2002,11 @@ internal fun ChatComposer(
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(Color.Red))
                         Text("%d:%02d".format(elapsed/60, elapsed%60), color = ConversationText, fontSize = 12.sp)
-                        Text(if (locked) "Gravação travada" else "‹ Deslizar para cancelar", color = ConversationMuted,
-                            fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        LiveRecordingWaveform(
+                            readAmplitude = readRecordingAmplitude,
+                            color = ConversationOrange,
+                            modifier = Modifier.weight(1f).height(28.dp),
+                        )
                     }
                 } else {
                     IconButton(onClick = onCamera, enabled = active,
@@ -2092,7 +2097,7 @@ internal fun ChatComposer(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (uploading) CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp, color = ConversationOrange)
-                    else Icon(if (!recording && content.isNotBlank()) Icons.Default.Send else Icons.Default.Mic,
+                    else Icon(if (recording || content.isNotBlank()) Icons.Default.Send else Icons.Default.Mic,
                         null, tint = if (recording || content.isNotBlank()) Color.White else ConversationText, modifier = Modifier.size(21.dp))
                 }
             }

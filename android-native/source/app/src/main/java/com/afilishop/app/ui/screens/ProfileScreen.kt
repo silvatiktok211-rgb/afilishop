@@ -256,7 +256,6 @@ fun ProfileScreen(
     }
     var selectedTab by rememberSaveable(profileUserId) { mutableStateOf(ProfileTab.VIDEOS) }
     var menuExpanded by rememberSaveable(profileUserId) { mutableStateOf(false) }
-    var showFrames by rememberSaveable(profileUserId) { mutableStateOf(false) }
     var socialList by rememberSaveable(profileUserId) { mutableStateOf<Boolean?>(null) }
     socialList?.let { followers ->
         profileUserId?.let { id ->
@@ -405,9 +404,6 @@ fun ProfileScreen(
                 dismissButton = { TextButton(onClick = { confirmRemoveCover = false }) { Text("Cancelar") } },
             )
         }
-        if (showFrames && isOwn && profileUserId != null) {
-            ProfileFramePicker(profileUserId, profile?.avatarUrl, onDismiss = { showFrames = false })
-        }
         Scaffold(
             modifier = Modifier.padding(padding),
             containerColor = Color.Black,
@@ -463,7 +459,6 @@ fun ProfileScreen(
                                     onMenuExpanded = { menuExpanded = it },
                                     onShare = ::shareProfile,
                                     onEdit = { editing = true },
-                                    onFrames = { showFrames = true },
                                     onChooseCover = ::chooseCover,
                                     coverSaving = state.isProfileCoverSaving,
                                     onUnfollow = if (!isOwn && state.user != null && state.isFollowingPublicProfile && publicUserId != null) {
@@ -704,7 +699,6 @@ fun ProfileScreen(
                                     accountMessage = state.accountMessage,
                                     onChooseCover = ::chooseCover,
                                     onRemoveCover = { confirmRemoveCover = true },
-                                    onChooseFrame = { showFrames = true },
                                     onSave = {
                                         viewModel.updateProfile(displayName.trim(), bio.trim())
                                         editing = false
@@ -892,7 +886,6 @@ private fun ProfileHeaderActions(
     onMenuExpanded: (Boolean) -> Unit,
     onShare: () -> Unit,
     onEdit: () -> Unit,
-    onFrames: () -> Unit,
     onChooseCover: () -> Unit,
     coverSaving: Boolean,
     onUnfollow: (() -> Unit)?,
@@ -971,11 +964,6 @@ private fun ProfileHeaderActions(
                     subtitle = "Imagem, GIF ou vídeo",
                     enabled = !coverSaving,
                     onClick = { closeAnd(onChooseCover) },
-                )
-                ProfileMenuItem(
-                    icon = Icons.Default.WorkspacePremium,
-                    title = "Moldura de perfil",
-                    onClick = { closeAnd(onFrames) },
                 )
 
                 if (isOwn) {
