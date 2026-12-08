@@ -107,6 +107,8 @@ data class AfiliShopUiState(
     val billingMessage: String? = null,
     val isAdmin: Boolean = false,
     val effectiveTier: Int = 0,
+    val accountAccessUserId: String? = null,
+    val restoringSession: Boolean = true,
     val adminData: AdminResponse? = null,
     val adminBannerMediaUrl: String? = null,
     val adminBannerMediaType: String = "image",
@@ -284,6 +286,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 }
             } finally {
                 if (startupRestore) {
+                    _uiState.update { it.copy(restoringSession = false) }
                     startupSessionComplete = true
                     advanceStartupProgress(55)
                     finishStartupIfReady()
@@ -1202,8 +1205,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 }
                 val conversations = async { repository.listConversations(userId) }
                 val subscription = async { repository.loadSubscription(userId) }
-                val isAdmin = async { repository.isAdmin(userId) }
-                val effectiveTier = async { repository.loadEffectiveTier(userId) }
+                val isAdmin = async { repository.checkAdminAccess(userId) }
+                val effectiveTier = async { repository.checkEffectiveTier(userId) }
                 val profile = async { repository.loadProfile(userId) }
                 val favoriteIds = async { repository.loadFavoriteIds(userId) }
                 val likedVideoIds = async { repository.loadLikedVideoIdsSnapshot(userId) }
@@ -1253,8 +1256,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         notificationPreferences = account.notificationPreferences,
                         conversations = account.conversations,
                         subscription = account.subscription,
-                        isAdmin = account.isAdmin,
-                        effectiveTier = account.effectiveTier,
+                        isAdmin = account.isAdmin ?: (state.accountAccessUserId == userId && state.isAdmin),
+                        effectiveTier = account.effectiveTier ?: if (state.accountAccessUserId == userId) state.effectiveTier else 0,
+                        accountAccessUserId = if (account.isAdmin != null && account.effectiveTier != null) userId else null,
                         profile = account.profile,
                         favoriteIds = account.favoriteIds,
                         points = account.points,
@@ -1262,7 +1266,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     )
                 }
             }
-            accountRefreshPolicy.markSuccess()
+            if (account.isAdmin != null && account.effectiveTier != null) accountRefreshPolicy.markSuccess()
         }
     }
 
@@ -1585,6 +1589,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     adminBannerMessage = null,
                     isAdmin = false,
                     effectiveTier = 0,
+                    accountAccessUserId = null,
+                    restoringSession = false,
                     notifications = emptyList(),
                     conversations = emptyList(),
                     messages = emptyList(),
@@ -1622,8 +1628,8 @@ private data class AccountSnapshot(
     val notificationPreferences: NotificationPreferences,
     val conversations: List<Conversation>,
     val subscription: UserSubscription?,
-    val isAdmin: Boolean,
-    val effectiveTier: Int,
+    val isAdmin: Boolean?,
+    val effectiveTier: Int?,
     val profile: Profile?,
     val favoriteIds: Set<String>,
     val likedVideoIds: Set<String>?,
