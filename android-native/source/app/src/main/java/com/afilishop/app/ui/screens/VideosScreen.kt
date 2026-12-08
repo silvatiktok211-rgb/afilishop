@@ -200,6 +200,7 @@ fun VideosScreen(
     onLiveRoom: (String) -> Unit,
     liveDiscoveryEnabled: Boolean = false,
     startVideoId: String? = null,
+    activityComment: String? = null,
     creatorUserId: String? = null,
     onBack: (() -> Unit)? = null,
     onLogin: () -> Unit = {},
@@ -252,6 +253,14 @@ fun VideosScreen(
     var nextPageError by remember(creatorUserId, state.user?.id) { mutableStateOf<String?>(null) }
     var nextPageRetry by remember(creatorUserId, state.user?.id) { mutableIntStateOf(0) }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
+    var activityOpened by rememberSaveable(startVideoId, activityComment) { mutableStateOf(false) }
+    LaunchedEffect(startVideoId, activityComment) {
+        if (!activityOpened && startVideoId != null && activityComment != null) {
+            activityOpened = true
+            commentsVideoId = startVideoId
+            viewModel.loadVideoComments(startVideoId)
+        }
+    }
     var cleanScreen by rememberSaveable { mutableStateOf(false) }
     var autoScrollEnabled by rememberSaveable { mutableStateOf(false) }
     var zoomedVideoId by remember { mutableStateOf<String?>(null) }
@@ -734,6 +743,7 @@ fun VideosScreen(
         VideoCommentsSheet(
             viewModel = viewModel,
             videoId = videoId,
+            highlight = activityComment.takeIf { videoId == startVideoId },
             onDismiss = { commentsVideoId = null },
             onLogin = onLogin,
             onCommentSent = {
@@ -1716,6 +1726,7 @@ private fun compactCount(value: Int): String = when {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VideoCommentsSheet(
+    highlight: String?,
     viewModel: AfiliShopViewModel,
     videoId: String,
     onDismiss: () -> Unit,
@@ -1787,7 +1798,8 @@ private fun VideoCommentsSheet(
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(state.videoComments, key = VideoComment::id) { item ->
+                    items(state.videoComments.sortedByDescending { it.id == highlight }, key = VideoComment::id) { item ->
+                        if (item.id == highlight) Text("Comentário da notificação", color = Color(0xFFFFA665))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2078,7 +2090,3 @@ private fun relativeTime(raw: String?): String {
         else -> "Agora"
     }
 }
-
-
-
-

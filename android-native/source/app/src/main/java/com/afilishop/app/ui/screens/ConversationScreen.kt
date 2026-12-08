@@ -1,5 +1,9 @@
 package com.afilishop.app.ui.screens
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.Canvas
 import com.afilishop.app.notifications.TrackVisibleConversation
 import com.afilishop.app.ui.components.ProfileFrameAvatar
 import android.Manifest
@@ -253,6 +257,10 @@ private fun ConversationContent(
     }
 
     var currentUserId by remember(viewerId) { mutableStateOf(viewerId) }
+    var appearance by remember(currentUserId, conversationId) {
+        mutableStateOf(currentUserId?.let { ConversationAppearance.read(context, it, conversationId) } ?: ConversationAppearance())
+    }
+    var showThemePicker by remember(currentUserId, conversationId) { mutableStateOf(false) }
     var conversation by remember(viewerId, conversationId) { mutableStateOf(initialConversation) }
     var messages by remember(viewerId, conversationId) { mutableStateOf(initialMessages) }
     var content by rememberSaveable(viewerId, conversationId) { mutableStateOf("") }
@@ -650,6 +658,23 @@ private fun ConversationContent(
         }
     }
 
+    if (showThemePicker) {
+        val owner = currentUserId
+        if (owner != null) {
+            ConversationThemeDialog(
+                current = appearance,
+                onDismiss = { showThemePicker = false },
+                onApply = { selected ->
+                    if (currentUserId == owner) {
+                        selected.save(context, owner, conversationId)
+                        appearance = selected
+                    }
+                    showThemePicker = false
+                },
+            )
+        }
+    }
+
     val userId = currentUserId
     val otherId = userId?.let { conversation?.otherUserId(it) }
     val other = conversation?.otherProfile
@@ -737,6 +762,12 @@ private fun ConversationContent(
                             ChatMenuItem(Icons.Default.Person, "Ver perfil") {
                                 menuExpanded = false
                                 otherId?.let(onProfile)
+                            }
+                            if (currentUserId != null) {
+                                ChatMenuItem(Icons.Default.Image, "Tema da conversa") {
+                                    menuExpanded = false
+                                    showThemePicker = true
+                                }
                             }
                             ChatMenuItem(Icons.Default.Search, "Buscar na conversa") {
                                 menuExpanded = false
@@ -906,6 +937,7 @@ private fun ConversationContent(
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
+                if (appearance.wallpaperId != "original" || appearance.photoUri != null) ThemeWallpaper(appearance, Modifier.fillMaxSize())
                 when {
                     loading && visibleMessages.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = ConversationOrange)
@@ -942,6 +974,7 @@ private fun ConversationContent(
                             MessageSafetyNotice()
                         }
                         MessageBubble(
+                            outgoingColor = if (appearance.bubbleId == "original") Color(0xFFA74714) else appearance.bubbleColor,
                             message = message,
                             own = own,
                             repository = repository,
@@ -1207,6 +1240,7 @@ private fun ChatAvatar(profile: CommunityProfile?, online: Boolean, size: Int) {
 
 @Composable
 internal fun MessageBubble(
+    outgoingColor: Color = Color(0xFFA74714),
     message: CommunityMessage,
     own: Boolean,
     repository: CommunityRepository,
@@ -1231,7 +1265,7 @@ internal fun MessageBubble(
                         bottomStart = if (own) 16.dp else 5.dp,
                         bottomEnd = if (own) 5.dp else 16.dp,
                     ),
-                    color = if (own) Color(0xFFA74714) else ConversationIncoming,
+                    color = if (own) outgoingColor else ConversationIncoming,
                     contentColor = if (own) Color(0xFFFFF4E9) else ConversationText,
                 ) {
                     Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
@@ -1265,14 +1299,35 @@ private fun MessageMetadata(message: CommunityMessage, own: Boolean, modifier: M
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
         Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
-        if (own) Text(
-            when {
-                message.readAt != null -> "✓✓"
-                message.deliveredAt != null -> "✓"
-                else -> "•"
-            },
-            style = MaterialTheme.typography.labelSmall, color = if (message.readAt != null) Color(0xFF77D9FF) else Color(0xFFFFDFC8),
-        )
+        if (own) {
+            val read = message.readAt != null
+            val delivered = message.deliveredAt != null
+            val tint = if (read) Color(0xFF8BD8FF) else Color(0xFFF4DDD0)
+            val description = when {
+                read -> "Visualizada"
+                delivered -> "Entregue, não visualizada"
+                else -> "Ainda sem confirmação de entrega"
+            }
+            Canvas(
+                Modifier
+                    .size(width = 19.dp, height = 13.dp)
+                    .semantics { contentDescription = description },
+            ) {
+                val stroke = 1.65.dp.toPx()
+                fun check(x: Float) {
+                    drawLine(tint, Offset(size.width * x, size.height * 0.53f),
+                        Offset(size.width * (x + 0.17f), size.height * 0.79f), stroke, StrokeCap.Round)
+                    drawLine(tint, Offset(size.width * (x + 0.17f), size.height * 0.79f),
+                        Offset(size.width * (x + 0.48f), size.height * 0.25f), stroke, StrokeCap.Round)
+                }
+                when {
+                    read -> { check(0.08f); check(0.47f) }
+                    delivered -> check(0.42f)
+                    else -> drawCircle(tint, radius = 1.8.dp.toPx(),
+                        center = Offset(size.width * 0.78f, size.height * 0.55f))
+                }
+            }
+        }
     }
 }
 
@@ -1588,16 +1643,17 @@ private fun isChatOnline(lastSeen: String?): Boolean {
     }.getOrDefault(false)
 }
 
-private fun chatLastSeen(lastSeen: String?): String {
+private fun chatLastSeen(lastSeen: String?, now: Instant = Instant.now()): String {
     if (lastSeen.isNullOrBlank()) return ""
     return runCatching {
-        val instant = OffsetDateTime.parse(lastSeen).toInstant()
-        val minutes = ChronoUnit.MINUTES.between(instant, Instant.now()).coerceAtLeast(0)
-        when {
-            minutes < 1 -> "Visto agora"
-            minutes < 60 ->  "Visto há " + minutes + "m"
-            minutes < 1_440 ->  "Visto há " + (minutes / 60) + "h"
-            else ->  "Visto há " + (minutes / 1_440) + if (minutes / 1_440 == 1L) " dia" else " dias"
+        val zone = ZoneId.systemDefault()
+        val seen = OffsetDateTime.parse(lastSeen).toInstant().atZone(zone)
+        val today = now.atZone(zone).toLocalDate()
+        val time = seen.format(DateTimeFormatter.ofPattern("HH:mm"))
+        when (seen.toLocalDate()) {
+            today -> "Visto por último hoje às $time"
+            today.minusDays(1) -> "Visto por último ontem às $time"
+            else -> "Visto por último em ${seen.format(DateTimeFormatter.ofPattern("dd/MM/yy"))} às $time"
         }
     }.getOrDefault("")
 }
@@ -1747,7 +1803,7 @@ internal fun ChatComposer(
                         cursorColor = ConversationOrange,
                     ),
                 )
-        
+
                 Surface(
                     modifier = Modifier.size(48.dp),
                     shape = CircleShape,
@@ -1838,13 +1894,14 @@ internal fun ConversationTimeline(
             }
         }.testTag("chat-timeline").onSizeChanged { viewportHeight = it.height },
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+        verticalArrangement = Arrangement.Bottom,
     ) {
         itemsIndexed(messages, key = { _, item -> item.id }) { index, message ->
             val previous = messages.getOrNull(index - 1)
             val showDate = previous == null ||
                 chatDateKey(previous.createdAt) != chatDateKey(message.createdAt)
-            Column(modifier = Modifier.fillMaxWidth()) {
+            val gap = if (!showDate && previous?.senderId == message.senderId) 3.dp else 8.dp
+            Column(modifier = Modifier.fillMaxWidth().padding(top = gap)) {
                 if (showDate) DateChip(chatDateLabel(message.createdAt))
                 messageContent(message, message.senderId == currentUserId)
             }

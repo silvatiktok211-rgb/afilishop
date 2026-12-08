@@ -8,12 +8,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import com.afilishop.app.data.CommunityRepository
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.afilishop.app.ui.AfiliShopViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private const val SITE_SYNC_INTERVAL_MS = 300_000L
 private const val BACKGROUND_SYNC_MIN_INTERVAL_MS = 60_000L
@@ -32,6 +38,7 @@ fun SiteSyncEffect(
     intervalMillis: Long = SITE_SYNC_INTERVAL_MS,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val appContext = LocalContext.current.applicationContext
     var foreground by remember(lifecycleOwner) {
         mutableStateOf(
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
@@ -69,6 +76,24 @@ fun SiteSyncEffect(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Use the existing authenticated presence RPC on every foreground tab.
+    // Cancelling this effect stops the heartbeat when the app is backgrounded.
+    LaunchedEffect(foreground, viewModel, appContext) {
+        if (!foreground) return@LaunchedEffect
+        viewModel.uiState.map { it.user?.id }.distinctUntilChanged().collectLatest { userId ->
+            if (userId.isNullOrBlank()) return@collectLatest
+            val presence = CommunityRepository(appContext)
+            try {
+                while (currentCoroutineContext().isActive) {
+                    presence.touchLastSeen(userId)
+                    delay(30_000L)
+                }
+            } finally {
+                presence.close()
+            }
+        }
     }
 
     LaunchedEffect(foreground, viewModel) {

@@ -75,8 +75,8 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
                 val scale by animateFloatAsState(if (pressed) .94f else 1f, tween(120), label = "nav-press")
                 Column(
                     modifier = Modifier.weight(1f)
-                        .selectable(selected = selected, role = Role.Tab, interactionSource = interaction, indication = null, onClick = {
-                            if (!selected) onNavigate(item.route)
+                        .selectable(selected = selected, role = Role.Tab, interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current, onClick = {
+                            if (!selected || item.route == "community") onNavigate(item.route)
                         })
                         .heightIn(min = 74.dp).padding(horizontal = 2.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

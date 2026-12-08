@@ -2660,9 +2660,20 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         }
     }
 
-    suspend fun isAdmin(userId: String): Boolean {
-        if (!configured || userId.isBlank()) return false
-        return runCatching { getTable<UserRole>("user_roles", mapOf("select" to "user_id,role", "user_id" to "eq.$userId", "role" to "eq.admin", "limit" to "1")).isNotEmpty() }.getOrDefault(false)
+    suspend fun isAdmin(userId: String): Boolean = adminAccess(userId) == true
+
+    suspend fun adminAccess(userId: String): Boolean? {
+        if (!configured || session?.user?.id != userId) return null
+        return try {
+            getTable<UserRole>("user_roles", mapOf(
+                "select" to "user_id,role", "user_id" to "eq.$userId",
+                "role" to "eq.admin", "limit" to "1",
+            )).isNotEmpty()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**
@@ -3606,7 +3617,3 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         const val R2_BRIDGE_BASE_URL = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
     }
 }
-
-
-
-

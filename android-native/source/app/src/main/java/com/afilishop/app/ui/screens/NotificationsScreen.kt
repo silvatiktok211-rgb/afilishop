@@ -365,4 +365,3 @@ private fun notificationTimeAgo(value: String?): String {
         }
     }.getOrDefault("")
 }
-

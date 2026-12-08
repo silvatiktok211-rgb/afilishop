@@ -76,6 +76,10 @@ import coil3.compose.AsyncImage
 import com.afilishop.app.data.CommunityConversation
 import com.afilishop.app.data.CommunityRepository
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.model.NotificationItem
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import android.net.Uri
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -101,6 +105,8 @@ fun CommunityScreen(
     padding: PaddingValues,
     onBack: () -> Unit,
     onConversation: (String) -> Unit,
+    refreshRequest: Int = 0,
+    onActivityVideo: (String) -> Unit,
 ) {
     var showNewMessage by remember { mutableStateOf(false) }
     if (showNewMessage) {
@@ -118,8 +124,64 @@ fun CommunityScreen(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val userId = state.user?.id
-    val repository = remember { CommunityRepository(context) }
+    var history by rememberSaveable(userId) { mutableStateOf(false) }
+    val activity = state.notifications.filter { userId != null && it.userId == userId && it.type in activityTypes }
+        .sortedByDescending { it.createdAt }
+    val covers = remember(state.profileVideos, state.videos) {
+        (state.videos + state.profileVideos).associate { it.id to it.thumbnailUrl }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, userId, refreshRequest) {
+        if (userId == null) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                viewModel.refreshNotifications()
+                delay(30_000L)
+            }
+        }
+    }
+    val fetchedCovers = remember(userId) { androidx.compose.runtime.mutableStateMapOf<String, String?>() }
+    val feed = remember(context) { com.afilishop.app.data.VideoFeedRepository(context) }
+    DisposableEffect(feed) { onDispose { feed.close() } }
+    val visibleEvents = if (history) activity else activity.take(1)
+    LaunchedEffect(userId, visibleEvents, covers, refreshRequest) {
+        for (id in visibleEvents.mapNotNull { it.activityVideoId() }.distinct()) {
+            if (covers[id] != null || fetchedCovers.containsKey(id)) continue
+            try {
+                fetchedCovers[id] = feed.loadVideoById(id, userId)?.thumbnailUrl
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Leave transient failures eligible for the next refresh.
+            }
+        }
+    }
+    if (history) {
+        BackHandler { history = false }
+        MessagingScaffold(padding = padding, containerColor = ChatBlack, topBar = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { history = false }) { Text("Voltar") }
+                Text("Atividades AfiliShop", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }) { inner ->
+            LazyColumn(Modifier.fillMaxSize().padding(inner)) {
+                if (activity.isEmpty()) item { Text("As curtidas e os comentários nos seus vídeos aparecem aqui.", Modifier.padding(16.dp), color = ChatMuted) }
+                items(activity, key = { it.id }) { event ->
+                    ActivityInboxRow(event.title, event.body.orEmpty(), event.createdAt, if (event.isRead) 0 else 1, event.activityVideoId()?.let { covers[it] ?: fetchedCovers[it] }) {
+                        viewModel.markNotificationRead(event.id)
+                        event.activityVideoId()?.let { id ->
+                            val link = Uri.parse(event.link.orEmpty())
+                            val comment = link.getQueryParameter("commentId") ?: link.getQueryParameter("comment_id") ?: link.getQueryParameter("comment") ?: ""
+                            val suffix = if (event.type == "video_like") "" else "?activityComment=" + Uri.encode(comment.ifEmpty { "open" })
+                            onActivityVideo("videos/" + Uri.encode(id) + suffix)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    val repository = remember { CommunityRepository(context) }
     val scope = rememberCoroutineScope()
     val cachedConversations = remember(userId) {
         CommunityRepository.cachedConversations(userId)
@@ -135,7 +197,7 @@ fun CommunityScreen(
 
     DisposableEffect(repository) { onDispose { repository.close() } }
 
-    LaunchedEffect(lifecycleOwner, userId) {
+    LaunchedEffect(lifecycleOwner, userId, refreshRequest) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch { repository.touchLastSeen() }
 
@@ -329,6 +391,14 @@ fun CommunityScreen(
                 onTab = { selectedTab = it },
             )
 
+            val unreadActivity = activity.count { !it.isRead }
+            if ((selectedTab == CommunityTab.ALL || selectedTab == CommunityTab.UNREAD && unreadActivity > 0) &&
+                "Atividades AfiliShop".contains(query.trim(), ignoreCase = true)) {
+                val latest = activity.firstOrNull()
+                ActivityInboxRow("Atividades AfiliShop", latest?.let { listOfNotNull(it.title, it.body).joinToString(" · ") }
+                    ?: "Curtidas e comentários nos seus vídeos", latest?.createdAt, unreadActivity,
+                    latest?.activityVideoId()?.let { covers[it] ?: fetchedCovers[it] }) { history = true }
+            }
             Spacer(Modifier.height(4.dp))
 
             when {
@@ -651,5 +721,31 @@ internal fun CommunityFilters(
             selected = selectedTab == CommunityTab.REQUESTS,
             onClick = { onTab(CommunityTab.REQUESTS) },
         )
+    }
+}
+
+private val activityTypes = setOf("video_like", "video_comment", "video_reply")
+
+private fun NotificationItem.activityVideoId(): String? {
+    val uri = Uri.parse(link ?: return null)
+    if (!uri.isHierarchical) return null
+    return uri.getQueryParameter("v") ?: uri.getQueryParameter("videoId") ?: uri.getQueryParameter("video_id")
+        ?: uri.pathSegments.takeIf { it.firstOrNull() in setOf("videos", "video") }?.getOrNull(1)
+}
+
+@Composable
+private fun ActivityInboxRow(title: String, preview: String, time: String?, unread: Int, cover: String?, open: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        AsyncImage(com.afilishop.app.R.drawable.activity_astronaut, null, Modifier.size(46.dp).clip(CircleShape))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold)
+            Text(preview, color = ChatMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(communityTimeAgo(time), color = ChatMuted, style = MaterialTheme.typography.labelSmall)
+            if (unread > 0) Text(unread.toString(), Modifier.background(ChatOrange, CircleShape).padding(horizontal = 6.dp), color = Color.Black)
+        }
+        if (!cover.isNullOrBlank()) AsyncImage(cover, "Capa do vídeo", Modifier.size(38.dp, 48.dp).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
     }
 }

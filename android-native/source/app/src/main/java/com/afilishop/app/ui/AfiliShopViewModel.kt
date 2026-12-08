@@ -157,6 +157,8 @@ data class AfiliShopUiState(
     val commercialDocumentOpenUrl: String? = null,
     val commercialDocumentOpenContentType: String? = null,
     val isAdmin: Boolean = false,
+    val adminAccessOwner: String? = null,
+    val adminCheckFailed: Boolean = false,
     val effectiveTier: Int = 0,
     val adminData: AdminResponse? = null,
     val adminBannerMediaUrl: String? = null,
@@ -2035,6 +2037,7 @@ class AfiliShopViewModel(
                     repository.loadMobileAccountSnapshot()
                 }
                 val account = if (bridgedAccount != null && bridgedAccount.userId == userId) {
+                    publishAdminAccess(userId, bridgedAccount.isAdmin)
                     val extras = coroutineScope {
                         val savedVideosRequest = async {
                             withTimeoutOrNull(8_000L) { repository.loadSavedVideosSnapshot(userId) }
@@ -2070,7 +2073,7 @@ class AfiliShopViewModel(
                         }
                         val conversations = async { repository.listConversations(userId) }
                         val subscription = async { repository.loadSubscription(userId) }
-                        val isAdmin = async { repository.isAdmin(userId) }
+                        val isAdmin = async { repository.adminAccess(userId).also { publishAdminAccess(userId, it) } }
                         val effectiveTier = async { repository.loadEffectiveTier(userId) }
                         val profile = async { repository.loadProfile(userId) }
                         val favoriteIds = async { repository.loadFavoriteIds(userId) }
@@ -2085,7 +2088,7 @@ class AfiliShopViewModel(
                             notificationPreferences = notificationPreferences.await(),
                             conversations = conversations.await(),
                             subscription = subscription.await(),
-                            isAdmin = isAdmin.await(),
+                            isAdmin = isAdmin.await() == true,
                             effectiveTier = effectiveTier.await(),
                             profile = profile.await(),
                             favoriteIds = favoriteIds.await(),
@@ -2593,10 +2596,27 @@ class AfiliShopViewModel(
         _uiState.update { it.copy(ageGateMessage = null) }
     }
 
+    private fun publishAdminAccess(userId: String, allowed: Boolean?) {
+        _uiState.update { state ->
+            if (state.user?.id != userId) state else state.copy(
+                adminAccessOwner = userId,
+                isAdmin = allowed == true,
+                adminCheckFailed = allowed == null,
+            )
+        }
+    }
+
     fun refreshNotifications() {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(notifications = repository.loadNotifications(userId)) }
+            val notifications = try {
+                repository.loadNotifications(userId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@launch
+            }
+            _uiState.update { if (it.user?.id == userId) it.copy(notifications = notifications) else it }
         }
     }
 
@@ -3363,6 +3383,8 @@ class AfiliShopViewModel(
                     isAdminBannerUploading = false,
                     isAdminBannerSaving = false,
                     adminBannerMessage = null,
+                    adminAccessOwner = null,
+                    adminCheckFailed = false,
                     isAdmin = false,
                     effectiveTier = 0,
                     notifications = emptyList(),
@@ -3490,7 +3512,3 @@ internal fun AfiliShopUiState.withSavedVideoMembership(
     val updated = copy(savedVideos = listOf(video) + savedVideos)
     return videoCountOverrides[videoId]?.let(updated::withVideoCounts) ?: updated
 }
-
-
-
-

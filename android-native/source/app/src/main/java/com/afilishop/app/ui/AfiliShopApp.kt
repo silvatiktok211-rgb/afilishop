@@ -30,6 +30,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -146,8 +154,9 @@ fun AfiliShopApp(
             viewModel.onStartupSecondaryRoutePresented(currentRoute)
         }
     }
+    var inboxRetry by remember { mutableStateOf(0) }
     val bottomRoutes = setOf("home", "videos", "upload", "community", "account")
-    val loginRequiredBottomRoutes = setOf("upload", "community", "account")
+    val loginRequiredBottomRoutes = setOf("upload", "account")
     val lightRoutes = setOf("home", "product/{id}")
     val darkChrome = currentRoute.isNotBlank() && currentRoute !in lightRoutes
     val hasVipFeatureAccess = state.effectiveTier >= 1
@@ -270,7 +279,11 @@ fun AfiliShopApp(
                 if (currentRoute in bottomRoutes && currentRoute != "upload") {
                     AfiliBottomBar(
                         selectedRoute = currentRoute,
-                        onNavigate = { route ->
+                        onNavigate = navigate@{ route ->
+                            if (route == "community" && currentRoute == route) {
+                                inboxRetry++
+                                return@navigate
+                            }
                             if (route == "upload") {
                                 viewModel.clearSelectedProduct()
                                 pendingUploadSound = null
@@ -309,7 +322,7 @@ fun AfiliShopApp(
                             navController.navigate("upload")
                         },
                         onLive = { navController.navigate("lives") },
-                        onCommunity = { navController.navigate("community") },
+                        onCommunity = { navController.navigate("community") { launchSingleTop = true } },
                         onSupport = { navController.navigate("settings") },
                         onWhatsApp = whatsAppUrl
                             ?.takeIf { presentation.whatsappEnabled && currentRoute != "home" }
@@ -381,8 +394,7 @@ fun AfiliShopApp(
                             navController.navigate(if (state.user == null) "login" else "notifications")
                         },
                         onCommunity = {
-                            if (state.user == null) pendingPrivateRoute = "community"
-                            navController.navigate(if (state.user == null) "login" else "community")
+                            navController.navigate("community") { launchSingleTop = true }
                         },
                     )
                 }
@@ -415,8 +427,8 @@ fun AfiliShopApp(
                 }
 
                 composable(
-                    route = "videos/{videoId}",
-                    arguments = listOf(navArgument("videoId") { type = NavType.StringType }),
+                    route = "videos/{videoId}?activityComment={activityComment}",
+                    arguments = listOf(navArgument("videoId") { type = NavType.StringType }, navArgument("activityComment") { type = NavType.StringType; nullable = true; defaultValue = null }),
                 ) { entry ->
                     val videoId = entry.arguments?.getString("videoId").orEmpty()
                     VideosScreen(
@@ -429,6 +441,7 @@ fun AfiliShopApp(
                         onProfile = { userId -> navController.navigate("profile/$userId") },
                         onProduct = { productId -> navController.navigate("product/$productId") },
                         startVideoId = videoId,
+                        activityComment = entry.arguments?.getString("activityComment"),
                         onLogin = {
                             pendingPrivateRoute = "videos/$videoId"
                             navController.navigate("login")
@@ -631,7 +644,7 @@ fun AfiliShopApp(
                             onLiveEntry = { navController.navigate("live-entry-settings") },
                             onLives = { navController.navigate("lives") },
                             onNotifications = { navController.navigate("notifications") },
-                            onCommunity = { navController.navigate("community") },
+                            onCommunity = { navController.navigate("community") { launchSingleTop = true } },
                             onFavorites = { navController.navigate("favorites") },
                             onPoints = { navController.navigate("points") },
                             onAdmin = { navController.navigate("admin") },
@@ -691,13 +704,28 @@ fun AfiliShopApp(
                     }
                 }
                 composable("community") {
+                    if (state.user == null || !socialFeaturesAllowedForCurrentBuild) {
+                        Box(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+                            Text("Mensagens", style = MaterialTheme.typography.headlineSmall)
+                            Column(
+                                Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CircularProgressIndicator()
+                                Text(if (state.isSessionRestoring) "Abrindo mensagens…" else if (state.user == null) "Abrindo login…" else "Verificando acesso às mensagens…")
+                            }
+                        }
+                    }
                     if (state.user == null) {
-                        LaunchedEffect("community-login-required") {
+                        LaunchedEffect(state.isSessionRestoring) {
+                            if (state.isSessionRestoring) return@LaunchedEffect
                             pendingPrivateRoute = "community"
                             navController.navigate("login") { launchSingleTop = true }
                         }
                     } else if (!socialFeaturesAllowedForCurrentBuild) {
-                        LaunchedEffect("community-age-required", state.ageAccessStatus) {
+                        LaunchedEffect("community-age-required", state.ageAccessStatus, state.isAgeChecking, inboxRetry) {
+                            if (state.isAgeChecking) return@LaunchedEffect
                             viewModel.requestAgeVerification("usar a comunidade")
                         }
                     } else {
@@ -706,6 +734,8 @@ fun AfiliShopApp(
                             padding,
                             onBack = { navController.navigate("home") { launchSingleTop = true } },
                             onConversation = { navController.navigate("conversation/$it") },
+                            refreshRequest = inboxRetry,
+                            onActivityVideo = { route -> navController.navigate(route) { launchSingleTop = true } },
                         )
                     }
                 }
@@ -1018,5 +1048,3 @@ fun AfiliShopApp(
     }
     }
 }
-
-

@@ -119,8 +119,12 @@ fun AdminScreen(
     var commercialReviewAccount by remember { mutableStateOf<CommercialAccountApplication?>(null) }
     var selectedAdminSection by rememberSaveable { mutableStateOf("Visão geral") }
 
-    LaunchedEffect(state.isAdmin) {
-        if (state.isAdmin) viewModel.loadAdminData()
+    val adminVerified = state.user != null && state.adminAccessOwner == state.user?.id && state.isAdmin
+    LaunchedEffect(state.user?.id) {
+        if (state.user != null && state.adminAccessOwner != state.user?.id) viewModel.loadAccountData(force = true)
+    }
+    LaunchedEffect(adminVerified) {
+        if (adminVerified) viewModel.loadAdminData()
     }
     LaunchedEffect(state.adminBannerMessage) {
         if (state.adminBannerMessage == "Banner publicado na Home.") {
@@ -266,7 +270,14 @@ fun AdminScreen(
             )
         },
     ) { inner ->
-        if (!state.isAdmin) {
+        if (state.isSessionRestoring || state.user != null && (state.adminAccessOwner != state.user?.id || state.adminCheckFailed)) {
+            Column(Modifier.padding(inner).padding(20.dp)) {
+                Text(if (state.adminCheckFailed) "Não foi possível verificar o acesso." else "Verificando acesso…")
+                TextButton(onClick = { viewModel.loadAccountData(force = true) }) { Text("Tentar novamente") }
+            }
+            return@Scaffold
+        }
+        if (!adminVerified) {
             Text(
                 "Acesso restrito à conta administradora autorizada.",
                 Modifier.padding(inner).padding(20.dp),
@@ -1646,4 +1657,3 @@ private fun adminDecimalInput(raw: String): String =
 
 private fun parseAdminDecimal(raw: String): Double? =
     raw.trim().replace(',', '.').toDoubleOrNull()
-

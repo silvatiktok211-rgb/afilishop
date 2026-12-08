@@ -3,6 +3,7 @@ package com.afilishop.app.data
 import android.content.Context
 import android.net.Uri
 import com.afilishop.app.model.AuthSession
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
 import io.ktor.client.statement.HttpResponse
 import com.afilishop.app.BuildConfig
@@ -496,15 +497,21 @@ class CommunityRepository(context: Context) {
         } finally { runCatching { realtimeClient.realtime.removeChannel(channel) } }
     }
 
-    suspend fun touchLastSeen() {
+    suspend fun touchLastSeen(expectedUserId: String? = null) {
         if (!configured) return
         val session = sessionStore.read() ?: return
-        runCatching {
+        val userId = session.user?.id ?: return
+        if (expectedUserId != null && expectedUserId != userId) return
+        try {
             client.post("$supabaseUrl/rest/v1/rpc/touch_last_seen") {
                 commonHeaders(session.accessToken)
                 header("Content-Type", "application/json")
                 setBody(emptyMap<String, String>())
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Presence is best effort; the next foreground heartbeat retries.
         }
     }
 
@@ -538,11 +545,16 @@ class CommunityRepository(context: Context) {
         if (loadedDirectly) {
             if (sessionStore.read()?.user?.id != userId) return emptyList()
             val token = sessionStore.read()?.accessToken ?: session.accessToken
-            val states = loadConversationStates(userId, rows.map { it.id }, token)
-            val visibleRows = rows.filterNot { row -> isHiddenForViewer(row, states[row.id], userId) }
-            val otherIds = visibleRows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
-            val profiles = loadChatProfiles(otherIds, token, userId).associateBy { it.id }
-            return mapConversations(visibleRows, profiles, userId)
+            return kotlinx.coroutines.coroutineScope {
+                val profileRequest = async {
+                    val ids = rows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
+                    loadChatProfiles(ids, token, userId).associateBy { it.id }
+                }
+                val states = loadConversationStates(userId, rows.map { it.id }, token)
+                val visibleRows = rows.filterNot { row -> isHiddenForViewer(row, states[row.id], userId) }
+                val profiles = profileRequest.await()
+                if (sessionStore.read()?.user?.id == userId) mapConversations(visibleRows, profiles, userId) else emptyList()
+            }
         }
 
         val bridge = loadCommunityBridge()
@@ -1279,6 +1291,3 @@ class CommunityRepository(context: Context) {
         bearerAuth(token)
     }
 }
-
-
-
