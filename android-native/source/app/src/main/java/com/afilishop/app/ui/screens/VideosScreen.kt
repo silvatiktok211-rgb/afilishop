@@ -91,6 +91,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.History
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.key
 import com.afilishop.app.data.VideoTopicSearchResult
 import androidx.compose.runtime.Composable
@@ -112,6 +121,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -211,65 +221,281 @@ fun VideosScreen(
     onUseSound: (SocialVideo) -> Unit = {},
     onOpenVideo: (String) -> Unit = {},
 ) {
+    VideoFeedContent(
+        viewModel = viewModel, padding = padding, onProfile = onProfile,
+        onProduct = onProduct, onLive = onLive, onSearch = onSearch,
+        onLiveRoom = onLiveRoom, liveDiscoveryEnabled = liveDiscoveryEnabled,
+        startVideoId = startVideoId, activityComment = activityComment,
+        creatorUserId = creatorUserId, onBack = onBack, onLogin = onLogin,
+        onUseSound = onUseSound, onOpenVideo = onOpenVideo,
+    )
+}
+
+/** Dedicated search destination. Searching never replaces or appends the ordinary feed. */
+@Composable
+fun VideoSearchScreen(
+    viewModel: AfiliShopViewModel,
+    padding: PaddingValues,
+    onBack: () -> Unit,
+    onProfile: (String) -> Unit,
+    onProduct: (String) -> Unit,
+    onLogin: () -> Unit,
+    onUseSound: (SocialVideo) -> Unit,
+    onOpenVideo: (String) -> Unit,
+) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var query by rememberSaveable(state.user?.id) { mutableStateOf<String?>(null) }
-    var draft by rememberSaveable(state.user?.id) { mutableStateOf("") }
-    var searchOpen by rememberSaveable(state.user?.id) { mutableStateOf(false) }
-    val canSearchTopics = creatorUserId == null && startVideoId == null && onBack == null
-    val activeQuery = query.takeIf { canSearchTopics && state.user != null }
-    val openSearch: () -> Unit = {
-        if (!canSearchTopics) onSearch()
-        else if (state.user == null) onLogin()
-        else {
-            draft = activeQuery.orEmpty()
-            searchOpen = true
-        }
+    val accountId = state.user?.id
+    val preferences = remember(context.applicationContext) {
+        context.applicationContext.getSharedPreferences("video_topic_search_history", Context.MODE_PRIVATE)
     }
-    BackHandler(enabled = activeQuery != null && !searchOpen) { query = null }
-    key(activeQuery) {
-        VideoFeedContent(
-            viewModel = viewModel, padding = padding, onProfile = onProfile,
-            onProduct = onProduct, onLive = onLive, onSearch = openSearch,
-            onLiveRoom = onLiveRoom, liveDiscoveryEnabled = liveDiscoveryEnabled,
-            startVideoId = startVideoId, activityComment = activityComment,
-            creatorUserId = creatorUserId,
-            onBack = if (activeQuery != null) ({ query = null }) else onBack,
-            onLogin = onLogin, onUseSound = onUseSound, onOpenVideo = onOpenVideo,
-            topicQuery = activeQuery,
+    val historyKey = accountId?.let { "recent_$it" }
+    var history by remember(historyKey) {
+        mutableStateOf(
+            historyKey?.let { k ->
+                runCatching {
+                    val array = org.json.JSONArray(preferences.getString(k, "[]") ?: "[]")
+                    List(array.length()) { array.getString(it) }
+                }.getOrDefault(emptyList())
+            }.orEmpty()
         )
     }
-    if (searchOpen && state.user != null && canSearchTopics) {
-        val submit: () -> Unit = {
-            val cleaned = draft.trim().take(120)
-            if (cleaned.length >= 2) {
-                query = cleaned
-                searchOpen = false
+    fun saveHistory(items: List<String>) {
+        history = items
+        historyKey?.let { k ->
+            preferences.edit().putString(k, org.json.JSONArray(items).toString()).apply()
+        }
+    }
+    var draft by rememberSaveable(accountId) { mutableStateOf("") }
+    var submitted by rememberSaveable(accountId) { mutableStateOf("") }
+    var requestVersion by rememberSaveable(accountId) { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable(accountId) { mutableIntStateOf(0) }
+    var selectedVideoId by remember(accountId) { mutableStateOf<String?>(null) }
+    var result by remember(accountId) { mutableStateOf<VideoTopicSearchResult?>(null) }
+    var loading by remember(accountId) { mutableStateOf(false) }
+    var error by remember(accountId) { mutableStateOf<String?>(null) }
+    var editing by rememberSaveable(accountId) { mutableStateOf(true) }
+    val gridState = rememberLazyGridState()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+    val repository = remember(context.applicationContext) { VideoFeedRepository(context.applicationContext) }
+    DisposableEffect(repository) { onDispose { repository.close() } }
+
+    fun submit(value: String = draft) {
+        val normalized = value.trim().replace(Regex("\\s+"), " ").take(120)
+        if (normalized.length < 2) return
+        if (accountId == null) {
+            keyboard?.hide()
+            onLogin()
+            return
+        }
+        draft = normalized
+        submitted = normalized
+        saveHistory((listOf(normalized) + history.filterNot { it.equals(normalized, ignoreCase = true) }).take(20))
+        editing = false
+        selectedTab = 0
+        selectedVideoId = null
+        result = null
+        error = null
+        loading = true
+        requestVersion++
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+
+    LaunchedEffect(accountId, submitted, requestVersion) {
+        if (accountId == null || submitted.length < 2) return@LaunchedEffect
+        loading = true
+        error = null
+        try {
+            result = repository.searchVideoTopics(submitted)
+            gridState.scrollToItem(0)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            result = null
+            error = "Não foi possível pesquisar agora. Verifique sua conexão e tente novamente."
+        } finally {
+            loading = false
+        }
+    }
+
+    val selected = selectedVideoId
+    val currentResult = result
+    if (selected != null && currentResult != null) {
+        BackHandler { selectedVideoId = null }
+        key(selected, submitted) {
+            VideoFeedContent(
+                viewModel = viewModel, padding = padding,
+                onProfile = onProfile, onProduct = onProduct,
+                onLive = {}, onLiveRoom = {}, onSearch = { selectedVideoId = null },
+                onBack = { selectedVideoId = null }, onLogin = onLogin,
+                onUseSound = onUseSound, onOpenVideo = onOpenVideo,
+                startVideoId = selected, topicQuery = submitted, initialTopicResult = currentResult,
+            )
+        }
+        return
+    }
+
+    LaunchedEffect(editing) {
+        if (editing) {
+            focusRequester.requestFocus()
+            delay(160)
+            keyboard?.show()
+        }
+    }
+    val foreground = MaterialTheme.colorScheme.onSurface
+    val accent = Color(0xFFFF7900)
+    val surface = MaterialTheme.colorScheme.surface
+    Column(
+        Modifier.fillMaxSize().background(surface).statusBarsPadding()
+            .padding(bottom = padding.calculateBottomPadding()).imePadding(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { keyboard?.hide(); onBack() }) {
+                Icon(Icons.Default.ArrowBack, "Voltar", tint = foreground)
+            }
+            Row(
+                Modifier.weight(1f).height(44.dp)
+                    .clip(RoundedCornerShape(8.dp)).background(foreground.copy(alpha = .08f))
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Search, null, tint = foreground.copy(alpha = .6f), modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it.take(120); editing = true },
+                    modifier = Modifier.weight(1f).focusRequester(focusRequester)
+                        .onFocusChanged { if (it.isFocused) editing = true },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = foreground),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { submit() }),
+                    decorationBox = { inner ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (draft.isEmpty()) Text("Pesquisar vídeos", color = foreground.copy(alpha = .5f), style = MaterialTheme.typography.bodyMedium)
+                            inner()
+                        }
+                    },
+                )
+                if (draft.isNotEmpty()) IconButton(
+                    onClick = { draft = ""; editing = true; focusRequester.requestFocus(); keyboard?.show() },
+                    modifier = Modifier.size(32.dp),
+                ) { Icon(Icons.Default.Close, "Limpar texto", tint = foreground.copy(alpha = .7f), modifier = Modifier.size(17.dp)) }
+            }
+            TextButton(onClick = { submit() }, enabled = draft.trim().length >= 2) {
+                Text("Pesquisar", color = if (draft.trim().length >= 2) accent else foreground.copy(alpha = .4f), fontWeight = FontWeight.SemiBold)
             }
         }
-        AlertDialog(
-            onDismissRequest = { searchOpen = false },
-            title = { Text("Pesquisar vídeos") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.OutlinedTextField(
-                        value = draft, onValueChange = { draft = it.take(120) },
-                        label = { Text("Assunto ou palavra") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { submit() }),
-                    )
-                    Text("Encontre vídeos e criadores relacionados ao que você procura.")
+
+        if (editing || submitted.isBlank()) {
+            val matching = if (draft.isBlank()) history else history.filter { it.contains(draft.trim(), ignoreCase = true) }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+                if (matching.isNotEmpty()) {
+                    item {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(if (draft.isBlank()) "Pesquisas recentes" else "Pesquisas relacionadas", fontWeight = FontWeight.Bold)
+                            if (draft.isBlank()) TextButton(onClick = { saveHistory(emptyList()) }) { Text("Limpar", color = accent) }
+                        }
+                    }
+                    items(matching, key = { it }) { term ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { submit(term) }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.History, null, tint = foreground.copy(alpha = .55f), modifier = Modifier.size(20.dp))
+                            Text(term, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = { saveHistory(history.filterNot { it == term }) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.Close, "Excluir pesquisa", tint = foreground.copy(alpha = .55f), modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
                 }
-            },
-            confirmButton = { TextButton(onClick = submit, enabled = draft.trim().length >= 2) { Text("Pesquisar") } },
-            dismissButton = {
-                TextButton(onClick = {
-                    searchOpen = false
-                    if (activeQuery != null) query = null
-                }) { Text(if (activeQuery != null) "Limpar pesquisa" else "Cancelar") }
-            },
-        )
+                if (draft.trim().length >= 2 && matching.none { it.equals(draft.trim(), ignoreCase = true) }) {
+                    item {
+                        Row(Modifier.fillMaxWidth().clickable { submit() }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Search, null, tint = foreground.copy(alpha = .55f), modifier = Modifier.size(20.dp))
+                            Text(draft.trim(), Modifier.padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                } else if (matching.isEmpty()) {
+                    item { Text("Encontre vídeos e criadores pelo assunto que você procura.", color = foreground.copy(alpha = .6f), modifier = Modifier.padding(top = 12.dp)) }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                listOf("Principais", "Vídeos", "Criadores").forEachIndexed { index, label ->
+                    Column(Modifier.weight(1f).clickable { selectedTab = index }.padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(label, color = foreground.copy(alpha = if (selectedTab == index) 1f else .55f), fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal)
+                        Spacer(Modifier.height(9.dp))
+                        Box(Modifier.fillMaxWidth(.65f).height(2.dp).background(if (selectedTab == index) accent else Color.Transparent))
+                    }
+                }
+            }
+            when {
+                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = accent) }
+                error != null -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Text(error.orEmpty())
+                    TextButton(onClick = { submit(submitted) }) { Text("Tentar novamente", color = accent) }
+                }
+                currentResult != null -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(2), state = gridState,
+                    contentPadding = PaddingValues(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!currentResult.semantic) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text("Resultados por palavras", color = foreground.copy(alpha = .6f), style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (selectedTab != 1 && currentResult.creators.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { Text("Criadores relacionados", fontWeight = FontWeight.Bold, modifier = Modifier.padding(4.dp)) }
+                        val creators = if (selectedTab == 0) currentResult.creators.take(3) else currentResult.creators
+                        creators.forEach { creator ->
+                            item(key = "creator-${creator.id}", span = { GridItemSpan(maxLineSpan) }) {
+                                Row(Modifier.fillMaxWidth().clickable { onProfile(creator.id) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    val avatar = currentResult.videos.firstOrNull { it.userId == creator.id }?.profile?.avatarUrl
+                                    Box(Modifier.size(44.dp).clip(CircleShape).background(foreground.copy(alpha = .1f)), contentAlignment = Alignment.Center) {
+                                        if (avatar.isNullOrBlank()) Icon(Icons.Default.Person, null, tint = foreground)
+                                        else AsyncImage(model = avatar, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                    }
+                                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                        Text(creator.displayName ?: "Criador", fontWeight = FontWeight.SemiBold)
+                                        Text("${creator.videoCount} vídeos relacionados", style = MaterialTheme.typography.bodySmall, color = foreground.copy(alpha = .6f))
+                                    }
+                                    Text("Ver perfil", color = accent, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                    if (selectedTab != 2) {
+                        gridItems(currentResult.videos, key = { it.id }) { video ->
+                            Column(Modifier.fillMaxWidth().clickable { selectedVideoId = video.id }) {
+                                Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(6.dp)).background(Color.Black)) {
+                                    AsyncImage(model = video.thumbnailUrl ?: video.videoUrl, contentDescription = video.caption ?: "Vídeo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                    Row(Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = .5f)).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                        Text(formatVideoViews(video.viewsCount), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                Text(video.caption.orEmpty().ifBlank { video.productTitle ?: "Vídeo AfiliShop" }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                                Text(video.profile?.displayName ?: "Criador", maxLines = 1, overflow = TextOverflow.Ellipsis, color = foreground.copy(alpha = .6f), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    if ((selectedTab == 2 && currentResult.creators.isEmpty()) || (selectedTab != 2 && currentResult.videos.isEmpty())) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(if (selectedTab == 2) "Nenhum criador encontrado." else "Nenhum vídeo encontrado para “$submitted”.", modifier = Modifier.padding(24.dp), color = foreground.copy(alpha = .7f))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -291,13 +517,14 @@ private fun VideoFeedContent(
     onUseSound: (SocialVideo) -> Unit = {},
     onOpenVideo: (String) -> Unit = {},
     topicQuery: String? = null,
+    initialTopicResult: VideoTopicSearchResult? = null,
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val liveController = viewModel.liveController
     val liveState by liveController.state.collectAsStateWithLifecycle()
     val showLiveDiscovery = liveDiscoveryEnabled && creatorUserId == null && topicQuery == null
-    var topicResult by remember(topicQuery) { mutableStateOf<VideoTopicSearchResult?>(null) }
+    var topicResult by remember(topicQuery) { mutableStateOf(initialTopicResult) }
     val liveSeed = rememberSaveable(state.user?.id, creatorUserId, startVideoId) { Random.nextInt() }
     var liveQueue by rememberSaveable(state.user?.id, creatorUserId, startVideoId, stateSaver = FeedLiveQueueSaver) {
         mutableStateOf(FeedLiveQueue())
@@ -316,7 +543,7 @@ private fun VideoFeedContent(
     // on Dispatchers.Default below so regex/affinity scoring never blocks first frame.
     val initialVideos = remember(creatorUserId, state.user?.id) {
         when {
-            topicQuery != null -> emptyList()
+            topicQuery != null -> initialTopicResult?.videos.orEmpty()
             creatorUserId == null -> recommendationEngine.orderQueue(
                 state.videos,
                 selectedVideoId = startVideoId,
@@ -388,7 +615,7 @@ private fun VideoFeedContent(
         if (videos.isEmpty()) loading = true
         if (topicQuery != null) {
             try {
-                val result = feedRepository.searchVideoTopics(topicQuery)
+                val result = if (feedRetryToken == 0 && initialTopicResult != null) initialTopicResult else feedRepository.searchVideoTopics(topicQuery)
                 topicResult = result
                 videos = result.videos
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -821,30 +1048,15 @@ private fun VideoFeedContent(
             }
 
             if (topicQuery != null) {
-                Column(
+                TextButton(
+                    onClick = onSearch,
                     modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
-                        .padding(start = 48.dp, end = 12.dp, top = 4.dp)
-                        .background(Color.Black.copy(alpha = .72f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 8.dp),
+                        .padding(start = 48.dp, end = 16.dp, top = 5.dp)
+                        .background(Color.Black.copy(alpha = .62f), RoundedCornerShape(8.dp)),
                 ) {
-                    TextButton(onClick = onSearch) {
-                        Text("Pesquisar: $topicQuery", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    topicResult?.let { result ->
-                        Text(
-                            "${videos.size} vídeos · " + if (result.semantic) "Por assunto e palavras" else "Por palavras",
-                            color = Color.White, style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (result.creators.isNotEmpty()) {
-                            LazyRow(modifier = Modifier.fillMaxWidth()) {
-                                items(result.creators, key = { it.id }) { creator ->
-                                    TextButton(onClick = { onProfile(creator.id) }) {
-                                        Text("${creator.displayName ?: "Criador"} (${creator.videoCount})", color = Color.White, maxLines = 1)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    Icon(Icons.Default.Search, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(topicQuery, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
