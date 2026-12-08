@@ -1214,13 +1214,22 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 val savedVideos = async { repository.loadSavedVideosSnapshot(userId) }
                 val points = async { repository.loadPoints(userId) }
                 val pointTransactions = async { repository.loadPointTransactions(userId) }
+                // Resolve authorization without waiting for saved videos, points or other account data.
+                val checkedAdmin = isAdmin.await()
+                val checkedTier = effectiveTier.await()
+                if (checkedAdmin != null && checkedTier != null) {
+                    _uiState.update { state ->
+                        if (!videoInteractions.isCurrent(snapshot.session, state.user?.id)) state
+                        else state.copy(isAdmin = checkedAdmin, effectiveTier = checkedTier, accountAccessUserId = userId)
+                    }
+                }
                 AccountSnapshot(
                     notifications = notifications.await(),
                     notificationPreferences = notificationPreferences.await(),
                     conversations = conversations.await(),
                     subscription = subscription.await(),
-                    isAdmin = isAdmin.await(),
-                    effectiveTier = effectiveTier.await(),
+                    isAdmin = checkedAdmin,
+                    effectiveTier = checkedTier,
                     profile = profile.await(),
                     favoriteIds = favoriteIds.await(),
                     likedVideoIds = likedVideoIds.await(),
@@ -1273,7 +1282,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun refreshNotifications() {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(notifications = repository.loadNotifications(userId)) }
+            val updated = repository.loadNotifications(userId)
+            _uiState.update { if (it.user?.id == userId) it.copy(notifications = updated) else it }
         }
     }
 
