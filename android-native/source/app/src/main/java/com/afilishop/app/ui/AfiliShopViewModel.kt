@@ -94,6 +94,7 @@ data class AfiliShopUiState(
     val ageCheckState: AgeCheckState = AgeCheckState.CHECKING,
     val hasDeclaredBirthDate: Boolean = false,
     val isAgeChecking: Boolean = false,
+    val ageAccessCheckFailed: Boolean = false,
     val ageGateMessage: String? = null,
     val profile: Profile? = null,
     val socialProfile: Profile? = null,
@@ -213,6 +214,9 @@ class AfiliShopViewModel(
     private var homeBannersLoadedSeparately = false
     private val homeBannerRefreshPolicy = RefreshPolicy(60_000L, SystemClock::elapsedRealtime)
     private var homeRefreshGeneration = 0
+    private var ageRefreshJob: Job? = null
+    private var ageRefreshOwner: String? = null
+    private var explicitAgeJob: Job? = null
     private var accountLoadJob: Job? = null
     private var accountLoadUserId: String? = null
     private var startupRequested = false
@@ -449,18 +453,13 @@ class AfiliShopViewModel(
                                 isAgeChecking = true,
                             )
                         }
+                        // Start the authoritative access lookup as soon as the local session is restored.
+                        refreshAgeAssurance()
                         viewModelScope.launch synchronize@{
                             val synchronizedSession = synchronizeAccountSession()
                             if (synchronizedSession?.user != null) {
-                                _uiState.update {
-                                    it.copy(
-                                        user = synchronizedSession.user,
-                                        ageCheckState = AgeCheckState.CHECKING,
-                                        isAgeChecking = true,
-                                    )
-                                }
-                                startupReady.first { it }
                                 if (_uiState.value.user?.id != synchronizedSession.user.id) return@synchronize
+                                _uiState.update { it.copy(user = synchronizedSession.user) }
                                 loadAccountData(force = true)
                                 repository.warmPrivateScreenCaches()
                             }
@@ -2020,6 +2019,9 @@ class AfiliShopViewModel(
 
     fun loadAccountData(force: Boolean = false) {
         val userId = _uiState.value.user?.id ?: return
+        // Access decisions must not wait for the home catalogue or account extras.
+        if (_uiState.value.ageCheckState == AgeCheckState.CHECKING ||
+            _uiState.value.ageAccessCheckFailed) refreshAgeAssurance()
         if (accountLoadUserId != userId) accountRefreshPolicy.invalidate()
         val hasAccountData = _uiState.value.profile?.id == userId
         if (!accountRefreshPolicy.shouldRefresh(hasAccountData, force)) return
@@ -2038,17 +2040,7 @@ class AfiliShopViewModel(
                 }
                 val account = if (bridgedAccount != null && bridgedAccount.userId == userId) {
                     publishAdminAccess(userId, bridgedAccount.isAdmin)
-                    val extras = coroutineScope {
-                        val savedVideosRequest = async {
-                            withTimeoutOrNull(8_000L) { repository.loadSavedVideosSnapshot(userId) }
-                        }
-                        val ageAssuranceRequest = async {
-                            withTimeoutOrNull(8_000L) { repository.loadAgeAssurance(userId) }
-                        }
-                        savedVideosRequest.await() to ageAssuranceRequest.await()
-                    }
-                    val savedVideos = extras.first
-                    val ageAssurance = extras.second
+                    val savedVideos = withTimeoutOrNull(8_000L) { repository.loadSavedVideosSnapshot(userId) }
                     AccountSnapshot(
                         notifications = bridgedAccount.notifications,
                         notificationPreferences = bridgedAccount.notificationPreferences,
@@ -2063,7 +2055,6 @@ class AfiliShopViewModel(
                         savedVideos = savedVideos,
                         points = bridgedAccount.points,
                         pointTransactions = bridgedAccount.pointTransactions,
-                        ageAssurance = ageAssurance,
                     )
                 } else {
                     coroutineScope {
@@ -2082,7 +2073,6 @@ class AfiliShopViewModel(
                         val savedVideos = async { repository.loadSavedVideosSnapshot(userId) }
                         val points = async { repository.loadPoints(userId) }
                         val pointTransactions = async { repository.loadPointTransactions(userId) }
-                        val ageAssurance = async { repository.loadAgeAssurance(userId) }
                         AccountSnapshot(
                             notifications = notifications.await(),
                             notificationPreferences = notificationPreferences.await(),
@@ -2097,7 +2087,6 @@ class AfiliShopViewModel(
                             savedVideos = savedVideos.await(),
                             points = points.await(),
                             pointTransactions = pointTransactions.await(),
-                            ageAssurance = ageAssurance.await(),
                         )
                     }
                 }
@@ -2133,17 +2122,6 @@ class AfiliShopViewModel(
                             favoriteIds = account.favoriteIds,
                             points = account.points,
                             pointTransactions = account.pointTransactions,
-                            ageAccessStatus = account.ageAssurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
-                            ageBand = account.ageAssurance?.ageBand ?: AgeBand.UNKNOWN,
-                            progressiveAgeEnabled = account.ageAssurance?.progressiveEnabled == true,
-                            adultFeaturesAllowed = account.ageAssurance?.adultFeaturesAllowed == true,
-                            ageReadAllowed = account.ageAssurance?.readAllowed == true,
-                            hasDeclaredBirthDate = !account.ageAssurance?.declaredBirthDate.isNullOrBlank(),
-                            ageCheckState = loadedAgeCheckState(account.ageAssurance),
-                            ageGateMessage = if (account.ageAssurance?.contractVersion == 1 && account.ageAssurance.progressiveEnabled == false) {
-                                "O fluxo de idade está aguardando ativação pelo administrador. Não é necessário enviar documento."
-                            } else null,
-                            isAgeChecking = false,
                         )
                     }
                 }
@@ -2221,26 +2199,58 @@ class AfiliShopViewModel(
 
     fun refreshAgeAssurance() {
         val userId = _uiState.value.user?.id ?: return
-        viewModelScope.launch {
-            // Periodic refresh keeps the last decision on screen while fetching.
-            // Only explicit verification actions replace it with a progress state.
-            _uiState.update { it.copy(isAgeChecking = true) }
-            val assurance = repository.loadAgeAssurance(userId)
-            if (_uiState.value.user?.id != userId) return@launch
-            _uiState.update {
-                it.copy(
-                    isAgeChecking = false,
-                    ageAccessStatus = assurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
-                    ageBand = assurance?.ageBand ?: AgeBand.UNKNOWN,
-                    progressiveAgeEnabled = assurance?.progressiveEnabled == true,
-                    adultFeaturesAllowed = assurance?.adultFeaturesAllowed == true,
-                    ageReadAllowed = assurance?.readAllowed == true,
-                    hasDeclaredBirthDate = !assurance?.declaredBirthDate.isNullOrBlank(),
-                    ageCheckState = loadedAgeCheckState(assurance),
-                    ageGateMessage = if (assurance?.contractVersion == 1 && assurance.progressiveEnabled == false) {
-                        "O fluxo de idade está aguardando ativação pelo administrador. Não é necessário enviar documento."
-                    } else null,
-                )
+        if (explicitAgeJob?.isActive == true) return
+        if (ageRefreshOwner == userId && ageRefreshJob?.isActive == true) return
+        ageRefreshJob?.cancel()
+        ageRefreshOwner = userId
+        ageRefreshJob = viewModelScope.launch {
+            _uiState.update { if (it.user?.id == userId) it.copy(isAgeChecking = true, ageAccessCheckFailed = false) else it }
+            try {
+                val assurance = withTimeoutOrNull(12_000L) { repository.loadAgeAssurance(userId) }
+                if (_uiState.value.user?.id != userId) return@launch
+                val failed = assurance == null || assurance.loadError
+                _uiState.update { current ->
+                    if (current.user?.id != userId) current else if (failed) {
+                        // Fail closed: a timeout cannot grant access or prompt for a new birth date.
+                        current.copy(
+                            ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+                            adultFeaturesAllowed = false,
+                            ageReadAllowed = false,
+                            ageCheckState = AgeCheckState.CHECKING,
+                            isAgeChecking = false,
+                            ageAccessCheckFailed = true,
+                            ageGateMessage = "Não foi possível confirmar seu acesso. Verifique a conexão e tente novamente.",
+                        )
+                    } else {
+                        val verified = requireNotNull(assurance)
+                        current.copy(
+                            ageAccessStatus = verified.accessStatus,
+                            ageBand = verified.ageBand,
+                            progressiveAgeEnabled = verified.progressiveEnabled,
+                            adultFeaturesAllowed = verified.adultFeaturesAllowed,
+                            ageReadAllowed = verified.readAllowed == true,
+                            hasDeclaredBirthDate = !verified.declaredBirthDate.isNullOrBlank(),
+                            ageCheckState = loadedAgeCheckState(verified),
+                            ageAccessCheckFailed = false,
+                            isAgeChecking = false,
+                            ageGateMessage = if (verified.contractVersion == 1 && !verified.progressiveEnabled) {
+                                "O fluxo de idade está aguardando ativação pelo administrador. Não é necessário enviar documento."
+                            } else null,
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update { current ->
+                    if (current.user?.id != userId) current else current.copy(
+                        ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+                        ageReadAllowed = false, adultFeaturesAllowed = false,
+                        ageCheckState = AgeCheckState.CHECKING, isAgeChecking = false,
+                        ageAccessCheckFailed = true,
+                        ageGateMessage = "Não foi possível confirmar seu acesso. Tente novamente.",
+                    )
+                }
             }
         }
     }
@@ -2269,7 +2279,8 @@ class AfiliShopViewModel(
             return
         }
 
-        viewModelScope.launch {
+        ageRefreshJob?.cancel()
+        explicitAgeJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isAgeChecking = true,
@@ -2339,7 +2350,8 @@ class AfiliShopViewModel(
         if (!_uiState.value.progressiveAgeEnabled ||
             _uiState.value.ageCheckState != AgeCheckState.VERIFICATION_REQUIRED) return
 
-        viewModelScope.launch {
+        ageRefreshJob?.cancel()
+        explicitAgeJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isAgeChecking = true,
@@ -2420,7 +2432,8 @@ class AfiliShopViewModel(
     fun onDiditVerificationCompleted() {
         val userId = _uiState.value.user?.id ?: return
 
-        viewModelScope.launch {
+        ageRefreshJob?.cancel()
+        explicitAgeJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isAgeChecking = true,
@@ -2514,7 +2527,8 @@ class AfiliShopViewModel(
             onResult(false)
             return
         }
-        viewModelScope.launch {
+        ageRefreshJob?.cancel()
+        explicitAgeJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isAgeChecking = true,
@@ -3330,6 +3344,10 @@ class AfiliShopViewModel(
     }
 
     fun signOut() {
+        ageRefreshJob?.cancel()
+        explicitAgeJob?.cancel()
+        accountLoadJob?.cancel()
+        ageRefreshOwner = null
         socialProfileLoadJob?.cancel()
         socialProfileLoadJob = null
         videoInteractions.reset()
@@ -3340,6 +3358,7 @@ class AfiliShopViewModel(
             _uiState.update {
                 it.copy(
                     user = null,
+                    ageAccessCheckFailed = false,
                     ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
                     ageBand = AgeBand.UNKNOWN,
                     progressiveAgeEnabled = false,
@@ -3433,7 +3452,6 @@ private data class AccountSnapshot(
     val savedVideos: List<SocialVideo>?,
     val points: PointBalance?,
     val pointTransactions: List<PointTransaction>,
-    val ageAssurance: AgeAssuranceRow?,
 )
 
 internal fun AfiliShopUiState.withAdjustedVideoCounts(
