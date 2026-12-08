@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -122,3 +123,32 @@ internal fun SearchEmptyPanel(
         }
     }
     }
+
+/** The active search is not an error or an empty result. Keep it clearly distinct. */
+@Composable
+internal fun SearchLoadingPanel(query: String) {
+    val foreground = MaterialTheme.colorScheme.onSurface
+    val accent = if (MaterialTheme.colorScheme.surface.luminance() < .4f)
+        Color(0xFFFF7900) else Color(0xFFB84B00)
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val imageHeight = (maxHeight * .36f).coerceIn(88.dp, 208.dp)
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Image(
+                painterResource(R.drawable.search_astronaut_detective),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth(.9f).height(imageHeight)
+                    .clip(RoundedCornerShape(18.dp)),
+            )
+            CircularProgressIndicator(color = accent, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+            Text("Procurando…", color = foreground, fontSize = 22.sp,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text("Buscando vídeos e criadores para “$query”.",
+                color = foreground.copy(alpha = .72f), fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
+    }
+}

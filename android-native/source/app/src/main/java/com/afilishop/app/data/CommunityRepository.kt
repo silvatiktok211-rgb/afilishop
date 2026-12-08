@@ -864,8 +864,9 @@ class CommunityRepository(context: Context) {
         val conversationId = direct ?: communityActionBridge(
             action = "start_conversation",
             targetUserId = targetUserId,
-        )?.conversationId?.takeIf(String::isNotBlank)
-            ?: error("Não foi possível iniciar a conversa.")
+        )?.conversationId?.let(::parseConversationRpcId)
+            ?: throw BackendFailure(BackendFailureKind.RESPONSE, null, null,
+                "Não foi possível confirmar a nova conversa.")
         val viewer = session.user?.id ?: error("Faça login para iniciar uma conversa.")
         check(currentUserId() == viewer) { "Sua conta mudou. Abra o contato novamente." }
         // An explicit invite reopens the caller's own hidden conversation.

@@ -450,7 +450,7 @@ fun VideoSearchScreen(
                 }
             }
             when {
-                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = accent) }
+                loading -> SearchLoadingPanel(query = submitted)
                 error != null -> SearchEmptyPanel(
                     query = submitted,
                     reason = error ?: SearchEmptyReason.SERVER,
