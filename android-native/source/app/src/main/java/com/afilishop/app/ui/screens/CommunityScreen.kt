@@ -99,24 +99,32 @@ fun CommunityScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val repository = remember { CommunityRepository(context) }
     val scope = rememberCoroutineScope()
-    var loading by remember { mutableStateOf(true) }
-    var conversations by remember { mutableStateOf<List<CommunityConversation>>(emptyList()) }
+    val userId = state.user?.id
+    val cached = remember(userId) { userId?.let(viewModel::cachedCommunityConversations) }
+    var loading by remember(userId) { mutableStateOf(cached == null) }
+    var refreshFailed by remember(userId) { mutableStateOf(false) }
+    var conversations by remember(userId) { mutableStateOf(cached.orEmpty()) }
     var query by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf(CommunityTab.ALL) }
     var acceptingId by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(repository) { onDispose { repository.close() } }
 
-    LaunchedEffect(Unit) {
-        repository.touchLastSeen()
+    LaunchedEffect(userId) {
+        val owner = userId ?: return@LaunchedEffect
+        launch { repository.touchLastSeen() }
         while (true) {
-            conversations = repository.loadConversations()
+            val updated = repository.loadConversationsOrNull(owner)
+            if (updated != null) {
+                conversations = updated
+                viewModel.cacheCommunityConversations(owner, updated)
+            }
+            refreshFailed = updated == null
             loading = false
             delay(5_000)
         }
     }
 
-    val userId = state.user?.id
     val accepted = conversations.filter { it.status == "accepted" }
     val requests = conversations.filter {
         it.status == "pending" && it.requestedBy != null && it.requestedBy != userId
@@ -231,6 +239,7 @@ fun CommunityScreen(
 
                 filtered.isEmpty() -> CommunityEmptyState(
                     message = when {
+                        refreshFailed && conversations.isEmpty() -> "Reconectando às suas conversas…"
                         query.isNotBlank() -> "Nenhuma conversa encontrada"
                         selectedTab == CommunityTab.UNREAD -> "Você leu todas as mensagens"
                         selectedTab == CommunityTab.REQUESTS -> "Nenhuma solicitação pendente"
@@ -253,7 +262,12 @@ fun CommunityScreen(
                                 acceptingId = conversation.id
                                 scope.launch {
                                     if (repository.acceptConversation(conversation.id)) {
-                                        conversations = repository.loadConversations()
+                                        userId?.let { owner ->
+                                            repository.loadConversationsOrNull(owner)?.let { updated ->
+                                                conversations = updated
+                                                viewModel.cacheCommunityConversations(owner, updated)
+                                            }
+                                        }
                                         selectedTab = CommunityTab.ALL
                                     }
                                     acceptingId = null
