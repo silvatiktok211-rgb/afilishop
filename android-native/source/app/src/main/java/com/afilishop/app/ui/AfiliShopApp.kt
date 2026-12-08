@@ -742,13 +742,13 @@ fun AfiliShopApp(
                             }
                         }
                         !socialFeaturesAllowedForCurrentBuild -> {
-                            val checking = state.isAgeChecking && !state.ageAccessCheckFailed
+                            val checking = state.isAgeChecking
                             CommunityAccessScreen(
                                 padding = padding,
                                 checking = checking,
                                 message = when {
-                                    state.ageAccessCheckFailed -> "Não foi possível conectar. Tente novamente."
                                     checking -> null
+                                    state.ageAccessCheckFailed -> "Não foi possível conectar. Tente novamente."
                                     else -> state.ageGateMessage ?: "Confirme o acesso da sua conta para usar as mensagens."
                                 },
                                 onRetry = {
