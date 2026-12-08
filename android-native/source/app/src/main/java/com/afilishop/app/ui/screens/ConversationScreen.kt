@@ -21,6 +21,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import com.afilishop.app.BuildConfig
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.ime
@@ -171,9 +187,9 @@ private val ConversationOrange = Color(0xFFFF6A00)
 private val ConversationDark: Boolean
     @Composable get() = MaterialTheme.colorScheme.background.luminance() < 0.5f
 private val ConversationBlack: Color
-    @Composable get() = if (ConversationDark) Color(0xFF100F11) else Color.White
+    @Composable get() = if (ConversationDark) Color(0xFF111113) else Color.White
 private val ConversationIncoming: Color
-    @Composable get() = if (ConversationDark) Color(0xFF29282A) else Color(0xFFF1F2F4)
+    @Composable get() = if (ConversationDark) Color(0xFF2A2A2D) else Color(0xFFF1F2F4)
 private val ConversationInput: Color
     @Composable get() = if (ConversationDark) Color(0xFF242326) else Color(0xFFF4F5F6)
 private val ConversationMenu: Color
@@ -306,6 +322,7 @@ private fun ConversationContent(
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
     var recording by remember { mutableStateOf(false) }
+    var showSharePosts by remember { mutableStateOf(false) }
 
     fun reloadMessages() {
         scope.launch {
@@ -320,7 +337,7 @@ private fun ConversationContent(
         ext: String,
         cleanup: () -> Unit = {},
     ) {
-        if (pausedUntil > System.currentTimeMillis() || uploading || conversation?.moderationLocked == true) return
+        if (pausedUntil > System.currentTimeMillis() || uploading || conversation?.moderationLocked == true || blocked) { cleanup(); return }
         uploading = true
         scope.launch {
             try {
@@ -448,8 +465,25 @@ private fun ConversationContent(
         }
     }
 
-    val sendText: () -> Unit = {
-        val text = content.trim()
+    fun cancelAudioRecording() {
+        if (!recording) return
+        runCatching { recorder?.stop() }
+        runCatching { recorder?.release() }
+        recorder = null
+        recordingFile?.delete()
+        recordingFile = null
+        recording = false
+    }
+
+    LaunchedEffect(recording) {
+        if (recording) {
+            delay(60_000L)
+            stopAudioAndSend()
+        }
+    }
+
+    val sendText: (String?) -> Unit = { explicitText ->
+        val text = (explicitText ?: content).trim()
         val senderId = currentUserId
         val canSendNow = conversationAccess(senderId, conversation?.status, conversation?.requestedBy,
             messages.any { it.senderId == senderId }, blocked, conversation?.moderationLocked == true).canSend
@@ -463,7 +497,7 @@ private fun ConversationContent(
                 id = localId, conversationId = conversationId, senderId = senderId,
                 content = text, createdAt = Instant.now().toString(),
             )
-            content = ""
+            if (explicitText == null) content = ""
             uploading = true
             messages = mergeChatMessageFast(messages, optimisticMessage)
             scope.launch {
@@ -688,6 +722,7 @@ private fun ConversationContent(
     val access = conversationAccess(userId, conversation?.status, conversation?.requestedBy,
         messages.any { it.senderId == userId }, blocked, safetyLocked)
     val canSend = access.canSend && remaining == 0L
+    LaunchedEffect(canSend) { if (!canSend && recording) cancelAudioRecording() }
     val clearedMessages = if (safetyLocked) {
         emptyList()
     } else if (clearedAt <= 0L) {
@@ -741,13 +776,16 @@ private fun ConversationContent(
                     ConversationIdentity(other, otherId, online, onProfile)
                 },
                 actions = {
+                    IconButton(onClick = { showReportDialog = true }, enabled = otherId != null) {
+                        Icon(Icons.Default.Flag, "Denunciar", tint = ConversationText, modifier = Modifier.size(20.dp))
+                    }
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
                             Icon(
                                 Icons.Default.MoreVert,
                                 "Opções",
                                 tint = ConversationText,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                         DropdownMenu(
@@ -954,7 +992,7 @@ private fun ConversationContent(
                         TextButton(onClick = { conversationRetry++ }) { Text("Tentar novamente", color = ConversationOrange) }
                     }
 
-                    visibleMessages.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    visibleMessages.isEmpty() && (other == null || safetyLocked || searchQuery.isNotBlank()) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             if (safetyLocked) "Conversa indisponível por segurança."
                             else if (searchQuery.isBlank()) "Comece a conversa por aqui." else "Nenhuma mensagem encontrada.",
@@ -969,12 +1007,16 @@ private fun ConversationContent(
                         listState = listState,
                         modifier = Modifier.fillMaxSize(),
                         followLatest = searchQuery.isBlank(),
+                        profileHeader = if (searchQuery.isBlank() && other != null) ({ ConversationProfileIntro(other, otherId, online, onProfile) }) else null,
+                        showVoiceNotice = recording,
                     ) { message, own ->
                         if (!own && message.isFlagged) {
                             MessageSafetyNotice()
                         }
                         MessageBubble(
-                            outgoingColor = if (appearance.bubbleId == "original") Color(0xFFA74714) else appearance.bubbleColor,
+                            outgoingColor = if (appearance.bubbleId == "original") Color(0xFFA84A15) else appearance.bubbleColor,
+                            incomingProfile = other,
+                            showIncomingAvatar = visibleMessages.getOrNull(visibleMessages.indexOfFirst { it.id == message.id } + 1)?.senderId != message.senderId,
                             message = message,
                             own = own,
                             repository = repository,
@@ -1042,10 +1084,14 @@ private fun ConversationContent(
                 waitingForRequestAcceptance = waitingForRequestAcceptance,
                 uploading = uploading,
                 recording = recording,
-                onSend = { sendText() },
+                onSend = { sendText(null) },
+                onQuickReaction = { sendText(it) },
+                onSharePost = { showSharePosts = true },
+                onCancelAudio = ::cancelAudioRecording,
                 onAudioAction = {
                     when {
                         recording -> stopAudioAndSend()
+                        !canSend || uploading -> Unit
                         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                             PackageManager.PERMISSION_GRANTED -> beginAudioRecording()
                         else -> audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -1061,6 +1107,33 @@ private fun ConversationContent(
                 },
             )
         }
+    }
+
+    if (showSharePosts) {
+        val available = appState.videos.distinctBy { it.id }
+        AlertDialog(
+            onDismissRequest = { showSharePosts = false },
+            title = { Text("Compartilhar publicação") },
+            text = {
+                if (available.isEmpty()) Text("Não há publicações disponíveis para compartilhar agora.")
+                else LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    itemsIndexed(available, key = { _, video -> video.id }) { _, video ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                showSharePosts = false
+                                sendText("${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v=${Uri.encode(video.id)}")
+                            }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsyncImage(video.thumbnailUrl, null, Modifier.size(48.dp, 60.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                            Text(video.caption.orEmpty().ifBlank { video.productTitle ?: "Vídeo AfiliShop" },
+                                Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSharePosts = false }) { Text("Fechar") } },
+        )
     }
 
     if (showBlockDialog) {
@@ -1246,10 +1319,17 @@ internal fun MessageBubble(
     onProduct: (String) -> Unit,
     onUpdate: (CommunityMessage) -> Unit,
     onDeleted: (String) -> Unit,
-    outgoingColor: Color = Color(0xFFA74714),
+    outgoingColor: Color = Color(0xFFA84A15),
+    incomingProfile: CommunityProfile? = null,
+    showIncomingAvatar: Boolean = false,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("chat-message-" + message.id), contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
-        val maxWidth = (this.maxWidth * 0.84f).coerceAtMost(420.dp)
+        val maxWidth = (this.maxWidth * 0.70f).coerceAtMost(380.dp)
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (!own && incomingProfile != null) {
+                if (showIncomingAvatar) ChatAvatar(incomingProfile, false, 27)
+                else Spacer(Modifier.width(27.dp))
+            }
         Column(Modifier.widthIn(max = maxWidth), horizontalAlignment = if (own) Alignment.End else Alignment.Start) {
             MessageInteractions(
                 message = message,
@@ -1261,14 +1341,14 @@ internal fun MessageBubble(
                 Surface(
                     modifier = interactionModifier.widthIn(max = maxWidth),
                     shape = RoundedCornerShape(
-                        topStart = 16.dp, topEnd = 16.dp,
-                        bottomStart = if (own) 16.dp else 5.dp,
-                        bottomEnd = if (own) 5.dp else 16.dp,
+                        topStart = 17.dp, topEnd = 17.dp,
+                        bottomStart = if (own) 17.dp else 4.dp,
+                        bottomEnd = if (own) 4.dp else 17.dp,
                     ),
                     color = if (own) outgoingColor else ConversationIncoming,
                     contentColor = if (own) Color(0xFFFFF4E9) else ConversationText,
                 ) {
-                    Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
+                    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                         if (!message.attachmentType.isNullOrBlank()) {
                             ChatAttachmentPreview(repository, message.attachmentType, message.attachmentUrl, own, onProduct)
                             if (!message.content.isNullOrBlank()) {
@@ -1283,22 +1363,32 @@ internal fun MessageBubble(
                 }
             }
         }
+        }
     }
 }
 
 @Composable
 private fun ChatTextWithMetadata(message: CommunityMessage, own: Boolean) {
-    Column(horizontalAlignment = if (own) Alignment.End else Alignment.Start) {
-        Text(message.content.orEmpty(), style = MaterialTheme.typography.bodyLarge)
-        MessageMetadata(message, own, Modifier.padding(top = 3.dp))
+    val text = message.content.orEmpty()
+    val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.sp)
+    if (text.length <= 24 && !text.contains('\n')) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(text, style = style, modifier = Modifier.weight(1f, fill = false))
+            MessageMetadata(message, own)
+        }
+    } else {
+        Column(horizontalAlignment = if (own) Alignment.End else Alignment.Start) {
+            Text(text, style = style)
+            MessageMetadata(message, own, Modifier.align(Alignment.End).padding(top = 2.dp))
+        }
     }
 }
 
 @Composable
 private fun MessageMetadata(message: CommunityMessage, own: Boolean, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
-        Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
+        if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
+        Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = if (own) Color(0xFFFFDFC8) else ConversationMuted)
         if (own) {
             val read = message.readAt != null
             val delivered = message.deliveredAt != null
@@ -1334,13 +1424,8 @@ private fun MessageMetadata(message: CommunityMessage, own: Boolean, modifier: M
 @Composable
 private fun DateChip(label: String) {
     if (label.isBlank()) return
-    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        HorizontalDivider(Modifier.weight(1f), color = ConversationMuted.copy(alpha = 0.18f))
-        Surface(shape = CircleShape, color = ConversationInput, border = BorderStroke(0.5.dp, ConversationMuted.copy(alpha = 0.3f))) {
-            Text(label, Modifier.padding(horizontal = 12.dp, vertical = 3.dp), color = ConversationMuted, style = MaterialTheme.typography.bodySmall)
-        }
-        HorizontalDivider(Modifier.weight(1f), color = ConversationMuted.copy(alpha = 0.18f))
+    Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 3.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = ConversationMuted.copy(alpha = .85f), fontSize = 10.sp)
     }
 }
 
@@ -1484,83 +1569,63 @@ private fun ChatAttachmentPreview(
 
 @Composable
 private fun AudioMessagePlayer(url: String?, own: Boolean) {
-    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var player by remember(url) { mutableStateOf<MediaPlayer?>(null) }
     var prepared by remember(url) { mutableStateOf(false) }
     var playing by remember(url) { mutableStateOf(false) }
-
+    var duration by remember(url) { mutableIntStateOf(0) }
+    var position by remember(url) { mutableIntStateOf(0) }
+    var failed by remember(url) { mutableStateOf(false) }
     LaunchedEffect(url) {
-        runCatching { player?.release() }
-        player = null
-        prepared = false
-        playing = false
-
         if (!url.isNullOrBlank()) {
-            runCatching {
-                val mediaPlayer = MediaPlayer()
-                mediaPlayer.setDataSource(url)
-                mediaPlayer.setOnPreparedListener {
-                    prepared = true
-                }
-                mediaPlayer.setOnCompletionListener {
-                    playing = false
-                }
-                mediaPlayer.prepareAsync()
-                player = mediaPlayer
-            }
+            try {
+                val media = MediaPlayer()
+                player = media
+                media.setDataSource(url)
+                media.setOnPreparedListener { prepared = true; duration = it.duration.coerceAtLeast(0) }
+                media.setOnCompletionListener { playing = false; position = duration }
+                media.setOnErrorListener { _, _, _ -> failed = true; playing = false; true }
+                media.prepareAsync()
+            } catch (_: Exception) { failed = true }
         }
     }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching { player?.release() }
-            player = null
+    DisposableEffect(url) {
+        onDispose { runCatching { player?.release() } }
+    }
+    LaunchedEffect(playing) {
+        while (playing) {
+            position = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
+            delay(100)
         }
     }
-
-    Row(
-        modifier = Modifier
-            .widthIn(min = 190.dp, max = 250.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(ConversationLine.copy(alpha = 0.4f))
-            .padding(horizontal = 9.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(
-            onClick = {
-                val p = player ?: return@IconButton
-                if (!prepared) return@IconButton
-                if (p.isPlaying) {
-                    p.pause()
-                    playing = false
-                } else {
-                    p.start()
-                    playing = true
-                }
-            },
-            enabled = prepared,
-        ) {
-            if (!prepared) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    color = ConversationText,
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                Icon(
-                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    if (playing) "Pausar áudio" else "Reproduzir áudio",
-                    tint = ConversationText,
-                )
+    val tint = if (own) Color.White else ConversationText
+    val width = (95 + (duration / 1000).coerceIn(0, 60) * 2).dp
+    Row(Modifier.widthIn(max = 215.dp).width(width), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(tint).clickable(enabled = prepared && !failed) {
+            val media = player
+            if (media != null) runCatching {
+                if (playing) { media.pause(); playing = false }
+                else { if (position >= duration) { media.seekTo(0); position = 0 }; media.start(); playing = true }
+            }
+        }, contentAlignment = Alignment.Center) {
+            Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                if (playing) "Pausar áudio" else "Reproduzir áudio",
+                tint = if (own) Color(0xFFA84A15) else ConversationBlack, modifier = Modifier.size(19.dp))
+        }
+        Canvas(Modifier.weight(1f).height(20.dp).semantics { contentDescription = "Progresso do áudio" }) {
+            val fraction = if (duration > 0) position.toFloat() / duration else 0f
+            // Decorative waveform; playback progress and duration are real.
+            val count = (size.width / 4.dp.toPx()).toInt().coerceIn(6, 50)
+            repeat(count) { i ->
+                val x = size.width * (i + .5f) / count
+                val h = size.height * (.22f + ((i * 13 + 7) % 17) / 24f)
+                drawLine(tint.copy(alpha = if (i.toFloat() / count <= fraction) 1f else .65f),
+                    Offset(x, (size.height-h)/2), Offset(x, (size.height+h)/2), 1.5.dp.toPx(), StrokeCap.Round)
             }
         }
-        Column {
-            Text("Áudio", color = ConversationText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(
-                if (playing) "Reproduzindo..." else "Toque para ouvir",
-                color = ConversationText.copy(alpha = 0.72f),
-                fontSize = 11.sp,
-            )
-        }
+        val seconds = (if (playing) position else duration) / 1000
+        Text(if (failed) "Falha" else if (!prepared) "–:––" else "%d:%02d".format(seconds/60, seconds%60),
+            color = tint, fontSize = 10.sp, maxLines = 1)
     }
 }
 
@@ -1676,160 +1741,163 @@ internal fun ChatComposer(
     canCompose: Boolean = !blocked,
     conversationPending: Boolean = false,
     moderationPaused: Boolean = false,
+    onQuickReaction: ((String) -> Unit)? = null,
+    onSharePost: (() -> Unit)? = null,
+    onCancelAudio: () -> Unit = {},
 ) {
-    var attachmentsExpanded by remember { mutableStateOf(false) }
     var emojiExpanded by remember { mutableStateOf(false) }
-    Surface(
-        modifier = Modifier.testTag("chat-composer"),
-        color = ConversationBlack,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-    ) {
+    var locked by remember(recording) { mutableStateOf(false) }
+    var elapsed by remember(recording) { mutableIntStateOf(0) }
+    LaunchedEffect(recording) {
+        if (recording) while (elapsed < 60) { delay(1000); elapsed++ }
+    }
+    val latestRecording by rememberUpdatedState(recording)
+    val latestLocked by rememberUpdatedState(locked)
+    val latestAudio by rememberUpdatedState(onAudioAction)
+    val latestCancel by rememberUpdatedState(onCancelAudio)
+    val active = canSend && !uploading
+    Surface(modifier = Modifier.testTag("chat-composer"), color = ConversationBlack, tonalElevation = 0.dp) {
         Column {
-            HorizontalDivider(color = ConversationLine, thickness = 0.5.dp)
             if (recording) {
-                Text("Gravando áudio… toque em parar para enviar", color = ConversationOrange,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp))
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box {
-                    IconButton(
-                        onClick = { attachmentsExpanded = true },
-                        enabled = canSend && !uploading && !recording,
-                        modifier = Modifier.size(48.dp).clip(CircleShape).background(ConversationInput),
-                    ) {
-                        Icon(Icons.Default.Add, "Anexos e câmera", tint = ConversationText,
-                            modifier = Modifier.size(26.dp))
-                    }
-                    DropdownMenu(
-                        expanded = attachmentsExpanded,
-                        onDismissRequest = { attachmentsExpanded = false },
-                        containerColor = ConversationMenu,
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Fotos e vídeos") },
-                            leadingIcon = { Icon(Icons.Default.Image, null) },
-                                onClick = {
-                                    attachmentsExpanded = false
-                                    onPickMedia()
-                                },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Câmera") },
-                            leadingIcon = { Icon(Icons.Default.CameraAlt, null) },
-                                onClick = {
-                                    attachmentsExpanded = false
-                                    onCamera()
-                                },
-                        )
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (locked) "Gravação travada. Toque no microfone para enviar."
+                        else "Você pode gravar até 1 minuto. Solte para enviar, deslize para cancelar.",
+                        color = ConversationMuted, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                    Column(Modifier.clip(RoundedCornerShape(18.dp)).background(ConversationInput)
+                        .clickable { locked = !locked }.padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Lock, if (locked) "Destravar gravação" else "Travar gravação", tint = ConversationText, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Default.KeyboardArrowUp, null, tint = ConversationMuted, modifier = Modifier.size(13.dp))
                     }
                 }
-                OutlinedTextField(
-                    value = content,
-                    onValueChange = { onContentChange(it.take(2_000)) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("chat-input")
-                        .heightIn(min = 48.dp, max = 144.dp),
-                    placeholder = {
-                        Text(
-                            when {
-                                blocked -> "Usuário bloqueado"
-                                waitingForRequestAcceptance -> "Aguardando a pessoa aceitar"
-                                moderationPaused -> "Enviar mensagem…"
-                                conversationPending -> "Escreva sua mensagem..."
-                                canSend -> "Enviar mensagem..."
-                                else -> "Aceite a conversa para responder"
+            } else if (onQuickReaction != null || onSharePost != null) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 9.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("❤️", "😂", "👍", "👋").forEach { emoji ->
+                        if (onQuickReaction != null) Row(
+                            Modifier.clip(CircleShape).background(ConversationInput)
+                                .clickable(enabled = active) { onQuickReaction(emoji) }.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(emoji, fontSize = 15.sp)
+                            if (emoji == "👋") Text(" Acenar", fontSize = 11.sp, color = ConversationText)
+                        }
+                    }
+                    if (onSharePost != null) Row(
+                        Modifier.clip(CircleShape).background(ConversationInput)
+                            .clickable(enabled = active) { onSharePost() }.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Default.Share, null, tint = ConversationText, modifier = Modifier.size(13.dp))
+                        Text("Compartilhar publicação", color = ConversationText, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (recording) {
+                    IconButton(onClick = onCancelAudio, modifier = Modifier.size(36.dp).clip(CircleShape).background(Color(0xFFD93C32))) {
+                        Icon(Icons.Default.Delete, "Cancelar gravação", tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
+                    Row(Modifier.weight(1f).height(40.dp).clip(CircleShape).background(ConversationInput).padding(horizontal = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(Color.Red))
+                        Text("%d:%02d".format(elapsed/60, elapsed%60), color = ConversationText, fontSize = 12.sp)
+                        Text(if (locked) "Gravação travada" else "‹ Deslizar para cancelar", color = ConversationMuted,
+                            fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else {
+                    IconButton(onClick = onCamera, enabled = active,
+                        modifier = Modifier.size(36.dp).clip(CircleShape).background(ConversationOrange)) {
+                        Icon(Icons.Default.CameraAlt, "Câmera", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    Row(Modifier.weight(1f).heightIn(min = 40.dp, max = 136.dp).clip(RoundedCornerShape(24.dp))
+                        .background(ConversationInput).padding(start = 11.dp, end = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        BasicTextField(
+                            value = content, onValueChange = { onContentChange(it.take(2_000)) },
+                            modifier = Modifier.weight(1f).testTag("chat-input").padding(vertical = 9.dp),
+                            enabled = canCompose, maxLines = 5,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = ConversationText, fontSize = 14.sp),
+                            cursorBrush = SolidColor(ConversationOrange),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { onSend() }),
+                            decorationBox = { inner ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (content.isEmpty()) Text(when {
+                                        blocked -> "Usuário bloqueado"
+                                        waitingForRequestAcceptance -> "Aguardando aceite"
+                                        conversationPending -> "Escreva sua mensagem..."
+                                        else -> "Enviar mensagem..."
+                                    }, color = ConversationMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    inner()
+                                }
                             },
-                            color = ConversationMuted,
-                            fontSize = 15.sp,
                         )
-                    },
-                    trailingIcon = {
                         Box {
-                            IconButton(
-                                onClick = { emojiExpanded = true },
-                                enabled = canSend && !uploading && !recording,
-                            ) {
-                                Icon(Icons.Default.EmojiEmotions, "Emoji", tint = ConversationText)
+                            IconButton(onClick = { emojiExpanded = true }, enabled = active, modifier = Modifier.size(31.dp)) {
+                                Icon(Icons.Default.EmojiEmotions, "Emoji e figurinhas", tint = ConversationText, modifier = Modifier.size(20.dp))
                             }
-                            DropdownMenu(
-                                expanded = emojiExpanded,
-                                onDismissRequest = { emojiExpanded = false },
-                                containerColor = ConversationMenu,
-                                shape = RoundedCornerShape(16.dp),
-                            ) {
-                                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                                    ChatEmojis.forEach { emoji ->
-                                        Text(
-                                            emoji,
-                                            fontSize = 24.sp,
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .clickable {
-                                                    onContentChange((content + emoji).take(2_000))
-                                                    emojiExpanded = false
-                                                }
-                                                .padding(7.dp),
-                                        )
-                                    }
+                            DropdownMenu(expanded = emojiExpanded, onDismissRequest = { emojiExpanded = false }, containerColor = ConversationMenu) {
+                                Row(Modifier.padding(6.dp)) {
+                                    ChatEmojis.forEach { emoji -> Text(emoji, fontSize = 23.sp, modifier = Modifier.clickable {
+                                        onContentChange((content + emoji).take(2_000)); emojiExpanded = false
+                                    }.padding(6.dp)) }
                                 }
                             }
                         }
-                    },
-                    maxLines = 5,
-                    textStyle = MaterialTheme.typography.bodyLarge,
-                    enabled = canCompose && !recording,
-                    shape = RoundedCornerShape(28.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { onSend() }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = ConversationInput,
-                        unfocusedContainerColor = ConversationInput,
-                        disabledContainerColor = ConversationInput,
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                        disabledBorderColor = Color.Transparent,
-                        focusedTextColor = ConversationText,
-                        unfocusedTextColor = ConversationText,
-                        disabledTextColor = ConversationMuted,
-                        cursorColor = ConversationOrange,
-                    ),
-                )
-
-                Surface(
-                    modifier = Modifier.size(48.dp),
-                    shape = CircleShape,
-                    color = if (canSend && !uploading && content.isNotBlank()) ConversationOrange else ConversationInput,
-                ) {
-                    IconButton(
-                        onClick = {
-                            when {
-                                uploading -> Unit
-                                content.isNotBlank() -> onSend()
-                                else -> onAudioAction()
-                            }
-                        },
-                        enabled = canSend && !uploading,
-                    ) {
-                        when {
-                            uploading -> CircularProgressIndicator(
-                                modifier = Modifier.size(23.dp),
-                                color = Color.White,
-                                strokeWidth = 2.2.dp,
-                            )
-                            content.isNotBlank() -> Icon(Icons.Default.Send, "Enviar", tint = Color.White)
-                            recording -> Icon(Icons.Default.Stop, "Parar e enviar áudio", tint = Color.White)
-                            else -> Icon(Icons.Default.Mic, "Gravar áudio", tint = Color.White)
+                        IconButton(onClick = onPickMedia, enabled = active, modifier = Modifier.size(31.dp)) {
+                            Icon(Icons.Default.Image, "Fotos e vídeos", tint = ConversationText, modifier = Modifier.size(20.dp))
                         }
                     }
+                }
+                // The same mic node remains composed while recording starts, keeping the hold gesture alive.
+                Box(
+                    Modifier.size(if (recording) 48.dp else 40.dp).clip(CircleShape)
+                        .background(if (recording || content.isNotBlank()) ConversationOrange else ConversationInput)
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = if (recording) "Enviar áudio" else if (content.isNotBlank()) "Enviar" else "Gravar áudio"
+                            onClick {
+                                if (active) { if (content.isNotBlank() && !recording) onSend() else onAudioAction() }
+                                active
+                            }
+                        }
+                        .then(if (!active) Modifier else if (!recording && content.isNotBlank()) Modifier.clickable { onSend() }
+                        else Modifier.pointerInput(active, content.isBlank()) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val wasRecording = latestRecording
+                                val wasLocked = latestLocked
+                                if (!wasRecording) latestAudio()
+                                var canceled = false
+                                var latched = wasLocked
+                                var endTime = down.uptimeMillis
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    endTime = change.uptimeMillis
+                                    val delta = change.position - down.position
+                                    if (!latched && delta.x < -64.dp.toPx() && !canceled) {
+                                        latestCancel(); canceled = true
+                                    } else if (!latched && delta.y < -48.dp.toPx() && !canceled) {
+                                        locked = true; latched = true
+                                    }
+                                    change.consume()
+                                    if (!change.pressed) break
+                                }
+                                if (!canceled && latestRecording &&
+                                    (wasRecording && wasLocked || !latched && (wasRecording || endTime-down.uptimeMillis >= 300))) {
+                                    latestAudio()
+                                }
+                            }
+                        }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (uploading) CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp, color = ConversationOrange)
+                    else Icon(if (!recording && content.isNotBlank()) Icons.Default.Send else Icons.Default.Mic,
+                        null, tint = if (recording || content.isNotBlank()) Color.White else ConversationText, modifier = Modifier.size(21.dp))
                 }
             }
         }
@@ -1863,20 +1931,26 @@ internal fun ConversationTimeline(
     listState: LazyListState,
     modifier: Modifier = Modifier,
     followLatest: Boolean = true,
+    profileHeader: (@Composable () -> Unit)? = null,
+    showVoiceNotice: Boolean = false,
     messageContent: @Composable (CommunityMessage, Boolean) -> Unit,
 ) {
     var viewportHeight by remember { mutableIntStateOf(0) }
     val keyboardBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-    LaunchedEffect(messages.lastOrNull()?.id, messages.size, keyboardBottom, viewportHeight, followLatest) {
+    LaunchedEffect(messages.lastOrNull()?.id, messages.size, keyboardBottom, viewportHeight, followLatest, profileHeader != null, showVoiceNotice) {
         if (messages.isNotEmpty() && followLatest) {
             // Scaffold subcomposes its content during measurement. Wait for the
             // next frame before a scroll that can request a synchronous remeasure.
             withFrameNanos { }
-            listState.scrollToItem(messages.lastIndex)
-            // A long final message may be taller than the viewport. Finish at its
-            // bottom as well, without fixed keyboard heights or oversized offsets.
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull { it.index == messages.lastIndex }
-            if (last != null) listState.scrollBy(last.size.toFloat())
+            val lastIndex = messages.lastIndex + (if (profileHeader != null) 1 else 0) + (if (showVoiceNotice) 1 else 0)
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull { it.index == lastIndex }
+            // Short histories stay directly below the profile instead of leaving a huge void above.
+            if (last == null || last.offset + last.size > layout.viewportEndOffset) {
+                listState.scrollToItem(lastIndex)
+                val finalItem = listState.layoutInfo.visibleItemsInfo.lastOrNull { it.index == lastIndex }
+                if (finalItem != null) listState.scrollBy(finalItem.size.toFloat())
+            }
         }
     }
     LazyColumn(
@@ -1893,19 +1967,40 @@ internal fun ConversationTimeline(
                 drawCircle(Color(0xFFC79063).copy(alpha = 0.3f), 1.dp.toPx(), Offset(x, y))
             }
         }.testTag("chat-timeline").onSizeChanged { viewportHeight = it.height },
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.Bottom,
+        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Top,
     ) {
+        if (profileHeader != null) item(key = "chat-profile-intro") { profileHeader() }
         itemsIndexed(messages, key = { _, item -> item.id }) { index, message ->
             val previous = messages.getOrNull(index - 1)
             val showDate = previous == null ||
                 chatDateKey(previous.createdAt) != chatDateKey(message.createdAt)
-            val gap = if (!showDate && previous?.senderId == message.senderId) 3.dp else 8.dp
+            val gap = if (!showDate && previous?.senderId == message.senderId) 3.dp else 5.dp
             Column(modifier = Modifier.fillMaxWidth().padding(top = gap)) {
-                if (showDate) DateChip(chatDateLabel(message.createdAt))
+                if (showDate && profileHeader == null) DateChip(chatDateLabel(message.createdAt))
                 messageContent(message, message.senderId == currentUserId)
             }
         }
+        if (showVoiceNotice) item(key = "voice-safety") {
+            Text("Envie mensagens de voz apenas para amigos de confiança. Seja gentil e respeitoso para manter nossa comunidade segura.",
+                color = ConversationMuted, fontSize = 10.sp, lineHeight = 14.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp))
+        }
+    }
+}
+
+@Composable
+private fun ConversationProfileIntro(other: CommunityProfile, otherId: String?, online: Boolean, onProfile: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 14.dp)
+        .clickable(enabled = otherId != null) { otherId?.let(onProfile) },
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        ChatAvatar(other, false, 84)
+        Spacer(Modifier.height(7.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(other.displayName.orEmpty().ifBlank { "Usuário AfiliShop" }, color = ConversationText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (other.isVerified) Icon(Icons.Default.Verified, "Conta verificada", tint = ConversationOrange, modifier = Modifier.size(15.dp))
+        }
+        Text(if (online) "online" else chatLastSeen(other.lastSeenAt), color = ConversationMuted, fontSize = 11.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -1921,7 +2016,7 @@ internal fun ConversationIdentity(
                 otherId?.let(onProfile)
             },
     ) {
-        ChatAvatar(profile = other, online = online, size = 42)
+        ChatAvatar(profile = other, online = online, size = 34)
         Column(
             modifier = Modifier
                 .padding(start = 9.dp)
@@ -1935,7 +2030,7 @@ internal fun ConversationIdentity(
                         color = ConversationText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        fontSize = 18.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f, fill = false),
                     )
@@ -1948,15 +2043,6 @@ internal fun ConversationIdentity(
                         modifier = Modifier.padding(start = 5.dp).size(16.dp),
                     )
                 }
-            }
-            if (other != null) {
-                Text(
-                    if (online) "online" else chatLastSeen(other.lastSeenAt),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (online) Color(0xFF20C77A) else ConversationMuted,
-                )
             }
         }
     }
