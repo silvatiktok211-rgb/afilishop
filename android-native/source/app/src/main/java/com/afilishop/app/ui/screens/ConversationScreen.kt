@@ -364,6 +364,17 @@ private fun ConversationContent(
     LaunchedEffect(moderationNotice) {
         if (moderationNotice != null) { delay(7_000L); moderationNotice = null }
     }
+    LaunchedEffect(lifecycleOwner, viewerId, conversationId) {
+        if (viewerId == null) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                repository.chatPauseUntil(conversationId).onSuccess { serverUntil ->
+                    pausedUntil = serverUntil
+                }
+                delay(5_000L)
+            }
+        }
+    }
     LaunchedEffect(pausedUntil) {
         do {
             remaining = ((pausedUntil - System.currentTimeMillis() + 999) / 1000).coerceAtLeast(0)
@@ -406,7 +417,11 @@ private fun ConversationContent(
         ext: String,
         cleanup: () -> Unit = {},
     ) {
-        if (pausedUntil > System.currentTimeMillis() || uploading || conversation?.moderationLocked == true || blocked) { cleanup(); return }
+        if (pausedUntil > System.currentTimeMillis() || uploading || conversation?.moderationLocked == true || blocked) {
+            cleanup()
+            scope.launch { snackbarHostState.showSnackbar(if (pausedUntil > System.currentTimeMillis()) "Aguarde o contador da conversa terminar." else "O envio não está disponível nesta conversa.") }
+            return
+        }
         uploading = true
         scope.launch {
             try {
@@ -420,11 +435,16 @@ private fun ConversationContent(
                     messages = mergeChatMessageFast(messages, sentMessage)
                     chatSounds?.sent(sentMessage.id)
                 }.onFailure { failure ->
+                    if (failure is com.afilishop.app.data.ChatModerationPause) {
+                        pausedUntil = failure.until
+                        moderationNotice = failure.message
+                        return@onFailure
+                    }
                     if ((failure as? SocialModerationRejected)?.receipt?.conversationLocked == true) {
                         conversation = conversation?.copy(moderationLocked = true)
                         messages = emptyList()
                     }
-                    snackbarHostState.showSnackbar(backendFailureMessage(failure, "mensagem"))
+                    snackbarHostState.showSnackbar(if (failure is com.afilishop.app.data.ChatAttachmentFailure) failure.message.orEmpty() else backendFailureMessage(failure, "mensagem"))
                 }
             } finally {
                 cleanup()
@@ -584,6 +604,12 @@ private fun ConversationContent(
                             messages = messages.filterNot { it.id == localId }
                             if (failure is com.afilishop.app.data.ChatModerationPause) {
                                 pausedUntil = failure.until
+                                moderationNotice = failure.message
+                                pendingTextContent = null
+                                pendingTextRequestId = null
+                                return@onFailure
+                            }
+                            if (failure is com.afilishop.app.data.ChatSendRejected) {
                                 moderationNotice = failure.message
                                 pendingTextContent = null
                                 pendingTextRequestId = null
@@ -1231,7 +1257,7 @@ private fun ConversationContent(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(if (moderationNotice != null) "Aviso de convivência" else "Envio pausado",
                                 color = Color(0xFFFFD5B3), style = MaterialTheme.typography.labelLarge)
-                            if (moderationNotice != null) Text("Essa mensagem ficou por aqui. Tente dizer de outro jeito.", color = Color(0xFFF0E3D9), style = MaterialTheme.typography.bodySmall)
+                            moderationNotice?.let { notice -> Text(notice, color = Color(0xFFF0E3D9), style = MaterialTheme.typography.bodySmall) }
                             if (remaining > 0) HorizontalDivider(color = Color(0xFF634936), modifier = Modifier.padding(vertical = 4.dp))
                             if (remaining > 0) Text("Você pode enviar em $time",
                                 color = Color(0xFFE5B894), style = MaterialTheme.typography.labelMedium)

@@ -5,6 +5,7 @@ import android.net.Uri
 import com.afilishop.app.model.AuthSession
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import io.ktor.client.statement.HttpResponse
 import com.afilishop.app.BuildConfig
 import io.github.jan.supabase.createSupabaseClient
@@ -166,6 +167,8 @@ private data class CommunityBridgeAction(
 )
 
 class ChatModerationPause(val until: Long, message: String) : Exception(message)
+class ChatAttachmentFailure(message: String) : Exception(message)
+class ChatSendRejected(message: String) : Exception(message)
 
 class CommunityRepository(context: Context) {
     companion object {
@@ -968,6 +971,29 @@ class CommunityRepository(context: Context) {
         return submittedMessage(conversationId, requestId, senderId, content, attachmentType, attachmentUrl)
     }
 
+    /** Read only the caller's pause and the current conversation's shared pause through existing RLS. */
+    suspend fun chatPauseUntil(conversationId: String): Result<Long> = runCatching {
+        val user = currentUserId() ?: error("Faça login.")
+        suspend fun readPause(table: String, key: String, id: String, field: String): Long {
+            val response = authorizedRequest { token ->
+                client.get("$supabaseUrl/rest/v1/$table") {
+                    commonHeaders(requireNotNull(token))
+                    url.parameters.append("select", field)
+                    url.parameters.append(key, "eq.$id")
+                    url.parameters.append("limit", "1")
+                }
+            }
+            if (response.status.value !in 200..299) throw BackendFailure.http(response.status.value, "mensagem", response.bodyAsText())
+            val rows = response.body<List<kotlinx.serialization.json.JsonObject>>()
+            return rows.firstOrNull()?.get(field)?.jsonPrimitive?.contentOrNull
+                ?.let { java.time.Instant.parse(it).toEpochMilli() } ?: 0L
+        }
+        val own = readPause("chat_user_moderation", "user_id", user, "cooldown_until")
+        val shared = readPause("chat_conversation_moderation", "conversation_id", conversationId, "paused_until")
+        check(currentUserId() == user)
+        maxOf(own, shared).coerceAtLeast(0L)
+    }.onFailure { if (it is CancellationException) throw it }
+
     suspend fun sendMessage(
         conversationId: String, content: String,
         requestId: String = UUID.randomUUID().toString(),
@@ -983,11 +1009,18 @@ class CommunityRepository(context: Context) {
         }
         if (response.status.value !in 200..299) throw BackendFailure.http(response.status.value, "mensagem", response.bodyAsText())
         val result = wireJson.parseToJsonElement(response.bodyAsText()).jsonObject
-        if (result["allowed"]?.jsonPrimitive?.contentOrNull != "true") {
-            val until = listOf("cooldownUntil", "conversationPausedUntil").mapNotNull { field ->
-                result[field]?.jsonPrimitive?.contentOrNull?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
-            }.maxOrNull() ?: 0L
-            throw ChatModerationPause(until, result["notice"]?.jsonPrimitive?.contentOrNull ?: "Mensagem bloqueada pelas diretrizes da comunidade.")
+        when (result["allowed"]?.jsonPrimitive?.contentOrNull) {
+            "true" -> Unit
+            "false" -> {
+                val until = listOf("cooldownUntil", "conversationPausedUntil").mapNotNull { field ->
+                    result[field]?.jsonPrimitive?.contentOrNull?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+                }.maxOrNull() ?: 0L
+                val notice = result["notice"]?.jsonPrimitive?.contentOrNull
+                    ?: "Não foi possível enviar esta mensagem. Confira as diretrizes da comunidade."
+                if (until > System.currentTimeMillis()) throw ChatModerationPause(until, notice)
+                throw ChatSendRejected(notice)
+            }
+            else -> throw BackendFailure.http(502, "mensagem", "")
         }
         val id = result["messageId"]?.jsonPrimitive?.contentOrNull ?: error("Servidor não confirmou o envio.")
         submittedMessage(conversationId, id, userId, content, null, null)
@@ -1013,67 +1046,95 @@ class CommunityRepository(context: Context) {
                     else -> "m4a"
                 }
             }
-        val objectLength = runCatching {
-            appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
-                ?.use { descriptor -> descriptor.length.takeIf { it >= 0 } }
-        }.getOrNull()
+        val pause = chatPauseUntil(conversationId).getOrNull() ?: 0L
+        if (pause > System.currentTimeMillis()) throw ChatModerationPause(pause, "Envio temporariamente pausado. Aguarde o contador terminar.")
         val maxBytes = when (attachmentType) {
             "image" -> 8L * 1024 * 1024
             "video" -> 50L * 1024 * 1024
             else -> 15L * 1024 * 1024
         }
-        if (objectLength != null && objectLength > maxBytes) {
-            error(
-                when (attachmentType) {
-                    "image" -> "Imagem muito grande. O limite é 8 MB."
-                    "video" -> "Vídeo muito grande. O limite é 50 MB."
-                    else -> "Áudio muito grande. O limite é 15 MB."
-                },
-            )
+        val tooLarge = when (attachmentType) {
+            "image" -> "Imagem muito grande. O limite é 8 MB."
+            "video" -> "Vídeo muito grande. O limite é 50 MB."
+            else -> "Áudio muito grande. O limite é 15 MB."
         }
-
-        val path = "$conversationId/${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(8)}.$safeExtension"
-        val resolvedContentType = runCatching { ContentType.parse(contentType) }
-            .getOrDefault(ContentType.Application.OctetStream)
-
-        val upload = client.post("$supabaseUrl/storage/v1/object/chat-media/$path") {
-            commonHeaders(session.accessToken)
-            header("x-upsert", "false")
-            timeout {
-                requestTimeoutMillis = 5 * 60_000
-                socketTimeoutMillis = 5 * 60_000
-            }
-            setBody(
-                object : OutgoingContent.ReadChannelContent() {
-                    override val contentType: ContentType = resolvedContentType
-                    override val contentLength: Long? = objectLength
-
-                    override fun readFrom(): ByteReadChannel {
-                        val stream = appContext.contentResolver.openInputStream(contentUri)
-                            ?: error("Não foi possível abrir o arquivo selecionado.")
-                        return stream.toByteReadChannel()
-                    }
-                },
-            )
-        }
-        if (upload.status.value !in 200..299) {
-            error(upload.bodyAsText().ifBlank { "Falha ao enviar o arquivo." })
-        }
-
+        val temporary = java.io.File.createTempFile("chat-upload-", ".$safeExtension", appContext.cacheDir)
         try {
-            submitModeratedMessage(conversationId, "", attachmentType, path)
-                .also { appendMessage(userId, conversationId, it) }
-        } catch (rejected: SocialModerationRejected) {
-            // A definite moderation rejection did not publish a message. An
-            // uncertain network response retains the object for reconciliation.
-            runCatching {
-                client.delete("$supabaseUrl/storage/v1/object/chat-media/$path") {
-                    commonHeaders(session.accessToken)
+            // Materialize content:// and FileProvider streams with a bounded copy.
+            // A fresh token can then retry the request with the same bytes.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val source = appContext.contentResolver.openInputStream(contentUri)
+                    ?: throw ChatAttachmentFailure("Não foi possível abrir o arquivo selecionado.")
+                source.use { input ->
+                    temporary.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > maxBytes) throw ChatAttachmentFailure(tooLarge)
+                            output.write(buffer, 0, count)
+                        }
+                    }
                 }
             }
-            throw rejected
+            val length = temporary.length()
+            if (length <= 0L) throw ChatAttachmentFailure("O arquivo está vazio. Selecione ou grave novamente.")
+            val path = "$conversationId/${System.currentTimeMillis()}-${UUID.randomUUID()}.$safeExtension"
+            val resolvedContentType = runCatching { ContentType.parse(contentType) }
+                .getOrDefault(ContentType.Application.OctetStream)
+            check(currentUserId() == userId) { "Sua conta mudou. Abra a conversa novamente." }
+            val upload = authorizedRequest { token ->
+                client.post("$supabaseUrl/storage/v1/object/chat-media/$path") {
+                    commonHeaders(requireNotNull(token))
+                    header("x-upsert", "false")
+                    timeout {
+                        requestTimeoutMillis = 5 * 60_000
+                        socketTimeoutMillis = 5 * 60_000
+                    }
+                    setBody(object : OutgoingContent.ReadChannelContent() {
+                        override val contentType: ContentType = resolvedContentType
+                        override val contentLength: Long = length
+                        override fun readFrom(): ByteReadChannel = temporary.inputStream().toByteReadChannel()
+                    })
+                }
+            }
+            if (upload.status.value !in 200..299) {
+                val status = upload.status.value
+                val detail = upload.bodyAsText()
+                val failure = BackendFailure.http(status, "anexo", detail)
+                if (status == 413 || failure.code == "Payload too large") throw ChatAttachmentFailure(tooLarge)
+                if (status == 404 || failure.code == "NoSuchBucket") throw ChatAttachmentFailure("O armazenamento de mensagens está indisponível. Avise o suporte.")
+                if (status == 403 || failure.code == "42501") throw ChatAttachmentFailure("O servidor não autorizou o envio deste arquivo.")
+                throw failure
+            }
+            try {
+                check(currentUserId() == userId) { "Sua conta mudou. Abra a conversa novamente." }
+                submitModeratedMessage(conversationId, "", attachmentType, path)
+                    .also { appendMessage(userId, conversationId, it) }
+            } catch (rejected: SocialModerationRejected) {
+                // Only remove an object after a definite rejection.
+                runCatching {
+                    authorizedRequest { token ->
+                        client.delete("$supabaseUrl/storage/v1/object/chat-media/$path") {
+                            commonHeaders(requireNotNull(token))
+                        }
+                    }
+                }
+                throw rejected
+            } catch (failure: BackendFailure) {
+                val serverPause = chatPauseUntil(conversationId).getOrNull() ?: 0L
+                if (serverPause > System.currentTimeMillis()) {
+                    throw ChatModerationPause(serverPause, "Envio temporariamente pausado. Aguarde o contador terminar.")
+                }
+                throw failure
+            }
+        } finally {
+            temporary.delete()
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun signedMediaUrl(path: String): String? {
         if (!configured || path.isBlank()) return null
