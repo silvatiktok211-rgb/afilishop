@@ -63,3 +63,21 @@ test("provider truncation marker is never accepted as a complete finding", async
   const result = await inspectFrame(frame,"asset:version:truncated",async()=>true,env,async()=>Response.json({success:true,result:{response:'{"category":"none","synthetic_suspicion":false}',finish_reason:"length"}}));
   assert.deepEqual(result,{status:"unavailable",reason:"truncated_response"});
 });
+
+test("accepts explicit Markdown fields separated by blank lines and known disclaimer", () => {
+  const raw = "**Content Safety Review**\n\n**Categories:**\n\n* **none (no visible concern)**\n\n**Synthetic Suspicion:** False\n\nThis review is based solely on the visual content of the image.";
+  assert.deepEqual(parseFrameFinding(raw), {category:"none",synthetic_suspicion:false});
+  assert.deepEqual(parseFrameFinding("Category: mature_theme\r\n\r\nSynthetic Suspicion: True"), {category:"mature_theme",synthetic_suspicion:true});
+});
+test("rejects unknown or contradictory trailing prose and repeated fields", () => {
+  for (const suffix of ["\n\nHowever, the content is prohibited.", "\n\nCategory: prohibited", "\n\nSynthetic Suspicion: true", "\n\nThis review is based solely on the visual content of the image, which contains prohibited violence."]) {
+    assert.equal(parseFrameFinding("Category: none\n\nSynthetic Suspicion: false"+suffix),null);
+  }
+});
+test("accepts the new compact format and retains advisory result", async () => {
+  const result = await inspectFrame(frame,"asset:version:compact",async()=>true,env,async(_,init)=>{
+    assert.match(JSON.parse(String(init?.body)).prompt,/Return exactly two lines/);
+    return Response.json({success:true,result:{response:"Category: none\n\nSynthetic Suspicion: false"}});
+  });
+  assert.deepEqual(result,{status:"ok",finding:{category:"none",synthetic_suspicion:false}});
+});
