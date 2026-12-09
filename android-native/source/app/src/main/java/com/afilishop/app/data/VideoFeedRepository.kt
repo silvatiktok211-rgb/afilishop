@@ -100,6 +100,33 @@ class VideoFeedRepository(context: Context) {
     suspend fun loadVideoById(videoId: String, creatorUserId: String? = null): SocialVideo? =
         if (videoId.isBlank()) null else loadVideos(1, creatorUserId, videoId).firstOrNull()
 
+    /** Resolve shared publications with the recipient's session and RLS. */
+    suspend fun loadSharedVideoById(videoId: String): SocialVideo? {
+        require(configured)
+        val session = SessionStore(appContext).read()
+            ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+        val token = session.accessToken.takeIf { it.isNotBlank() }
+            ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+        suspend fun request(select: String): List<SocialVideo>? {
+            val response = client.get("$supabaseUrl/rest/v1/social_videos") {
+                header("apikey", anonKey)
+                bearerAuth(token)
+                url.parameters.append("select", select)
+                url.parameters.append("id", "eq.$videoId")
+                url.parameters.append("is_active", "eq.true")
+                url.parameters.append("moderation_disabled", "eq.false")
+                url.parameters.append("limit", "1")
+            }
+            if (response.status.value == 400 && select == FULL_VIDEO_SELECT) return null
+            check(response.status.value in 200..299) { "Não foi possível carregar a publicação." }
+            return response.body<List<SocialVideo>>()
+        }
+        val rows = request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT))
+        val result = attachProfiles(rows).firstOrNull { it.id == videoId && it.isActive }
+        check(SessionStore(appContext).read()?.user?.id == session.user?.id)
+        return result
+    }
+
     suspend fun loadVideos(
         limit: Int = 40,
         creatorUserId: String? = null,

@@ -330,7 +330,8 @@ private fun ConversationContent(
     val viewerId = appState.user?.id
     TrackVisibleConversation(conversationId, viewerId)
     val repository = remember { CommunityRepository(context) }
-    val sharedVideoRepository = remember(context) { VideoFeedRepository(context) }
+    val sharedVideoRepository = remember(context, viewerId) { VideoFeedRepository(context) }
+    DisposableEffect(sharedVideoRepository) { onDispose { sharedVideoRepository.close() } }
     val chatSounds = remember(context, conversationId) { runCatching { ConversationSounds(context, conversationId) }.getOrNull() }
     DisposableEffect(chatSounds) { onDispose { chatSounds?.close() } }
     val listState = rememberLazyListState()
@@ -1602,7 +1603,7 @@ internal fun MessageBubble(
     val shared = remember(message.content, message.attachmentType) {
         if (message.attachmentType.isNullOrBlank()) parseSharedChatVideo(message.content) else null
     }
-    var publication by remember(shared?.id, message.isFlagged) { mutableStateOf<SocialVideo?>(null) }
+    var publication by remember(shared?.id, message.isFlagged, videoRepository) { mutableStateOf<SocialVideo?>(null) }
     var previewLoading by remember(shared?.id, message.isFlagged) { mutableStateOf(shared != null && !message.isFlagged) }
     var previewFailed by remember(shared?.id, message.isFlagged) { mutableStateOf(false) }
     var previewRetry by remember(shared?.id) { mutableIntStateOf(0) }
@@ -1614,7 +1615,7 @@ internal fun MessageBubble(
         previewLoading = true
         previewFailed = false
         try {
-            publication = videoRepository.loadVideoById(shared.id)?.takeIf { it.id == shared.id && it.isActive }
+            publication = videoRepository.loadSharedVideoById(shared.id)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { previewFailed = true }
         finally { previewLoading = false }
@@ -1680,10 +1681,13 @@ private data class SharedChatVideo(val id: String, val note: String)
 // Keep the original moderated message wire format for compatibility with Lovable.
 private fun parseSharedChatVideo(content: String?): SharedChatVideo? {
     val value = content.orEmpty().trim()
-    val prefix = "${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v="
     val lastLine = value.substringAfterLast('\n').trim()
-    if (!lastLine.startsWith(prefix)) return null
-    val id = lastLine.removePrefix(prefix)
+    val expected = Uri.parse(BuildConfig.API_BASE_URL.trimEnd('/'))
+    val address = runCatching { Uri.parse(lastLine) }.getOrNull() ?: return null
+    if (!address.isHierarchical || address.scheme != expected.scheme ||
+        !address.host.equals(expected.host, ignoreCase = true) || address.port != expected.port ||
+        address.userInfo != null || address.path?.trimEnd('/') != "${expected.path.orEmpty().trimEnd('/')}/videos") return null
+    val id = runCatching { address.getQueryParameters("v").singleOrNull() }.getOrNull() ?: return null
     if (!Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}").matches(id)) return null
     val note = if (value.contains('\n')) value.substringBeforeLast('\n').trim() else ""
     return SharedChatVideo(id, note)
@@ -1696,17 +1700,23 @@ private fun SharedChatVideoCard(
     failed: Boolean,
     onRetry: () -> Unit,
 ) {
-    Column(Modifier.widthIn(max = 180.dp)) {
+    Column(Modifier.width(180.dp)) {
         Box(
             modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f)
                 .clip(RoundedCornerShape(12.dp)).background(Color(0xFF202124)),
             contentAlignment = Alignment.Center,
         ) {
-            val cover = video?.thumbnailUrl?.takeIf { it.isNotBlank() }
-                ?: video?.coverUrl?.takeIf { it.isNotBlank() }
+            // The app already registers Coil's VideoFrameDecoder.
+            val sources = remember(video?.id, video?.thumbnailUrl, video?.coverUrl, video?.videoUrl) {
+                listOfNotNull(video?.thumbnailUrl, video?.coverUrl, video?.videoUrl)
+                    .filter { it.startsWith("https://", ignoreCase = true) }.distinct()
+            }
+            var sourceIndex by remember(sources) { mutableIntStateOf(0) }
+            val cover = sources.getOrNull(sourceIndex)
             if (cover != null) {
-                AsyncImage(model = cover, contentDescription = "Capa do vídeo compartilhado",
-                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                AsyncImage(model = cover, contentDescription = "Prévia do vídeo compartilhado",
+                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                    onError = { if (sourceIndex < sources.size) sourceIndex++ })
             }
             when {
                 loading -> CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)

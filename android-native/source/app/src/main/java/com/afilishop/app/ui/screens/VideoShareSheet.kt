@@ -37,6 +37,10 @@ import androidx.compose.ui.unit.sp
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
 import com.afilishop.app.data.CommunityRepository
+import com.afilishop.app.data.VideoMembershipException
+import com.afilishop.app.data.BackendFailure
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 import com.afilishop.app.data.conversationAccess
 import com.afilishop.app.model.SocialUser
 import com.afilishop.app.model.SocialVideo
@@ -194,6 +198,17 @@ internal fun VideoShareSheet(
             }
             if (selected.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(40.dp, 54.dp).clip(RoundedCornerShape(6.dp)).background(ShareSurface),
+                        contentAlignment = Alignment.Center) {
+                        AsyncImage(model = video.thumbnailUrl?.takeIf { it.isNotBlank() }
+                            ?: video.coverUrl?.takeIf { it.isNotBlank() } ?: video.videoUrl,
+                            contentDescription = "Prévia da publicação", modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop)
+                        Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    Text("Vídeo selecionado", fontSize = 12.sp, color = ShareMuted, modifier = Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(note, { note = it.take(1000) }, Modifier.weight(1f),
                         singleLine = true, enabled = !sending, placeholder = { Text("Mensagem…", fontSize = 12.sp) },
                         shape = RoundedCornerShape(18.dp))
@@ -265,6 +280,8 @@ internal fun VideoShareSheet(
                                     reposted = confirmed
                                     notice = if (confirmed) "Vídeo republicado no seu perfil." else "Republicação removida."
                                 } catch (cancelled: CancellationException) { throw cancelled }
+                                catch (failure: VideoMembershipException) { notice = failure.message }
+                                catch (failure: BackendFailure) { notice = failure.message }
                                 catch (_: Exception) { notice = "Não foi possível atualizar a republicação. Tente novamente." }
                                 finally { repostBusy = false }
                             }
