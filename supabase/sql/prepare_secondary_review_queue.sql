@@ -56,7 +56,7 @@ END $$;
 -- Lease verification and reservation are one transaction; a crash after this
 -- point cannot automatically replay an inference. The key is derived in SQL.
 CREATE FUNCTION public.reserve_secondary_ai_job_frame(p_id uuid,p_lease uuid,p_index integer)
-RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   j public.secondary_ai_review_jobs%ROWTYPE;
   d date := (now() AT TIME ZONE 'UTC')::date;
@@ -77,7 +77,7 @@ BEGIN
   IF NOT FOUND THEN RETURN 'duplicate'; END IF;
   UPDATE public.secondary_ai_review_jobs SET inference_started=true,updated_at=now() WHERE id=j.id;
   RETURN 'reserved';
-END $;
+END $$;
 REVOKE ALL ON FUNCTION public.reserve_secondary_ai_job_frame(uuid,uuid,integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.reserve_secondary_ai_job_frame(uuid,uuid,integer) TO service_role;
 
