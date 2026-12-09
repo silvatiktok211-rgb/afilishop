@@ -108,6 +108,17 @@ class VideoFeedRepository(context: Context) {
     private val promotionRepository = VideoPromotionRepository(appContext)
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
+    // Optional additive relation: once the old backend reports it unavailable,
+    // avoid repeating the compatibility probe during normal feed refreshes.
+    @Volatile private var safetyRelationUnavailable = false
+    private suspend fun readVideoRows(request: suspend (String) -> List<SocialVideo>?): List<SocialVideo>? {
+        if (!safetyRelationUnavailable) {
+            request(SAFETY_VIDEO_SELECT)?.let { return it }
+            safetyRelationUnavailable = true
+        }
+        return request(FULL_VIDEO_SELECT) ?: request(LEGACY_VIDEO_SELECT)
+    }
+
     private val client = HttpClient(OkHttp) {
         engine {
             config {
@@ -253,7 +264,7 @@ class VideoFeedRepository(context: Context) {
             if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
             return response.body<List<SocialVideo>>()
         }
-        return request(SAFETY_VIDEO_SELECT) ?: request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT))
+        return requireNotNull(readVideoRows(::request))
     }
 
     /** Recent visible hashtags, based on real posts rather than fabricated searches. */
@@ -289,7 +300,7 @@ class VideoFeedRepository(context: Context) {
             check(response.status.value in 200..299) { "Não foi possível carregar a publicação." }
             return response.body<List<SocialVideo>>()
         }
-        val rows = request(SAFETY_VIDEO_SELECT) ?: request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT))
+        val rows = requireNotNull(readVideoRows(::request))
         val result = attachProfiles(rows).firstOrNull { it.id == videoId && it.isActive }
         check(SessionStore(appContext).read()?.user?.id == session.user?.id)
         return result
@@ -400,7 +411,7 @@ class VideoFeedRepository(context: Context) {
             if (response.status.value !in 200..299) return null
             return response.body()
         }
-        val videos = request(SAFETY_VIDEO_SELECT) ?: request(FULL_VIDEO_SELECT) ?: request(LEGACY_VIDEO_SELECT).orEmpty()
+        val videos = readVideoRows(::request).orEmpty()
         attachRemoteRelations(videos)
     }.getOrElse { emptyList() }
 
@@ -440,7 +451,7 @@ class VideoFeedRepository(context: Context) {
         // repete com o conjunto de colunas que existe desde a criação do feed.
         // Assim uma coluna opcional ausente não transforma todos os vídeos em
         // uma lista vazia.
-        val videos = request(SAFETY_VIDEO_SELECT) ?: request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT)) {
+        val videos = requireNotNull(readVideoRows(::request)) {
             "O banco não respondeu à consulta de vídeos."
         }
 
