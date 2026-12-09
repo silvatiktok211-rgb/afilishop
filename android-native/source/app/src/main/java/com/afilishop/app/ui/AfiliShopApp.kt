@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
@@ -146,15 +148,29 @@ fun AfiliShopApp(
     var pendingUploadSound by remember { mutableStateOf<SocialVideo?>(null) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
-    val protectProfileCapture = currentRoute == "account" || currentRoute == "profile/{userId}" || currentRoute == "profile" || currentRoute == "profile-edit"
-    // Scope screenshot protection to profiles; do not change the global capture policy.
-    DisposableEffect(activity, protectProfileCapture) {
+    // Navigation keeps outgoing entries visible during animations; keep them secure
+    // until they actually leave the screen, not merely until the route changes.
+    val visibleEntries by navController.visibleEntries.collectAsStateWithLifecycle()
+    val protectedProfileRoutes = remember { setOf("account", "profile/{userId}", "profile", "profile-edit") }
+    val protectProfileCapture = currentRoute in protectedProfileRoutes ||
+        visibleEntries.any { it.destination.route in protectedProfileRoutes }
+    DisposableEffect(activity, view, protectProfileCapture) {
         val window = activity?.window
         val secureFlag = WindowManager.LayoutParams.FLAG_SECURE
-        val wasSecure = window?.attributes?.flags?.and(secureFlag) != 0 && window != null
-        if (protectProfileCapture) window?.addFlags(secureFlag)
+        val wasSecure = window?.let { it.attributes.flags and secureFlag != 0 } ?: false
+        val previousSensitivity = if (Build.VERSION.SDK_INT >= 35) view.contentSensitivity else 0
+        if (protectProfileCapture) {
+            window?.addFlags(secureFlag)
+            // Independent OS protections for Overview snapshots and media projection.
+            if (Build.VERSION.SDK_INT >= 33) activity?.setRecentsScreenshotEnabled(false)
+            if (Build.VERSION.SDK_INT >= 35) view.setContentSensitivity(View.CONTENT_SENSITIVITY_SENSITIVE)
+        }
         onDispose {
-            if (protectProfileCapture && !wasSecure) window?.clearFlags(secureFlag)
+            if (protectProfileCapture) {
+                if (Build.VERSION.SDK_INT >= 35) view.setContentSensitivity(previousSensitivity)
+                if (Build.VERSION.SDK_INT >= 33) activity?.setRecentsScreenshotEnabled(true)
+                if (!wasSecure) window?.clearFlags(secureFlag)
+            }
         }
     }
     val latestUnreadRoute by rememberUpdatedState(currentRoute)
