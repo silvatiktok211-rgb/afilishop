@@ -139,6 +139,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -617,6 +618,7 @@ private fun VideoFeedContent(
     val feedBottomPadding = padding.calculateBottomPadding()
     val lifecycleOwner = LocalLifecycleOwner.current
     val pagerScope = rememberCoroutineScope()
+    val feedHostView = LocalView.current
     var appInForeground by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
@@ -631,6 +633,14 @@ private fun VideoFeedContent(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Keep the display awake for this visible feed, including creator feeds and search playback.
+    // This does not acquire a wake lock or prevent the user from pressing the power button.
+    DisposableEffect(feedHostView, appInForeground) {
+        val previous = feedHostView.keepScreenOn
+        if (appInForeground) feedHostView.keepScreenOn = true
+        onDispose { if (appInForeground) feedHostView.keepScreenOn = previous }
     }
 
     LaunchedEffect(state.user?.id) {

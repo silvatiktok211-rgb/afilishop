@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -145,6 +146,17 @@ fun AfiliShopApp(
     var pendingUploadSound by remember { mutableStateOf<SocialVideo?>(null) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
+    val protectProfileCapture = currentRoute == "account" || currentRoute == "profile/{userId}" || currentRoute == "profile" || currentRoute == "profile-edit"
+    // Scope screenshot protection to profiles; do not change the global capture policy.
+    DisposableEffect(activity, protectProfileCapture) {
+        val window = activity?.window
+        val secureFlag = WindowManager.LayoutParams.FLAG_SECURE
+        val wasSecure = window?.attributes?.flags?.and(secureFlag) != 0 && window != null
+        if (protectProfileCapture) window?.addFlags(secureFlag)
+        onDispose {
+            if (protectProfileCapture && !wasSecure) window?.clearFlags(secureFlag)
+        }
+    }
     val latestUnreadRoute by rememberUpdatedState(currentRoute)
     val unreadViewer = state.user?.id
     var unreadMessageCount by remember(unreadViewer, adultFeaturesAllowedForCurrentBuild) { mutableStateOf(0) }
