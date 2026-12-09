@@ -53,7 +53,7 @@ BEGIN
   ), activity AS (
     SELECT user_id, count(*)::integer AS views,
       count(DISTINCT video_id)::integer AS videos,
-      count(*) FILTER (WHERE prior_end>started+interval '1500 milliseconds')::integer AS overlaps,
+      count(*) FILTER (WHERE prior_end>started+interval '1500 milliseconds')::integer AS overlap_count,
       max(finished) AS last_seen
     FROM ordered GROUP BY user_id
   ), minute_counts AS (
@@ -86,7 +86,7 @@ BEGIN
     SELECT a.*,coalesce(p.peak,0) AS peak,coalesce(c.count,0) AS peers,
       CASE WHEN a.views<8 THEN NULL
         ELSE least(100,
-          (CASE WHEN a.overlaps>=3 THEN 40 WHEN a.overlaps>=1 THEN 15 ELSE 0 END)
+          (CASE WHEN a.overlap_count>=3 THEN 40 WHEN a.overlap_count>=1 THEN 15 ELSE 0 END)
           +(CASE WHEN p.peak>=15 THEN 20 WHEN p.peak>=10 THEN 10 ELSE 0 END)
           +(CASE WHEN coalesce(c.count,0)>=3 THEN 40 WHEN coalesce(c.count,0)>=1 THEN 15 ELSE 0 END))
       END AS risk
@@ -95,7 +95,7 @@ BEGIN
     INSERT INTO private.video_account_trust
       (user_id,last_observed_at,qualified_views_24h,distinct_videos_24h,estimated_overlaps_24h,
        peak_views_minute,coordinated_peers_24h,risk_score,computed_at)
-    SELECT user_id,last_seen,views,videos,overlaps,peak,peers,risk,now() FROM snapshot
+    SELECT user_id,last_seen,views,videos,overlap_count,peak,peers,risk,now() FROM snapshot
     ON CONFLICT(user_id) DO UPDATE SET
       last_observed_at=excluded.last_observed_at,
       qualified_views_24h=excluded.qualified_views_24h,
