@@ -64,6 +64,7 @@ internal fun VideoShareSheet(
     repostCount: Int? = null,
     onDismiss: () -> Unit, onLogin: () -> Unit, onShared: () -> Unit,
     onSave: () -> Unit, onNotInterested: () -> Unit, onReport: () -> Unit,
+    onPromote: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -303,6 +304,9 @@ internal fun VideoShareSheet(
                     if (saved) "Remover salvo" else "Favoritos", enabled = !sending && !savePending, onClick = onSave)
                 ShareOption(Icons.Default.VideoCall, "Dueto", enabled = false, comingSoon = true) {}
                 ShareOption(Icons.Default.ContentCut, "Costura", enabled = false, comingSoon = true) {}
+                if (isOwner && onPromote != null) {
+                    ShareOption(Icons.Default.RocketLaunch, "Impulsionar vídeo", enabled = !sending, onClick = onPromote)
+                }
                 if (!isOwner) {
                     ShareOption(Icons.Default.VisibilityOff, "Não tenho interesse", enabled = !sending, onClick = onNotInterested)
                     ShareOption(Icons.Default.Flag, "Denunciar", enabled = !sending, onClick = onReport)
