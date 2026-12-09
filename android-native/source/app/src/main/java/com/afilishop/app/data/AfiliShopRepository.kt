@@ -1346,28 +1346,29 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
     suspend fun listVideoComments(videoId: String): List<VideoComment> {
         if (!configured || videoId.isBlank()) return emptyList()
         return runCatching {
-            val comments = getTable<VideoComment>(
+            val comments = getAllTable<VideoComment>(
                 "video_comments",
                 mapOf(
                     "select" to "id,video_id,user_id,content,parent_id,created_at,likes_count,edited_at",
                     "video_id" to "eq.$videoId",
-                    "order" to "created_at.asc",
-                    "limit" to "200",
+                    "order" to "created_at.asc,id.asc",
                 ),
-            )
+                pageSize = 200,
+            ).distinctBy { it.id }
             val userIds = comments.map(VideoComment::userId).distinct()
             if (userIds.isEmpty()) return@runCatching comments
-            val profiles = getTable<Profile>(
-                "profiles_public",
-                mapOf(
+            val profiles = userIds.chunked(100).flatMap { ids ->
+                getTable<Profile>("profiles_public", mapOf(
                     "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
-                    "id" to "in.(${userIds.joinToString(",")})",
-                ),
-            ).associateBy(Profile::id)
-            val likes = socialRpc<List<SocialLikeState>>("social_likes_get", JsonObject(mapOf(
-                "_kind" to JsonPrimitive("video"),
-                "_ids" to kotlinx.serialization.json.JsonArray(comments.map { JsonPrimitive(it.id) }),
-            ))).associateBy { it.id }
+                    "id" to "in.(${ids.joinToString(",")})",
+                ))
+            }.associateBy(Profile::id)
+            val likes = comments.chunked(200).flatMap { batch ->
+                socialRpc<List<SocialLikeState>>("social_likes_get", JsonObject(mapOf(
+                    "_kind" to JsonPrimitive("video"),
+                    "_ids" to kotlinx.serialization.json.JsonArray(batch.map { JsonPrimitive(it.id) }),
+                )))
+            }.associateBy { it.id }
             comments.map { it.copy(profile = profiles[it.userId], liked = likes[it.id]?.liked ?: false,
                 likesCount = likes[it.id]?.likesCount ?: it.likesCount) }
         }.getOrThrow()

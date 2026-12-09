@@ -61,6 +61,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -2224,7 +2227,7 @@ private fun VideoCommentsSheet(
     val keyboardController = LocalSoftwareKeyboardController.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    val comments = state.videoComments
+    val comments = state.videoComments.takeIf { state.commentsForVideoId == videoId }.orEmpty()
     val byId = remember(comments) { comments.associateBy { it.id } }
     // Replies can target other replies. Keep each discussion under its original comment.
     val rootById = remember(byId) {
@@ -2251,6 +2254,11 @@ private fun VideoCommentsSheet(
         }
     }
     val thread = byId[threadId]
+    BackHandler(enabled = thread != null) {
+        threadId = null; replyingTo = null; editingComment = null; comment = ""
+        keyboardController?.hide()
+    }
+    var shownLimit by remember(videoId, threadId, newest) { mutableIntStateOf(40) }
     val visibleComments = remember(discussions, newest, highlight, thread) {
         if (thread != null) {
             listOf(thread) + discussions[thread.id].orEmpty()
@@ -2281,7 +2289,7 @@ private fun VideoCommentsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF18191D),
+        containerColor = Color(0xFF111111),
         contentColor = Color.White,
         dragHandle = { Surface(color = Color(0xFF494949), shape = RoundedCornerShape(50)) { Spacer(Modifier.size(width = 34.dp, height = 4.dp)) } },
     ) {
@@ -2289,7 +2297,7 @@ private fun VideoCommentsSheet(
         val compactHeight = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val panelFraction = when {
             compactHeight -> 0.84f
-            typing -> 0.62f
+            typing -> 0.60f
             else -> 0.66f
         }
         Column(
@@ -2312,12 +2320,12 @@ private fun VideoCommentsSheet(
                     }
                 }
                 Text(
-                    if (thread == null) "Comentários · ${comments.size}" else "Respostas",
+                    if (thread == null) "Comentários" else "Respostas",
                     fontSize = 20.sp,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = if (thread == null) 16.dp else 52.dp),
                 )
                 IconButton(
                     onClick = onDismiss,
@@ -2339,16 +2347,24 @@ private fun VideoCommentsSheet(
                 else -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (thread == null) item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = !newest, onClick = { newest = false }, label = { Text("Em destaque") })
-                            FilterChip(selected = newest, onClick = { newest = true }, label = { Text("Recentes") })
+                            listOf("Principais" to false, "Mais recentes" to true).forEach { (label, value) ->
+                                val chosen = newest == value
+                                Surface(shape = RoundedCornerShape(8.dp),
+                                    color = if (chosen) Color.White else Color(0xFF292929),
+                                    modifier = Modifier.clickable { newest = value }) {
+                                    Text(label, color = if (chosen) Color(0xFF111111) else Color.White,
+                                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                                }
+                            }
                         }
                     }
-                    items(visibleComments, key = VideoComment::id) { item ->
+                    items(visibleComments.take(shownLimit), key = VideoComment::id) { item ->
                         if (item.id == highlight) Text("Comentário da notificação", color = Color(0xFFFFA665))
                         Row(
                             modifier = Modifier
@@ -2360,7 +2376,7 @@ private fun VideoCommentsSheet(
                                 )
                                 .drawBehind {
                                     if (thread != null && item.id != thread.id) {
-                                        drawLine(Color(0xFF91572F), Offset.Zero, Offset(0f, size.height), 1.dp.toPx())
+                                        drawLine(Color(0xFF3C3C3C), Offset.Zero, Offset(0f, size.height), 1.dp.toPx())
                                     }
                                 }
                                 .padding(start = if (thread != null && item.id != thread.id) 8.dp else 0.dp),
@@ -2370,17 +2386,15 @@ private fun VideoCommentsSheet(
                                 userId = item.userId,
                                 avatarUrl = item.profile?.avatarUrl,
                                 displayName = item.profile?.displayName,
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.size(if (thread == null || item.id == thread.id) 32.dp else 26.dp),
                             )
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         item.profile?.displayName ?: "Usuário AfiliShop",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFFA8A8A8),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 12.sp, color = Color(0xFFA8A8A8),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
                                     if (item.profile?.isVerified == true) {
                                         Icon(
@@ -2390,63 +2404,53 @@ private fun VideoCommentsSheet(
                                             modifier = Modifier.padding(start = 4.dp).size(15.dp),
                                         )
                                     }
+                                    Text(" · ${relativeTime(item.createdAt)}", fontSize = 12.sp, color = Color(0xFFA8A8A8), maxLines = 1)
                                 }
-                                if (item.userId == creatorId) Text("Criador do vídeo", fontSize = 12.sp, color = Color(0xFFFFAD70))
-                                Text(item.content, fontSize = 16.sp, lineHeight = 24.sp, color = Color.White)
+                                if (item.userId == creatorId) Text("Criador do vídeo", fontSize = 11.sp, color = Color(0xFFFFAD70))
+                                val parent = byId[item.parentId]
+                                if (thread != null && parent != null && parent.id != thread.id) {
+                                    Text("Respondendo a ${parent.profile?.displayName ?: "Usuário AfiliShop"}", fontSize = 12.sp, color = Color(0xFF9CCAFF))
+                                }
+                                Text(item.content, fontSize = 14.sp, lineHeight = 20.sp, color = Color.White)
                                 if (item.editedAt != null) Text("Editado", fontSize = 12.sp)
 
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        relativeTime(item.createdAt),
-                                        fontSize = 12.sp,
-                                        color = Color(0xFF898989),
-                                    )
-                                    if (state.user != null) {
-                                        TextButton(
-                                            onClick = {
-                                                if (editingComment != null) comment = ""
-                                                editingComment = null
-                                                threadId = rootById[item.id]
-                                                replyingTo = item
-                                                focusRequester.requestFocus()
-                                                keyboardController?.show()
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
-                                        ) {
-                                            Text(
-                                                "Responder",
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold,
-                                            )
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(16.dp))
+                                        .clickable(enabled = item.id !in state.pendingCommentIds) {
+                                            if (state.user == null) onLogin() else viewModel.toggleVideoCommentLike(item.id)
+                                        }.padding(horizontal = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(if (item.liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                                            if (item.liked) "Remover curtida" else "Curtir comentário",
+                                            tint = Color.White, modifier = Modifier.size(18.dp))
+                                        if (item.likesCount > 0) Text(compactCount(item.likesCount),
+                                            color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 5.dp))
+                                    }
+                                    IconButton(onClick = {
+                                        if (state.user == null) onLogin() else {
+                                            if (editingComment != null) comment = ""
+                                            editingComment = null
+                                            threadId = rootById[item.id]
+                                            replyingTo = item
+                                            focusRequester.requestFocus()
+                                            keyboardController?.show()
                                         }
+                                    }, modifier = Modifier.size(44.dp)) {
+                                        Icon(Icons.Default.ChatBubbleOutline, "Responder", tint = Color.White, modifier = Modifier.size(18.dp))
                                     }
                                 }
                                 val replyCount = discussions[item.id].orEmpty().size - 1
                                 if (thread == null && replyCount > 0) {
-                                    TextButton(onClick = { threadId = item.id }) {
-                                        Text(if (replyCount == 1) "Ver 1 resposta" else "Ver $replyCount respostas",
-                                            fontSize = 14.sp, color = Color(0xFFFFA665))
+                                    Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { threadId = item.id }
+                                        .padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.width(17.dp).height(1.dp).background(Color(0xFF444444)))
+                                        Text(if (replyCount == 1) "1 resposta" else "$replyCount respostas",
+                                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+                                            modifier = Modifier.padding(start = 7.dp, end = 4.dp))
+                                        Icon(Icons.Default.ChevronRight, "Ver respostas", tint = Color.White, modifier = Modifier.size(16.dp))
                                     }
                                 }
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconButton(
-                                    onClick = { if (state.user == null) onLogin() else viewModel.toggleVideoCommentLike(item.id) },
-                                    enabled = item.id !in state.pendingCommentIds,
-                                    modifier = Modifier.size(34.dp),
-                                ) {
-                                    Icon(
-                                        if (item.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                        "Curtir comentário",
-                                        tint = if (item.liked) Color(0xFFFF315C) else Color(0xFFAAAAAA),
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                                if (item.likesCount > 0) Text(
-                                    "${item.likesCount}",
-                                    fontSize = 12.sp,
-                                    color = Color(0xFFA8A8A8),
-                                )
                             }
                             if (state.user != null) {
                                 Box {
@@ -2496,9 +2500,15 @@ private fun VideoCommentsSheet(
                             }
                         }
                     }
+                    if (visibleComments.size > shownLimit) item {
+                        TextButton(onClick = { shownLimit += 40 }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Ver mais comentários", color = Color.White)
+                        }
+                    }
                 }
             }
 
+            androidx.compose.material3.HorizontalDivider(color = Color(0xFF303030))
             if (state.user == null) {
                 Button(
                     onClick = {
@@ -2539,19 +2549,27 @@ private fun VideoCommentsSheet(
                             }
                         }
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProfileFrameAvatar(userId = state.user?.id, avatarUrl = state.profile?.avatarUrl,
+                            displayName = state.profile?.displayName, modifier = Modifier.size(30.dp))
+                        BasicTextField(
                             value = comment,
                             onValueChange = { comment = it.take(500) },
                             modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                            shape = RoundedCornerShape(28.dp),
-                            singleLine = false,
-                            placeholder = {
-                                Text(if (thread == null) "Adicionar comentário…" else "Escreva sua resposta")
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White, fontSize = 14.sp, lineHeight = 20.sp),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                            singleLine = false, maxLines = 3,
+                            decorationBox = { inner ->
+                                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                                    .background(Color(0xFF292929)).padding(horizontal = 13.dp, vertical = 12.dp)) {
+                                    if (comment.isEmpty()) Text(if (thread == null) "Adicione um comentário…" else "Adicione uma resposta…",
+                                        color = Color(0xFFAAAAAA), fontSize = 14.sp)
+                                    inner()
+                                }
                             },
-                            maxLines = 3,
                         )
-                        IconButton(
+                        if (comment.isNotBlank()) IconButton(
                             onClick = {
                                 val text = comment.trim()
                                 if (text.isNotEmpty()) {
@@ -2569,7 +2587,7 @@ private fun VideoCommentsSheet(
                             },
                             enabled = comment.isNotBlank() && !state.isCommentSending,
                             modifier = Modifier.padding(start = 5.dp),
-                        ) { Icon(Icons.Default.Send, "Enviar", tint = MaterialTheme.colorScheme.primary) }
+                        ) { Icon(Icons.Default.Send, "Enviar", tint = Color.White) }
                     }
                 }
             }
