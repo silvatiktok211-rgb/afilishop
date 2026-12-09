@@ -179,10 +179,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @androidx.annotation.RequiresApi(35)
+    @androidx.annotation.RequiresApi(31)
     override fun onPictureInPictureUiStateChanged(state: android.app.PictureInPictureUiState) {
         super.onPictureInPictureUiStateChanged(state)
-        if (state.isTransitioningToPip) showPipOverlay()
+        if (Build.VERSION.SDK_INT >= 35 && state.isTransitioningToPip) showPipOverlay()
     }
 
     override fun onStart() {
