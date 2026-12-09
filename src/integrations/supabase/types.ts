@@ -603,6 +603,33 @@ export type Database = {
           },
         ]
       }
+      chat_typing_state: {
+        Row: {
+          conversation_id: string
+          typing_until: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          conversation_id: string
+          typing_until?: string
+          user_id: string
+        }
+        Update: {
+          conversation_id?: string
+          typing_until?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chat_typing_state_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       chat_user_moderation: {
         Row: {
           cooldown_until: string | null
@@ -4000,6 +4027,10 @@ export type Database = {
         Args: { _review: string }
         Returns: undefined
       }
+      chat_typing_allowed: {
+        Args: { _conversation_id: string }
+        Returns: boolean
+      }
       claim_didit_webhook_event: {
         Args: {
           _decision_sha256?: string
@@ -4282,6 +4313,10 @@ export type Database = {
           similarity: number
           video_id: string
         }[]
+      }
+      set_chat_typing: {
+        Args: { _conversation_id: string; _typing: boolean }
+        Returns: boolean
       }
       set_declared_birth_date: {
         Args: { _birth_date: string }
