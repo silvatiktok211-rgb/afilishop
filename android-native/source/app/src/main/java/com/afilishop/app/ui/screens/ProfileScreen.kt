@@ -32,6 +32,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,6 +111,14 @@ import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -246,6 +259,8 @@ fun ProfileScreen(
     } else {
         state.socialProfile
     }
+    var showAvatarViewer by rememberSaveable(profileUserId) { mutableStateOf(false) }
+    val viewableAvatar = profile?.takeIf { it.id == profileUserId }?.avatarUrl?.takeIf { it.isNotBlank() }
     var editing by rememberSaveable(profileUserId) { mutableStateOf(startEditing) }
     var displayName by remember(profileUserId, profile?.displayName) {
         mutableStateOf(profile?.displayName.orEmpty())
@@ -380,6 +395,9 @@ fun ProfileScreen(
         colorScheme = ProfileDarkColors,
         typography = remember(compactPhone, wideScreen) { profileTypography(compactPhone, wideScreen) },
     ) {
+        if (showAvatarViewer && viewableAvatar != null) {
+            ProfileAvatarViewer(viewableAvatar, shownName) { showAvatarViewer = false }
+        }
         pendingCover?.let { selected ->
             AlertDialog(
                 onDismissRequest = { pendingCover = null },
@@ -504,7 +522,10 @@ fun ProfileScreen(
                                         userId = profileUserId,
                                         avatarUrl = profile?.avatarUrl,
                                         displayName = profile?.displayName,
-                                        modifier = Modifier.size(avatarSize),
+                                        modifier = Modifier.size(avatarSize).clip(CircleShape)
+                                            .clickable(enabled = viewableAvatar != null, onClickLabel = "Ampliar foto de perfil") {
+                                                showAvatarViewer = true
+                                            },
                                     )
 
                                     if (isOwn) {
@@ -845,6 +866,90 @@ fun ProfileScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Dedicated protected image viewer; the camera shortcut remains independent. */
+@Composable
+private fun ProfileAvatarViewer(
+    avatarUrl: String,
+    displayName: String,
+    onDismiss: () -> Unit,
+) {
+    var zoom by remember(avatarUrl) { mutableStateOf(1f) }
+    var offset by remember(avatarUrl) { mutableStateOf(Offset.Zero) }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+    val entranceScale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.82f,
+        animationSpec = tween(210),
+        label = "profile-photo-expand",
+    )
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            securePolicy = SecureFlagPolicy.SecureOn,
+        ),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .96f))) {
+            Box(Modifier.fillMaxSize().clickable(onClickLabel = "Fechar foto", onClick = onDismiss))
+            BoxWithConstraints(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 64.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val side = minOf(maxWidth, maxHeight, 560.dp)
+                val sidePx = with(LocalDensity.current) { side.toPx() }
+                Box(
+                    Modifier.size(side).graphicsLayer {
+                        scaleX = entranceScale
+                        scaleY = entranceScale
+                    }.clipToBounds()
+                        .pointerInput(avatarUrl, sidePx) {
+                            detectTransformGestures { _, pan, gestureZoom, _ ->
+                                val next = (zoom * gestureZoom).coerceIn(1f, 4f)
+                                val limit = sidePx * (next - 1f) / 2f
+                                offset = if (next == 1f) Offset.Zero else Offset(
+                                    (offset.x + pan.x).coerceIn(-limit, limit),
+                                    (offset.y + pan.y).coerceIn(-limit, limit),
+                                )
+                                zoom = next
+                            }
+                        }
+                        .pointerInput(avatarUrl) {
+                            detectTapGestures(onDoubleTap = {
+                                zoom = if (zoom > 1f) 1f else 2f
+                                offset = Offset.Zero
+                            })
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AsyncImage(
+                        model = avatarUrl,
+                        contentDescription = "Foto ampliada de $displayName",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            scaleX = zoom
+                            scaleY = zoom
+                            translationX = offset.x
+                            translationY = offset.y
+                        },
+                    )
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, "Fechar foto", tint = Color.White)
+                }
+                Text(displayName, color = Color.White, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
         }
     }
