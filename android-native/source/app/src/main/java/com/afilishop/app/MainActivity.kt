@@ -27,6 +27,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.afilishop.app.data.AfiliShopRepository
 import com.afilishop.app.security.StartupSecurityResult
+import com.afilishop.app.security.DeviceSecurityGuard
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.widget.Toast
 import com.afilishop.app.security.createStartupSecurityVerifier
 import com.afilishop.app.ui.AfiliShopApp
 import com.afilishop.app.ui.AfiliShopViewModel
@@ -77,8 +83,9 @@ class MainActivity : ComponentActivity() {
         // Start both expensive paths together. Public Home data can warm in the
         // background, but the UI remains covered until the release integrity
         // verdict is accepted. Auth/session restoration starts only after allow.
-        startupSecurityVerifier.warmUp()
-        appViewModel.preloadPublicContent()
+        // Debug-only builds are kept usable by automated instrumentation.
+        // Preview APKs and release builds must pass the local guard.
+        val localSecurityEnabled = BuildConfig.BUILD_TYPE != "debug"
 
         setContent {
             val startupProgress by appViewModel.startupProgress.collectAsState()
@@ -91,10 +98,41 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(securityAttempt) {
                 securityState = StartupSecurityResult.Checking
+                val localBlock = if (localSecurityEnabled) withContext(Dispatchers.IO) {
+                    DeviceSecurityGuard.blockedReason(this@MainActivity)
+                } else null
+                if (localBlock != null) {
+                    securityState = StartupSecurityResult.Blocked(localBlock)
+                    return@LaunchedEffect
+                }
+                startupSecurityVerifier.warmUp()
                 val result = startupSecurityVerifier.verify()
-                securityState = result
-                if (result is StartupSecurityResult.Allowed) {
+                val finalBlock = if (localSecurityEnabled) withContext(Dispatchers.IO) {
+                    DeviceSecurityGuard.blockedReason(this@MainActivity)
+                } else null
+                securityState = if (finalBlock != null) StartupSecurityResult.Blocked(finalBlock) else result
+                if (securityState is StartupSecurityResult.Allowed) {
+                    appViewModel.preloadPublicContent()
                     appViewModel.start()
+                }
+            }
+
+            // Recheck after returning from settings or enabling a VPN while the app is open.
+            LaunchedEffect(localSecurityEnabled, securityState is StartupSecurityResult.Allowed) {
+                if (!localSecurityEnabled || securityState !is StartupSecurityResult.Allowed) return@LaunchedEffect
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    while (true) {
+                        val reason = withContext(Dispatchers.IO) {
+                            DeviceSecurityGuard.blockedReason(this@MainActivity)
+                        }
+                        if (reason != null) {
+                            securityState = StartupSecurityResult.Blocked(reason)
+                            Toast.makeText(this@MainActivity, reason, Toast.LENGTH_LONG).show()
+                            finishAndRemoveTask()
+                            break
+                        }
+                        delay(2_000)
+                    }
                 }
             }
 
@@ -126,7 +164,7 @@ class MainActivity : ComponentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (securityAllowed) {
                         // Release never composes the app before the server accepts
-                        // the Play Integrity verdict. Debug/preview use an allow-only verifier.
+                        // the Play Integrity verdict. Preview also requires local security checks; debug is for internal tests.
                         AfiliShopApp(
                             viewModel = appViewModel,
                             startupOverlayVisible = splashBarsVisible,
