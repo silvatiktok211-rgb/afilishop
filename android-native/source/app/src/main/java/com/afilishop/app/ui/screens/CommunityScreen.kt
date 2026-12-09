@@ -432,65 +432,36 @@ fun CommunityScreen(
     }
 
     deleteCandidate?.let { target ->
-        AlertDialog(
-            onDismissRequest = {
+        ChatDeletionDialog(
+            conversation = true,
+            busy = deletingId != null,
+            error = deleteError,
+            onDismiss = {
                 if (deletingId == null) {
                     deleteCandidate = null
                     deleteError = null
                 }
             },
-            containerColor = ChatSurfaceSoft,
-            titleContentColor = Color.White,
-            textContentColor = ChatMuted,
-            title = { Text("Excluir conversa?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "A conversa sai da sua lista. Se chegar uma nova mensagem, ela pode aparecer novamente.",
-                    )
-                    Text(
-                        "Registros necessários para segurança, denúncias e moderação podem ser preservados.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    deleteError?.let {
-                        Text(
-                            it,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = deletingId == null,
-                    onClick = {
-                        deletingId = target.id
-                        deleteError = null
-                        scope.launch {
+            onConfirm = {
+                if (deletingId == null) {
+                    deletingId = target.id
+                    deleteError = null
+                    scope.launch {
+                        try {
                             if (repository.hideConversation(target.id)) {
                                 conversations = conversations.filterNot { it.id == target.id }
                                 deleteCandidate = null
                             } else {
                                 deleteError = "Não foi possível excluir a conversa agora. Tente novamente."
                             }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            deleteError = "Não foi possível excluir a conversa agora. Tente novamente."
+                        } finally {
                             deletingId = null
                         }
-                    },
-                ) {
-                    Text(if (deletingId == target.id) "Excluindo…" else "Excluir", color = ChatOrange)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = deletingId == null,
-                    onClick = {
-                        deleteCandidate = null
-                        deleteError = null
-                    },
-                ) {
-                    Text("Cancelar", color = Color.White)
+                    }
                 }
             },
         )

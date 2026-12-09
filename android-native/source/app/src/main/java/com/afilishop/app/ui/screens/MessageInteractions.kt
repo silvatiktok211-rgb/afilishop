@@ -124,44 +124,30 @@ fun MessageInteractions(
         }
     }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { if (!pending) confirmDelete = false },
-        title = { Text("Excluir mensagem?") },
-        text = {
-            Text(
-                "A mensagem deixará de aparecer na conversa. Dados necessários para segurança e moderação podem ser preservados de forma restrita.",
-            )
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !pending,
-                onClick = {
-                    pending = true
-                    error = null
-                    scope.launch {
-                        try {
-                            if (repository.deleteOwnMessage(message.id)) {
-                                confirmDelete = false
-                                onDeleted(message.id)
-                            } else {
-                                error = "Não foi possível excluir a mensagem agora."
-                            }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            error = backendFailureMessage(failure, "mensagem")
-                        } finally {
-                            pending = false
-                        }
+    if (confirmDelete) ChatDeletionDialog(
+        conversation = false,
+        busy = pending,
+        error = error,
+        onDismiss = { if (!pending) confirmDelete = false },
+        onConfirm = {
+            if (!pending) {
+                pending = true
+                error = null
+                scope.launch {
+                    try {
+                        if (repository.deleteOwnMessage(message.id)) {
+                            confirmDelete = false
+                            onDeleted(message.id)
+                        } else error = "Não foi possível excluir a mensagem agora."
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        error = backendFailureMessage(failure, "mensagem")
+                    } finally {
+                        pending = false
                     }
-                },
-            ) { Text("Excluir") }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !pending,
-                onClick = { confirmDelete = false },
-            ) { Text("Cancelar") }
+                }
+            }
         },
     )
 
