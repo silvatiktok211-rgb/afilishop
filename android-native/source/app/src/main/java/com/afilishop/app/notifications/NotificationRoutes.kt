@@ -31,9 +31,17 @@ fun notificationDestination(rawLink: String?): String? {
     return when (first) {
         "produto", "produtos", "product" -> target("product", second, "explore")
         "perfil", "profile" -> target("profile", second, "profile")
-        "video", "videos" -> target("videos", query["v"] ?: second, "videos")
+        "video", "videos" -> {
+            val video = query["v"] ?: query["videoId"] ?: query["video_id"] ?: second
+            val route = target("videos", video, "videos")
+            val comment = query["commentId"] ?: query["comment_id"] ?: query["comment"] ?: query["activityComment"]
+            if (route != null && video != null && comment != null && idPattern.matches(comment))
+                "$route?activityComment=$comment"
+            else route
+        }
         "loja", "store" -> if (second == null) "explore" else second.takeIf { Regex("[a-zA-Z0-9_-]+").matches(it) }?.let { "store/$it" }
-        "mensagem", "mensagens", "conversation" -> target("conversation", second, "community")
+        "mensagem", "mensagens", "conversation" -> target("conversation",
+            second ?: query["conversationId"] ?: query["conversation_id"], "community")
         "comunidade", "community" -> "community"
         "notificacoes", "notifications" -> "notifications"
         "buscar", "busca", "search", "explorar", "explore" -> "explore"
@@ -54,3 +62,26 @@ fun notificationDestination(rawLink: String?): String? {
 
 private fun String.normalized(): String = Normalizer.normalize(lowercase(Locale.ROOT), Normalizer.Form.NFD)
     .replace("\\p{M}+".toRegex(), "")
+
+/** Accept only first-party links and validated structured FCM identifiers. */
+internal fun notificationEventDestination(
+    link: String?, type: String?, videoId: String? = null, commentId: String? = null,
+    conversationId: String? = null,
+): String? {
+    val route = notificationDestination(link)
+    if (type in setOf("message", "new_message")) {
+        if (route?.startsWith("conversation/") == true) return route
+        if (conversationId != null) return notificationDestination("/conversation/$conversationId")
+        return route
+    }
+    if (type in setOf("video_comment", "video_reply")) {
+        val id = route?.takeIf { it.startsWith("videos/") }?.substringAfter("videos/")?.substringBefore('?') ?: videoId
+        if (route?.contains("?activityComment=") == true) return route
+        if (id != null && commentId != null) {
+            val exact = notificationDestination("/videos?v=$id&commentId=$commentId")
+            if (exact?.contains("?activityComment=") == true) return exact
+        }
+        if (id != null) return notificationDestination("/videos?v=$id")?.let { "$it?activityComment=open" }
+    }
+    return route
+}

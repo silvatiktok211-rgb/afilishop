@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.afilishop.app.model.NotificationItem
-import com.afilishop.app.notifications.notificationDestination
+import com.afilishop.app.notifications.notificationEventDestination
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.PushRegistrationCard
 import com.afilishop.app.util.openHttpUrl
@@ -101,13 +101,7 @@ fun NotificationsScreen(
         }
 
         val link = notification.link.orEmpty()
-        if (notification.type == "new_message" && link.startsWith("/mensagens/")) {
-            val conversationId = link.removePrefix("/mensagens/").substringBefore('?').trim('/')
-            if (conversationId.isNotBlank()) onConversation(conversationId)
-            return
-        }
-
-        notificationDestination(link)?.let { route ->
+        notificationEventDestination(link, notification.type)?.let { route ->
             if (route.startsWith("conversation/")) {
                 onConversation(route.removePrefix("conversation/"))
             } else {

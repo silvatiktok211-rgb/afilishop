@@ -69,7 +69,7 @@ import com.afilishop.app.auth.OAuthDeepLink
 import com.afilishop.app.model.shouldPresentAgeGate
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.notifications.AfiliShopMessagingService
-import com.afilishop.app.notifications.notificationDestination
+import com.afilishop.app.notifications.notificationEventDestination
 import com.afilishop.app.ui.components.AfiliBottomBar
 import com.afilishop.app.ui.components.CheckingAgeScreen
 import com.afilishop.app.ui.components.AfiliFloatingActions
@@ -247,12 +247,17 @@ fun AfiliShopApp(
     val deepLinkHost = initialIntent?.data?.host
     val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
     val notificationRoute = remember(initialIntent) {
-        initialIntent
-            ?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_ROUTE)
-            ?.takeIf { it.isNotBlank() }
-            ?: notificationDestination(
-                initialIntent?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_LINK),
-            )
+        val incoming = initialIntent
+        val link = incoming?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_LINK)
+            ?: incoming?.getStringExtra("url") ?: incoming?.getStringExtra("link")
+        val type = incoming?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_TYPE)
+            ?: incoming?.getStringExtra("type")
+        notificationEventDestination(
+            link ?: incoming?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_ROUTE),
+            type, incoming?.getStringExtra("video_id") ?: incoming?.getStringExtra("videoId"),
+            incoming?.getStringExtra("comment_id") ?: incoming?.getStringExtra("commentId"),
+            incoming?.getStringExtra("conversation_id") ?: incoming?.getStringExtra("conversationId"),
+        )
     }
     val isRecoveryLink = rawDeepLink.contains("type=recovery", ignoreCase = true) ||
         deepLinkHost == "reset-password"
@@ -548,7 +553,8 @@ fun AfiliShopApp(
                         startVideoId = videoId,
                         activityComment = entry.arguments?.getString("activityComment"),
                         onLogin = {
-                            pendingPrivateRoute = "videos/$videoId"
+                            val commentId = entry.arguments?.getString("activityComment")
+                            pendingPrivateRoute = "videos/$videoId" + (commentId?.let { "?activityComment=${Uri.encode(it)}" } ?: "")
                             navController.navigate("login")
                         },
                         onOpenVideo = { videoId ->
@@ -1073,8 +1079,9 @@ fun AfiliShopApp(
                         viewModel = viewModel,
                         padding = padding,
                         onDone = {
+                            val destination = pendingPrivateRoute ?: "videos"
                             pendingPrivateRoute = null
-                            navController.navigate("videos") {
+                            navController.navigate(destination) {
                                 popUpTo("login") { inclusive = true }
                                 launchSingleTop = true
                             }

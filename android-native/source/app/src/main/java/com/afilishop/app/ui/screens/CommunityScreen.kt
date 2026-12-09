@@ -116,6 +116,7 @@ import com.afilishop.app.model.NotificationItem
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.net.Uri
+import com.afilishop.app.notifications.notificationEventDestination
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -284,12 +285,7 @@ fun CommunityScreen(
                 items(activity, key = { it.id }) { event ->
                     ActivityInboxRow(event.title, event.body.orEmpty(), event.createdAt, if (event.isRead) 0 else 1, event.activityVideoId()?.let { covers[it] ?: fetchedCovers[it] }) {
                         viewModel.markNotificationRead(event.id)
-                        event.activityVideoId()?.let { id ->
-                            val link = Uri.parse(event.link.orEmpty())
-                            val comment = link.getQueryParameter("commentId") ?: link.getQueryParameter("comment_id") ?: link.getQueryParameter("comment") ?: ""
-                            val suffix = if (event.type == "video_like") "" else "?activityComment=" + Uri.encode(comment.ifEmpty { "open" })
-                            onActivityVideo("videos/" + Uri.encode(id) + suffix)
-                        }
+                        notificationEventDestination(event.link, event.type)?.let(onActivityVideo)
                     }
                 }
             }

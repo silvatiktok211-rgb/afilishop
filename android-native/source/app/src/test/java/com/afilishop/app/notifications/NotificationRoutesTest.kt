@@ -13,6 +13,16 @@ class NotificationRoutesTest {
         assertEquals("settings", notificationDestination("/conta/configuracoes"))
         assertEquals("commercial-account", notificationDestination("/commercial-account"))
     }
+    @Test fun specificNotificationTargetsArePreserved() {
+        val comment = "00000000-0000-0000-0000-000000000002"
+        assertEquals("videos/$id?activityComment=$comment", notificationDestination("/videos?v=$id&commentId=$comment"))
+        assertEquals("videos/$id?activityComment=$comment", notificationDestination("videos/$id?activityComment=$comment"))
+        assertEquals("videos/$id?activityComment=$comment", notificationEventDestination("/videos?v=$id", "video_reply", commentId = comment))
+        assertEquals("videos/$id?activityComment=open", notificationEventDestination("/videos?v=$id", "video_comment"))
+        assertEquals("conversation/$id", notificationEventDestination("/mensagens", "new_message", conversationId = id))
+        assertEquals("conversation/$id", notificationDestination("/mensagens?conversation_id=$id"))
+        assertEquals("videos/$id", notificationDestination("/videos?v=$id&commentId=invalid"))
+    }
     @Test fun externalAndMalformedLinksAreRejected() {
         for (link in listOf("https://evil.example/perfil/$id", "https://afilishop.lovable.app.evil.example/perfil/$id",
             "//evil.example/perfil/$id", "https://user@afilishop.lovable.app/perfil/$id", "/videos?v=missing",

@@ -2328,22 +2328,27 @@ private fun VideoCommentsSheet(
     val discussions = remember(comments, rootById) { comments.groupBy { rootById[it.id] } }
     var threadId by rememberSaveable(videoId) { mutableStateOf<String?>(null) }
     var newest by rememberSaveable(videoId) { mutableStateOf(false) }
-    var openedHighlight by rememberSaveable(videoId, highlight) { mutableStateOf(false) }
-    LaunchedEffect(highlight, byId) {
-        val target = byId[highlight]
-        if (!openedHighlight && target != null) {
-            openedHighlight = true
-            if (rootById[target.id] != target.id) threadId = rootById[target.id]
+    val notificationTarget = byId[highlight]
+    var focusedNotification by rememberSaveable(videoId, highlight) {
+        mutableStateOf(highlight != null && highlight != "open")
+    }
+    LaunchedEffect(focusedNotification, notificationTarget?.id) {
+        if (focusedNotification && notificationTarget != null) {
+            threadId = rootById[notificationTarget.id]?.takeIf { it != notificationTarget.id }
+            replyingTo = notificationTarget
         }
     }
     val thread = byId[threadId]
-    BackHandler(enabled = thread != null) {
+    BackHandler(enabled = thread != null || focusedNotification) {
+        focusedNotification = false
         threadId = null; replyingTo = null; editingComment = null; comment = ""
         keyboardController?.hide()
     }
     var shownLimit by remember(videoId, threadId, newest) { mutableIntStateOf(40) }
-    val visibleComments = remember(discussions, newest, highlight, thread) {
-        if (thread != null) {
+    val visibleComments = remember(discussions, newest, highlight, thread, focusedNotification, notificationTarget) {
+        if (focusedNotification) {
+            listOfNotNull(notificationTarget?.parentId?.let(byId::get), notificationTarget).distinctBy { it.id }
+        } else if (thread != null) {
             listOf(thread) + discussions[thread.id].orEmpty()
                 .filter { it.id != thread.id }
                 .sortedWith(compareByDescending<VideoComment> { it.id == highlight }.thenBy { it.createdAt })
@@ -2392,8 +2397,9 @@ private fun VideoCommentsSheet(
                 .imePadding(),
         ) {
             Box(Modifier.fillMaxWidth().height(54.dp)) {
-                if (thread != null) {
+                if (thread != null || focusedNotification) {
                     IconButton(onClick = {
+                        focusedNotification = false
                         threadId = null
                         replyingTo = null
                         editingComment = null
@@ -2404,12 +2410,12 @@ private fun VideoCommentsSheet(
                     }
                 }
                 Text(
-                    if (thread == null) "Comentários" else "Respostas",
+                    if (focusedNotification) "Comentário" else if (thread == null) "Comentários" else "Respostas",
                     fontSize = 20.sp,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = if (thread == null) 16.dp else 52.dp),
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = if (thread == null && !focusedNotification) 16.dp else 52.dp),
                 )
                 IconButton(
                     onClick = onDismiss,
@@ -2417,11 +2423,31 @@ private fun VideoCommentsSheet(
                 ) { Icon(Icons.Default.Close, "Fechar comentários", tint = Color.White) }
             }
 
+            if (focusedNotification) {
+                TextButton(
+                    onClick = {
+                        focusedNotification = false
+                        threadId = null
+                        replyingTo = null
+                    },
+                    modifier = Modifier.padding(start = 8.dp),
+                ) { Text("Ver todos os comentários", color = Color(0xFFFFA665)) }
+            } else if (highlight == "open") {
+                Text("Notificação antiga sem comentário vinculado.", color = Color(0xFFAAAAAA),
+                    fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
             when {
-                state.isCommentsLoading && comments.isEmpty() -> Box(
+                state.isCommentsLoading && (comments.isEmpty() || focusedNotification && notificationTarget == null) -> Box(
                     Modifier.fillMaxWidth().weight(1f),
                     contentAlignment = Alignment.Center,
                 ) { CircularProgressIndicator() }
+
+                focusedNotification && notificationTarget == null -> Box(
+                    Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Este comentário não está disponível.", color = Color(0xFFAAAAAA))
+                }
 
                 comments.isEmpty() -> Box(
                     Modifier.fillMaxWidth().weight(1f),
@@ -2434,7 +2460,7 @@ private fun VideoCommentsSheet(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (thread == null) item {
+                    if (thread == null && !focusedNotification) item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("Principais" to false, "Mais recentes" to true).forEach { (label, value) ->
                                 val chosen = newest == value
@@ -2449,10 +2475,11 @@ private fun VideoCommentsSheet(
                         }
                     }
                     items(visibleComments.take(shownLimit), key = VideoComment::id) { item ->
-                        if (item.id == highlight) Text("Comentário da notificação", color = Color(0xFFFFA665))
+                        if (item.id == highlight) Text("Comentário da notificação", color = Color(0xFFFFA665), fontSize = 12.sp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .background(if (focusedNotification && item.id == highlight) Color(0xFF302219) else Color.Transparent, RoundedCornerShape(10.dp))
                                 .padding(
                                     start = if (thread != null && item.id != thread.id) 22.dp else 0.dp,
                                     top = 7.dp,

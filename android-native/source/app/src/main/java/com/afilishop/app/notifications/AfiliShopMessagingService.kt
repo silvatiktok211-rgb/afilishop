@@ -31,7 +31,9 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
         val link = data["url"] ?: data["link"]
         val type = data["type"] ?: "admin"
         val tag = data["tag"] ?: message.messageId ?: System.currentTimeMillis().toString()
-        val route = notificationDestination(link)
+        val route = notificationEventDestination(link, type,
+            data["video_id"] ?: data["videoId"], data["comment_id"] ?: data["commentId"],
+            data["conversation_id"] ?: data["conversationId"])
         if (isMutedConversation(type, link) || (conversationNotificationKey(type, route) != null &&
             AfiliMessageAudio.isMuted(this, route.orEmpty().removePrefix("conversation/")))) return
         NativeNotificationPublisher(this).showNotification(title, body, link, route, type, tag)
