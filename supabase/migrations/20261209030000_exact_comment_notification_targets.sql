@@ -13,51 +13,13 @@ BEGIN
   ELSIF route ~ '^/(perfil|profile)/[0-9a-fA-F-]{36}$' THEN
     target := split_part(route, '/', 3)::uuid;
     RETURN EXISTS (SELECT 1 FROM public.profiles_public p WHERE p.id = target);
-  ELSIF route ~ '^/videos[?]v=[0-9a-fA-F-]{36}&commentId=[0-9a-fA-F-]{36}
-    target := regexp_replace(route, '^/(videos[?]v=|videos/|video/)', '')::uuid;
-    RETURN EXISTS (SELECT 1 FROM public.social_videos v WHERE v.id = target AND v.is_active AND NOT v.moderation_disabled);
-  ELSIF route ~ '^/(mensagens|mensagem|conversation)/[0-9a-fA-F-]{36}$' THEN
-    target := split_part(route, '/', 3)::uuid;
-    RETURN EXISTS (SELECT 1 FROM public.conversations c WHERE c.id = target AND (c.user_a = _viewer OR c.user_b = _viewer));
-  ELSIF route ~ '^/(loja|store)/[a-zA-Z0-9_-]+$' THEN
-    slug := split_part(route, '/', 3);
-    RETURN EXISTS (SELECT 1 FROM public.stores s WHERE s.slug = slug AND s.is_active);
-  END IF;
-  RETURN route IN ('/','/home','/videos','/perfil','/profile','/comunidade','/community','/mensagens',
-    '/notificacoes','/notifications','/explorar','/explore','/buscar','/search','/postar','/upload',
-    '/live','/lives','/ao-vivo','/vip','/planos','/dashboard-vip','/conta','/account',
-    '/conta/configuracoes','/account/settings','/conta/perfil','/account/profile','/commercial-account','/conta-comercial');
-EXCEPTION WHEN invalid_text_representation THEN RETURN false;
-END;
-$$;
-REVOKE ALL ON FUNCTION public.notification_route_is_valid(text,uuid) FROM PUBLIC, anon, authenticated;
-
- THEN
+  ELSIF route ~ '^/videos[?]v=[0-9a-fA-F-]{36}&commentId=[0-9a-fA-F-]{36}$' THEN
     target := split_part(split_part(route, '&', 1), '=', 2)::uuid;
     RETURN EXISTS (SELECT 1 FROM public.social_videos v
       WHERE v.id = target AND v.is_active AND NOT v.moderation_disabled)
       AND EXISTS (SELECT 1 FROM public.video_comments c WHERE c.video_id = target
         AND c.id = split_part(route, 'commentId=', 2)::uuid);
-  ELSIF route ~ '^/(videos[?]v=|videos/|video/)[0-9a-fA-F-]{36}
-    target := regexp_replace(route, '^/(videos[?]v=|videos/|video/)', '')::uuid;
-    RETURN EXISTS (SELECT 1 FROM public.social_videos v WHERE v.id = target AND v.is_active AND NOT v.moderation_disabled);
-  ELSIF route ~ '^/(mensagens|mensagem|conversation)/[0-9a-fA-F-]{36}$' THEN
-    target := split_part(route, '/', 3)::uuid;
-    RETURN EXISTS (SELECT 1 FROM public.conversations c WHERE c.id = target AND (c.user_a = _viewer OR c.user_b = _viewer));
-  ELSIF route ~ '^/(loja|store)/[a-zA-Z0-9_-]+$' THEN
-    slug := split_part(route, '/', 3);
-    RETURN EXISTS (SELECT 1 FROM public.stores s WHERE s.slug = slug AND s.is_active);
-  END IF;
-  RETURN route IN ('/','/home','/videos','/perfil','/profile','/comunidade','/community','/mensagens',
-    '/notificacoes','/notifications','/explorar','/explore','/buscar','/search','/postar','/upload',
-    '/live','/lives','/ao-vivo','/vip','/planos','/dashboard-vip','/conta','/account',
-    '/conta/configuracoes','/account/settings','/conta/perfil','/account/profile','/commercial-account','/conta-comercial');
-EXCEPTION WHEN invalid_text_representation THEN RETURN false;
-END;
-$$;
-REVOKE ALL ON FUNCTION public.notification_route_is_valid(text,uuid) FROM PUBLIC, anon, authenticated;
-
- THEN
+  ELSIF route ~ '^/(videos[?]v=|videos/|video/)[0-9a-fA-F-]{36}$' THEN
     target := regexp_replace(route, '^/(videos[?]v=|videos/|video/)', '')::uuid;
     RETURN EXISTS (SELECT 1 FROM public.social_videos v WHERE v.id = target AND v.is_active AND NOT v.moderation_disabled);
   ELSIF route ~ '^/(mensagens|mensagem|conversation)/[0-9a-fA-F-]{36}$' THEN
@@ -143,7 +105,7 @@ EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'Video-comment notification skipped: %', SQLERRM;
   RETURN NEW;
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.notify_on_video_comment() FROM PUBLIC, anon, authenticated;
 NOTIFY pgrst, 'reload schema';
