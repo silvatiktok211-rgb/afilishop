@@ -43,8 +43,7 @@ export async function scanOneVideo(
   if (!job) return "empty";
   let result: { sha256: string; byteLength: number } | null = null;
   try {
-    [...p].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
-  )) throw new Error("invalid_storage_key");
+    if (!(await backend.isCurrentOwnedObject(job))) throw new Error("object_changed");
     const response = await fetchObject(scanObjectUrl(job.object_key), {
       redirect: "error",
       cache: "no-store",
@@ -66,8 +65,7 @@ export async function scanOneVideo(
     }
     const fingerprint = await fingerprintVideo(response.body, maxBytes);
     if (length !== null && Number(length) !== fingerprint.byteLength) throw new Error("length_mismatch");
-    [...p].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
-  )) throw new Error("invalid_storage_key");
+    if (!(await backend.isCurrentOwnedObject(job))) throw new Error("object_changed");
     result = fingerprint;
   } catch {
     // No automatic penalties on storage errors or changing objects.
