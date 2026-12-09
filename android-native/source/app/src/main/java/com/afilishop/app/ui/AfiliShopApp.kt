@@ -253,7 +253,7 @@ fun AfiliShopApp(
         val type = incoming?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_TYPE)
             ?: incoming?.getStringExtra("type")
         notificationEventDestination(
-            link ?: incoming?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_ROUTE),
+            incoming?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_ROUTE) ?: link,
             type, incoming?.getStringExtra("video_id") ?: incoming?.getStringExtra("videoId"),
             incoming?.getStringExtra("comment_id") ?: incoming?.getStringExtra("commentId"),
             incoming?.getStringExtra("conversation_id") ?: incoming?.getStringExtra("conversationId"),
@@ -320,8 +320,9 @@ fun AfiliShopApp(
                     refreshToken = refreshToken,
                     returnedState = authParams["oauth_state"] ?: authParams["state"],
                     onSuccess = {
+                        val destination = pendingPrivateRoute ?: "videos"
                         pendingPrivateRoute = null
-                        navController.navigate("videos") {
+                        navController.navigate(destination) {
                             popUpTo("login") { inclusive = true }
                             launchSingleTop = true
                         }
