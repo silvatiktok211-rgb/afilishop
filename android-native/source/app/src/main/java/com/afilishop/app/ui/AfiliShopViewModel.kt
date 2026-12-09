@@ -1278,6 +1278,23 @@ class AfiliShopViewModel(
         }
     }
 
+    suspend fun isVideoReposted(viewerId: String, videoId: String): Boolean {
+        check(_uiState.value.user?.id == viewerId)
+        val result = repository.isVideoReposted(viewerId, videoId)
+        check(_uiState.value.user?.id == viewerId)
+        return result
+    }
+
+    suspend fun setVideoRepost(viewerId: String, videoId: String, enabled: Boolean): Boolean {
+        check(_uiState.value.user?.id == viewerId)
+        check(ensureSocialFeatures("republicar vídeos"))
+        val confirmed = repository.setVideoRepost(viewerId, videoId, enabled)
+        check(_uiState.value.user?.id == viewerId)
+        return confirmed
+    }
+
+    suspend fun loadProfileReposts(userId: String): List<SocialVideo> = repository.loadProfileReposts(userId)
+
     suspend fun ownSharePublications(viewerId: String): List<SocialVideo> {
         check(_uiState.value.user?.id == viewerId)
         val videos = repository.ownSharePublications(viewerId)

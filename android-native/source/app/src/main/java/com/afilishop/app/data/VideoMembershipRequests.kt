@@ -25,9 +25,9 @@ internal class VideoMembershipRequests(
     private val refreshSession: (suspend (String?) -> Result<AuthSession>)? = null,
 ) {
     suspend fun set(table: String, userId: String, videoId: String, enabled: Boolean, accessToken: String): Boolean {
-        require(table == "video_likes" || table == "video_saves")
+        require(table in setOf("video_likes", "video_saves", "video_reposts"))
         require(userId.isNotBlank() && videoId.isNotBlank() && accessToken.isNotBlank())
-        val action = if (table == "video_likes") "a curtida" else "o salvamento"
+        val action = when (table) { "video_likes" -> "a curtida"; "video_reposts" -> "a republicação"; else -> "o salvamento" }
         var currentToken = accessToken
         suspend fun authorized(request: suspend (String?) -> HttpResponse): HttpResponse {
             val refresh = refreshSession ?: return request(currentToken)

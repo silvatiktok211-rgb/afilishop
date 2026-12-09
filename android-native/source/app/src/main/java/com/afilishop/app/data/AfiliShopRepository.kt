@@ -1089,6 +1089,33 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
     suspend fun loadSavedVideos(userId: String, limit: Int = Int.MAX_VALUE): List<SocialVideo> =
         loadSavedVideosSnapshot(userId, limit).orEmpty()
 
+    suspend fun isVideoReposted(userId: String, videoId: String): Boolean {
+        check(session?.user?.id == userId)
+        return getTable<VideoLikeRow>("video_reposts", mapOf(
+            "select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1",
+        )).isNotEmpty()
+    }
+
+    suspend fun setVideoRepost(userId: String, videoId: String, enabled: Boolean): Boolean {
+        check(configured && session?.user?.id == userId)
+        return videoMembershipRequests.set("video_reposts", userId, videoId, enabled, requireNotNull(session).accessToken)
+    }
+
+    suspend fun loadProfileReposts(userId: String): List<SocialVideo> {
+        check(configured && userId.isNotBlank())
+        val ids = getTable<VideoLikeRow>("video_reposts", mapOf(
+            "select" to "video_id", "user_id" to "eq.$userId", "order" to "created_at.desc,video_id.asc", "limit" to "200",
+        )).map(VideoLikeRow::videoId).distinct()
+        if (ids.isEmpty()) return emptyList()
+        val videos = ids.chunked(50).flatMap { batch ->
+            getTable<SocialVideo>("social_videos", mapOf(
+                "select" to "id,user_id,video_url,thumbnail_url,description,is_active,views_count,created_at",
+                "id" to "in.(${batch.joinToString(",")})", "is_active" to "eq.true", "limit" to batch.size.toString(),
+            ))
+        }.filter { it.isActive }.associateBy(SocialVideo::id)
+        return ids.mapNotNull(videos::get)
+    }
+
     suspend fun loadProfileProducts(userId: String, limit: Int = 30): List<Product> {
         if (!configured || userId.isBlank()) return emptyList()
         return getPublicTable<Product>("products", mapOf(

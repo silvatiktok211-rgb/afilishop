@@ -77,6 +77,15 @@ internal fun VideoShareSheet(
     var note by remember(video.id) { mutableStateOf("") }
     var sending by remember(viewerId, video.id) { mutableStateOf(false) }
     var notice by remember(viewerId, video.id) { mutableStateOf<String?>(null) }
+    var reposted by remember(viewerId, video.id) { mutableStateOf<Boolean?>(null) }
+    var repostBusy by remember(viewerId, video.id) { mutableStateOf(false) }
+    LaunchedEffect(viewerId, video.id) {
+        if (viewerId != null && !isOwner) {
+            try { reposted = viewModel.isVideoReposted(viewerId, video.id) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { reposted = null }
+        }
+    }
     LaunchedEffect(viewerId, query, retry) {
         rows = emptyList(); offset = 0; more = false; listError = false
         if (viewerId == null) { loading = false; return@LaunchedEffect }
@@ -241,7 +250,27 @@ internal fun VideoShareSheet(
             HorizontalDivider(color = Color.White.copy(alpha = .12f))
             Text("Mais ações", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ShareOption(Icons.Default.Repeat, "Republicar", enabled = false, comingSoon = true) {}
+                if (!isOwner) {
+                    ShareOption(Icons.Default.Repeat,
+                        if (reposted == true) "Remover republicação" else "Republicar",
+                        tint = if (reposted == true) ShareOrange else Color.White,
+                        enabled = !sending && !repostBusy) {
+                        if (viewerId == null) { onLogin() }
+                        else if (viewModel.requestAgeVerification("republicar vídeos")) {
+                            repostBusy = true
+                            scope.launch {
+                                try {
+                                    val previous = reposted ?: viewModel.isVideoReposted(viewerId, video.id)
+                                    val confirmed = viewModel.setVideoRepost(viewerId, video.id, !previous)
+                                    reposted = confirmed
+                                    notice = if (confirmed) "Vídeo republicado no seu perfil." else "Republicação removida."
+                                } catch (cancelled: CancellationException) { throw cancelled }
+                                catch (_: Exception) { notice = "Não foi possível atualizar a republicação. Tente novamente." }
+                                finally { repostBusy = false }
+                            }
+                        }
+                    }
+                }
                 ShareOption(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                     if (saved) "Remover salvo" else "Favoritos", enabled = !sending && !savePending, onClick = onSave)
                 ShareOption(Icons.Default.VideoCall, "Dueto", enabled = false, comingSoon = true) {}

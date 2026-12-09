@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -138,7 +139,7 @@ import java.util.Locale
 private val ProfileOrange = Color(0xFFFF6A00)
 private val ProfileGold = Color(0xFFFFB000)
 private val ProfileDarkColors = com.afilishop.app.ui.theme.AfiliRouteDarkColors
-private enum class ProfileTab { VIDEOS, PRODUCTS }
+private enum class ProfileTab { VIDEOS, REPOSTS, PRODUCTS }
 
 /** A tiny sample of the displayed media, enlarged with filtering for blur on every Android version. */
 private fun sampleCoverReflection(drawable: Drawable): Bitmap {
@@ -253,6 +254,20 @@ fun ProfileScreen(
         mutableStateOf(profile?.bio.orEmpty())
     }
     var selectedTab by rememberSaveable(profileUserId) { mutableStateOf(ProfileTab.VIDEOS) }
+    var reposts by remember(profileUserId, state.user?.id) { mutableStateOf<List<SocialVideo>>(emptyList()) }
+    var repostsLoading by remember(profileUserId, state.user?.id) { mutableStateOf(true) }
+    var repostsError by remember(profileUserId, state.user?.id) { mutableStateOf(false) }
+    var repostsRetry by remember(profileUserId, state.user?.id) { mutableStateOf(0) }
+    LaunchedEffect(profileUserId, state.user?.id, selectedTab, repostsRetry) {
+        val id = profileUserId ?: return@LaunchedEffect
+        if (selectedTab != ProfileTab.REPOSTS) return@LaunchedEffect
+        repostsLoading = true
+        repostsError = false
+        try { reposts = viewModel.loadProfileReposts(id) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { repostsError = true; reposts = emptyList() }
+        finally { repostsLoading = false }
+    }
     var menuExpanded by rememberSaveable(profileUserId) { mutableStateOf(false) }
     var socialList by rememberSaveable(profileUserId) { mutableStateOf<Boolean?>(null) }
     socialList?.let { followers ->
@@ -730,6 +745,13 @@ fun ProfileScreen(
                             onClick = { selectedTab = ProfileTab.VIDEOS },
                         )
                         ProfileTabButton(
+                            selected = selectedTab == ProfileTab.REPOSTS,
+                            label = "Republicados",
+                            icon = Icons.Default.Repeat,
+                            modifier = Modifier.weight(1f),
+                            onClick = { selectedTab = ProfileTab.REPOSTS },
+                        )
+                        ProfileTabButton(
                             selected = selectedTab == ProfileTab.PRODUCTS,
                             label = "Produtos",
                             icon = Icons.Default.ShoppingBag,
@@ -741,9 +763,31 @@ fun ProfileScreen(
 
                 val selectedContentIsEmpty = when (selectedTab) {
                     ProfileTab.VIDEOS -> profileVideos.isEmpty()
+                    ProfileTab.REPOSTS -> reposts.isEmpty()
                     ProfileTab.PRODUCTS -> profileProducts.isEmpty()
                 }
-                if (state.isProfileLoading && selectedContentIsEmpty) {
+                if (selectedTab == ProfileTab.REPOSTS) {
+                    when {
+                        repostsLoading -> items(3, span = { GridItemSpan(2) }) {
+                            ProfileLoadingCard(Modifier.fillMaxWidth().aspectRatio(4f / 5f))
+                        }
+                        repostsError -> item(span = { GridItemSpan(maxLineSpan) }) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Não foi possível carregar as republicações.", color = Color.White)
+                                TextButton(onClick = { repostsRetry++ }) { Text("Tentar novamente", color = ProfileOrange) }
+                            }
+                        }
+                        reposts.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+                            EmptyProfileSection(
+                                text = if (isOwn) "Você ainda não republicou vídeos." else "Nenhum vídeo republicado.",
+                                actionLabel = null, onAction = {},
+                            )
+                        }
+                        else -> items(reposts, key = { "repost-${it.id}" }, span = { GridItemSpan(2) }) { video ->
+                            ProfileVideoCard(video) { video.userId?.let { onVideo(it, video.id) } }
+                        }
+                    }
+                } else if (state.isProfileLoading && selectedContentIsEmpty) {
                     if (selectedTab == ProfileTab.VIDEOS) {
                         items(3) {
                             ProfileLoadingCard(
