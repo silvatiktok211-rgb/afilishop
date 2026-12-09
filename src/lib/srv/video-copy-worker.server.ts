@@ -22,7 +22,8 @@ const maxBytes = 50 * 1024 * 1024;
 export function scanObjectUrl(key: string): string {
   const parts = key.split("/");
   if (!key || key.length > 1024 || parts.some(p =>
-    !p || p === "." || p === ".." || /[\\\\\u0000-\u001f\u007f]/.test(p)
+    !p || p === "." || p === ".." || p.includes(String.fromCharCode(92)) ||
+    [...p].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
   )) throw new Error("invalid_storage_key");
   return origin + "/storage/v1/object/public/videos/" +
     parts.map(p => encodeURIComponent(p)).join("/");
@@ -42,7 +43,8 @@ export async function scanOneVideo(
   if (!job) return "empty";
   let result: { sha256: string; byteLength: number } | null = null;
   try {
-    if (!(await backend.isCurrentOwnedObject(job))) throw new Error("object_changed");
+    [...p].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
+  )) throw new Error("invalid_storage_key");
     const response = await fetchObject(scanObjectUrl(job.object_key), {
       redirect: "error",
       cache: "no-store",
@@ -58,13 +60,14 @@ export async function scanOneVideo(
       throw new Error("invalid_video_response");
     }
     const length = response.headers.get("content-length");
-    if (length !== null && (!/^\\d+$/.test(length) || Number(length) > maxBytes || Number(length) < 1)) {
+    if (length !== null && (!/^[0-9]+$/.test(length) || Number(length) > maxBytes || Number(length) < 1)) {
       await response.body.cancel().catch(() => {});
       throw new Error("invalid_video_length");
     }
     const fingerprint = await fingerprintVideo(response.body, maxBytes);
     if (length !== null && Number(length) !== fingerprint.byteLength) throw new Error("length_mismatch");
-    if (!(await backend.isCurrentOwnedObject(job))) throw new Error("object_changed");
+    [...p].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
+  )) throw new Error("invalid_storage_key");
     result = fingerprint;
   } catch {
     // No automatic penalties on storage errors or changing objects.
