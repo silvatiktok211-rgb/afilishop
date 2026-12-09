@@ -1,0 +1,9 @@
+# AfiliShop Trust Engine — phase 1 (observation only)
+
+Use the official Lovable database, after qualified views and organic viral discovery. The migration is additive. It does not alter existing RPCs, historical counts, or the current viral ranking. An authenticated account already has a permanent UUID; this migration also assigns a private sequential numeric identifier on its first eligible observation. It is not a credential or a device identity. Never expose it to clients.
+
+The 24h observation uses qualified events linked to server-issued playback attempts. It measures estimated overlap, minute peaks, and repeated pairs of accounts viewing at least three different videos in the same minute buckets. Large groups are omitted from pair comparisons to bound cost. These are uncertain signals: shared interests, buffering, multiple devices, and normal activity can produce them. A new account or an account with fewer than eight qualified events gets no risk score. A high score only suggests review; no automated block, quarantine, or change of counts occurs.
+
+Install migration with authorized SQL editor, then run supabase/sql/verify_video_account_trust.sql. Confirm that both jobs succeed, check EXPLAIN and runtime on representative data, and run permission checks before considering a second-phase hold mechanism. Thresholds are provisional. No installation/device attestation, admin UI, cross-device session binding, or manual-hold enforcement is delivered by this phase. No IMEI, MAC, IP or phone collection. Account deletion cascades trust state; expired observations are cleared while the private number persists for the account lifetime.
+
+Rollback observation: use SELECT cron.unschedule('afilishop-trust-observe'); in SQL editor. The viral job is independent; do not unschedule it. Do not delete historical view events.
