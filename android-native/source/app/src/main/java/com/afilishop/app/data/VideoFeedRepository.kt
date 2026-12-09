@@ -108,13 +108,13 @@ class VideoFeedRepository(context: Context) {
     private val promotionRepository = VideoPromotionRepository(appContext)
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
-    // Optional additive relation: once the old backend reports it unavailable,
-    // avoid repeating the compatibility probe during normal feed refreshes.
-    @Volatile private var safetyRelationUnavailable = false
+    // A schema cache reload or deployment can restore the optional relation.
+    // Never permanently suppress labels after an older schema responds once.
+    @Volatile private var safetyRelationRetryAt = 0L
     private suspend fun readVideoRows(request: suspend (String) -> List<SocialVideo>?): List<SocialVideo>? {
-        if (!safetyRelationUnavailable) {
+        if (android.os.SystemClock.elapsedRealtime() >= safetyRelationRetryAt) {
             request(SAFETY_VIDEO_SELECT)?.let { return it }
-            safetyRelationUnavailable = true
+            safetyRelationRetryAt = android.os.SystemClock.elapsedRealtime() + 60_000L
         }
         return request(FULL_VIDEO_SELECT) ?: request(LEGACY_VIDEO_SELECT)
     }
@@ -212,7 +212,20 @@ class VideoFeedRepository(context: Context) {
         } else null
         val videos = (primary?.videos.orEmpty() + fallback?.videos.orEmpty()).filter { it.isActive }.distinctBy { it.id }
         val creators = (fallback?.creators.orEmpty() + primary?.creators.orEmpty()).distinctBy { it.id }.take(12)
-        val hydrated = attachCachedProducts(attachRemoteRelations(videos))
+        // The semantic API may still return the previous response schema.
+        // Refresh visible rows in a single authenticated batch; preserve ranking.
+        val verified = if (primary?.videos.isNullOrEmpty()) videos else {
+            val ids = videos.map { it.id }.filter {
+                runCatching { java.util.UUID.fromString(it).toString() == it.lowercase() }.getOrDefault(false)
+            }
+            if (ids.isEmpty()) emptyList() else {
+                val currentRows = ids.chunked(40).flatMap { batch ->
+                    searchVisibleVideos(viewer, mapOf("id" to "in.(${batch.joinToString(",")})"), batch.size)
+                }.associateBy { it.id }
+                videos.mapNotNull { row -> currentRows[row.id] }
+            }
+        }
+        val hydrated = attachCachedProducts(attachRemoteRelations(verified))
         if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         return VideoTopicSearchResult(hydrated, creators, primary?.semantic == true)
     }
@@ -408,7 +421,8 @@ class VideoFeedRepository(context: Context) {
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
                 url.parameters.append("limit", ids.size.coerceIn(1,100).toString())
             }
-            if (response.status.value !in 200..299) return null
+            if (response.status.value == 400 && select != LEGACY_VIDEO_SELECT) return null
+            if (response.status.value !in 200..299) error("Publicações indisponíveis (HTTP ${response.status.value}).")
             return response.body()
         }
         val videos = readVideoRows(::request).orEmpty()
