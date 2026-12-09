@@ -8,7 +8,7 @@ import { VideoFeedItem, type SocialVideo } from "@/components/social/VideoFeedIt
 import { CommentsSheet } from "@/components/social/CommentsSheet";
 import { VideoTopBar, type FeedTab } from "@/components/social/VideoTopBar";
 import { VideoSearchPanel } from "@/components/social/VideoSearchPanel";
-import { searchVideoTopics } from "@/lib/srv/video-search.functions";
+import { indexPendingVideoSearch, searchVideoTopics } from "@/lib/srv/video-search.functions";
 import { normalizeVideoQuery, type VideoCreatorResult } from "@/lib/video-search";
 import { Crown, Film, Home, Loader2, Plus, Settings2, User as UserIcon } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -67,6 +67,7 @@ const PAGE_SIZE = 5; // Carregar 5 vídeos de cada vez
 function VideosFeed() {
   const navigate = useNavigate();
   const runVideoSearch = useServerFn(searchVideoTopics);
+  const runPendingVideoIndex = useServerFn(indexPendingVideoSearch);
   const { v: sharedVideoId } = Route.useSearch();
   const { user } = useAuth();
   const path = useRouterState({ select: (state) => state.location.pathname });
@@ -94,10 +95,20 @@ function VideosFeed() {
   const containerRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
   const lastLoadRef = useRef(0);
+  const indexRequestedRef = useRef(false);
 
   useEffect(() => {
     localStorage.setItem(AUTOSCROLL_KEY, autoScroll ? "1" : "0");
   }, [autoScroll]);
+
+  useEffect(() => {
+    if (!user || indexRequestedRef.current) return;
+    indexRequestedRef.current = true;
+    void runPendingVideoIndex().catch((error) => {
+      console.warn("Falha na indexação automática de vídeos:", error);
+      // A busca textual continua disponível quando a indexação estiver indisponível.
+    });
+  }, [user, runPendingVideoIndex]);
 
   // Carregar vídeos iniciais
   useEffect(() => {

@@ -279,7 +279,7 @@ function PostarPage() {
         try {
           await indexVideoForSearch({ data: { videoId: insertedVideo.id } });
         } catch {
-          // A próxima pesquisa indexa o vídeo automaticamente; a publicação não falha por isso.
+          // O feed tenta indexar novamente em segundo plano; a publicação não falha por isso.
         }
       }
 

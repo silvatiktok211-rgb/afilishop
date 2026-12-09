@@ -16,6 +16,15 @@ export const searchVideoTopics = createServerFn({ method: "POST" })
     return searchVideosByMeaning(supabaseAdmin, context.supabase, query);
   });
 
+export const indexPendingVideoSearch = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .handler(async () => {
+    const { indexPendingVideos } = await import("./video-search.server");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const indexed = await indexPendingVideos(supabaseAdmin, 12);
+    return { ok: true, indexed };
+  });
+
 export const indexVideoForSearch = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ videoId: z.string().uuid() }).parse(input))
