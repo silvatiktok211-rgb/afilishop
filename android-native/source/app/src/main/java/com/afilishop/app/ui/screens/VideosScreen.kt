@@ -4,15 +4,12 @@ import com.afilishop.app.model.socialInteractionAllowed
 
 import android.app.Activity
 import android.app.ActivityManager
-import android.app.PictureInPictureParams
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.util.Rational
 import android.view.LayoutInflater
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -618,6 +615,7 @@ private fun VideoFeedContent(
             viewModel.loadVideoComments(startVideoId)
         }
     }
+    var floatingVideo by remember(state.user?.id, creatorUserId, startVideoId) { mutableStateOf<FloatingFeedVideo?>(null) }
     var cleanScreen by rememberSaveable { mutableStateOf(false) }
     var autoScrollEnabled by rememberSaveable { mutableStateOf(false) }
     var zoomedVideoId by remember { mutableStateOf<String?>(null) }
@@ -919,7 +917,16 @@ private fun VideoFeedContent(
                 video = video,
                 showFeedHeader = onBack == null,
                 viewModel = viewModel,
-                isActive = pagerState.currentPage == page,
+                isActive = pagerState.currentPage == page && floatingVideo?.video?.id != video.id,
+                muteForFloatingVideo = floatingVideo != null,
+                onPopOut = { position, speed ->
+                    floatingVideo = FloatingFeedVideo(video, position, speed)
+                    zoomedVideoId = null
+                    pagerScope.launch {
+                        val next = latestPages.indices.firstOrNull { it > page && latestPages[it] is FeedPage.Video }
+                        if (next != null) pagerState.animateScrollToPage(next)
+                    }
+                },
                 isLeaving = pagerState.isScrollInProgress && pagerState.targetPage != page && pagerState.settledPage == page,
                 recommendationReason = if (video.id == startVideoId) "Aberto a partir da sua seleção" else recommendationEngine.explain(video.id),
                 onLocalPlayback = { watchedMs, durationMs ->
@@ -1062,6 +1069,14 @@ private fun VideoFeedContent(
             )
         }
 
+        floatingVideo?.let { floating ->
+            FloatingVideoOnlyPlayer(
+                floating = floating,
+                foreground = appInForeground,
+                onClose = { floatingVideo = null },
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 88.dp),
+            )
+        }
         if (pagerState.currentPage == pages.lastIndex && creatorUserId == null && topicQuery == null && !cleanScreen) {
             if (loadingMore) {
                 CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).size(22.dp),
@@ -1162,6 +1177,8 @@ private fun VideoFeedItem(
     viewModel: AfiliShopViewModel,
     isActive: Boolean,
     isAppForeground: Boolean,
+    muteForFloatingVideo: Boolean,
+    onPopOut: (Long, Float) -> Unit,
     onZoomChanged: (Boolean) -> Unit,
     cleanScreen: Boolean,
     autoScrollEnabled: Boolean,
@@ -1292,7 +1309,6 @@ private fun VideoFeedItem(
     var showProductCard by remember(video.id) { mutableStateOf(false) }
     var playbackError by remember(video.id) { mutableStateOf(false) }
     var backgroundAudioEnabled by remember(video.id) { mutableStateOf(false) }
-    var pictureInPicturePlayback by remember(video.id) { mutableStateOf(false) }
     var captionsAvailable by remember(video.id) { mutableStateOf(false) }
     var captionsEnabled by remember(video.id) { mutableStateOf(false) }
     var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
@@ -1322,18 +1338,11 @@ private fun VideoFeedItem(
         } else {
             player.pause()
             mediaZoom = MediaZoom()
-            pictureInPicturePlayback = false
         }
     }
-    LaunchedEffect(paused, isActive, isAppForeground, backgroundAudioEnabled, pictureInPicturePlayback, timelineScrubbing) {
-        val canPlayOutsideForeground = backgroundAudioEnabled || pictureInPicturePlayback
-        if (isActive && !paused && !timelineScrubbing && (isAppForeground || canPlayOutsideForeground)) player.play() else player.pause()
-    }
-    LaunchedEffect(isAppForeground) {
-        if (isAppForeground) {
-            delay(180)
-            if (context.findActivity()?.isInPictureInPictureMode != true) pictureInPicturePlayback = false
-        }
+    LaunchedEffect(muteForFloatingVideo) { player.volume = if (muteForFloatingVideo) 0f else 1f }
+    LaunchedEffect(paused, isActive, isAppForeground, backgroundAudioEnabled, timelineScrubbing) {
+        if (isActive && !paused && !timelineScrubbing && (isAppForeground || backgroundAudioEnabled)) player.play() else player.pause()
     }
     LaunchedEffect(autoScrollEnabled, photoAlbum) {
         player.repeatMode = if (autoScrollEnabled && photoAlbum == null) ExoPlayer.REPEAT_MODE_OFF else ExoPlayer.REPEAT_MODE_ONE
@@ -1660,20 +1669,12 @@ private fun VideoFeedItem(
             },
             onPictureInPicture = {
                 showActions = false
-                val activity = context.findActivity()
-                if (activity == null) {
-                    infoMessage = "Picture-in-picture não está disponível neste aparelho."
+                if (photoAlbum != null || playbackError) {
+                    infoMessage = "O pop-out está disponível para vídeos."
                 } else {
-                    val entered = runCatching {
-                        pictureInPicturePlayback = true
-                        activity.enterPictureInPictureMode(
-                            PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16)).build(),
-                        )
-                    }.getOrDefault(false)
-                    if (!entered) {
-                        pictureInPicturePlayback = false
-                        infoMessage = "Não foi possível abrir o vídeo em picture-in-picture."
-                    }
+                    val position = player.currentPosition.coerceAtLeast(0L)
+                    player.pause()
+                    onPopOut(position, player.playbackParameters.speed)
                 }
             },
             onBackgroundAudioChange = { backgroundAudioEnabled = it },
@@ -2178,7 +2179,7 @@ private fun VideoFeedItem(
         }
         // Topmost, narrow hit area above the bottom navigation: seek gestures
         // never go through to the pause/like layer under the video.
-        if (photoAlbum == null && isActive && isAppForeground && !playbackError && !cleanScreen && !pictureInPicturePlayback) {
+        if (photoAlbum == null && isActive && isAppForeground && !playbackError && !cleanScreen) {
             FeedPlaybackTimeline(
                 player = player,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
@@ -2188,10 +2189,66 @@ private fun VideoFeedItem(
     }
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
+private data class FloatingFeedVideo(val video: SocialVideo, val position: Long, val speed: Float)
+
+/** Only the video surface is floating; the rest of the feed stays full size. */
+@Composable
+private fun FloatingVideoOnlyPlayer(
+    floating: FloatingFeedVideo,
+    foreground: Boolean,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val player = remember(floating) {
+        val source = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(25_000)
+            .setUserAgent("AfiliShop-Android")
+        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(source))
+            .build().apply {
+                setMediaItem(MediaItem.fromUri(floating.video.videoUrl))
+                seekTo(floating.position)
+                setPlaybackSpeed(floating.speed)
+                repeatMode = ExoPlayer.REPEAT_MODE_ONE
+                prepare()
+            }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    LaunchedEffect(player, foreground) { if (foreground) player.play() else player.pause() }
+    var controls by remember(floating) { mutableStateOf(false) }
+    LaunchedEffect(controls) { if (controls) { delay(3_000); controls = false } }
+    BackHandler { onClose() }
+    Box(modifier.width(126.dp).aspectRatio(9f / 16f)
+        .clip(RoundedCornerShape(12.dp)).background(Color.Black)
+        .clipToBounds()) {
+        AndroidView(
+            factory = {
+                (LayoutInflater.from(it).inflate(R.layout.view_video_feed_player, null) as AfiliVideoPlayerView).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    this.player = player
+                    isClickable = false
+                    isFocusable = false
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            update = { it.player = player },
+        )
+        Box(Modifier.fillMaxSize().pointerInput(floating) {
+            detectTapGestures(onTap = { controls = !controls }, onLongPress = { controls = true })
+        })
+        if (controls) {
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.align(Alignment.TopEnd).size(36.dp)
+                    .background(Color.Black.copy(alpha = .6f), CircleShape),
+            ) { Icon(Icons.Default.Close, "Fechar vídeo flutuante", tint = Color.White) }
+        }
+    }
 }
 
 private fun Context.shouldPrefetchAdjacentVideo(): Boolean {
