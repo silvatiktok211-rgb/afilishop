@@ -1,6 +1,15 @@
 package com.afilishop.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -76,6 +85,88 @@ internal fun InboxHeader(
                     Icon(Icons.Default.MoreHoriz, "Mais opções", tint = Color.White, modifier = Modifier.size(26.dp))
                 }
                 optionsMenu()
+            }
+        }
+    }
+}
+
+/** Compact status popover, anchored to the activity indicator in InboxHeader. */
+@Composable
+internal fun InboxActivityStatusMenu(
+    expanded: Boolean,
+    activityStatus: Boolean?,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onSelect: (Boolean) -> Unit,
+) {
+    val green = Color(0xFF19E6A0)
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.width(216.dp),
+        offset = DpOffset(0.dp, 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        containerColor = Color(0xFF191C21),
+        tonalElevation = 0.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.dp, Color(0xFF363A40)),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp).selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf(true, false).forEachIndexed { index, active ->
+                val selected = activityStatus == active
+                if (index > 0) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        color = Color(0xFF45494F),
+                        thickness = 0.75.dp,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (!selected) Color.Transparent
+                            else if (active) Color(0xFF1B332F)
+                            else Color(0xFF30343B)
+                        )
+                        .selectable(selected = selected, enabled = enabled, role = Role.RadioButton) {
+                            onSelect(active)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                        if (active) {
+                            Box(Modifier.size(11.dp).clip(CircleShape).background(green))
+                        } else {
+                            Icon(Icons.Default.VisibilityOff, contentDescription = null,
+                                tint = Color(0xFFE2E5EA), modifier = Modifier.size(22.dp))
+                        }
+                    }
+                    Text(
+                        text = if (active) "Ativo" else "Ocultar status",
+                        modifier = Modifier.weight(1f),
+                        color = if (enabled) Color.White else Color(0xFF888C93),
+                        fontSize = 16.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                        if (selected) {
+                            Box(
+                                Modifier.size(22.dp).clip(CircleShape)
+                                    .background(if (active) Color(0xFF079B64) else Color(0xFF606A76)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null,
+                                    tint = Color.White, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
     }

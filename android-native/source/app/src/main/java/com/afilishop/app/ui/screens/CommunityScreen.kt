@@ -311,7 +311,8 @@ fun CommunityScreen(
     var quickActions by remember { mutableStateOf(false) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var showOptions by remember { mutableStateOf(false) }
-    var showStatus by remember { mutableStateOf(false) }
+    var showStatus by remember(userId) { mutableStateOf(false) }
+    var statusSaving by remember(userId) { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val settings = remember(context) { AccountSettingsRepository(context) }
@@ -506,17 +507,30 @@ fun CommunityScreen(
                 onStatus = { showStatus = true },
                 onOptions = { showOptions = true },
                 statusMenu = {
-                    DropdownMenu(expanded = showStatus, onDismissRequest = { showStatus = false }) {
-                        listOf(true to "Ativo", false to "Ocultar status").forEach { (enabled, label) ->
-                            DropdownMenuItem(text = { Text(label + if (activityStatus == enabled) " ✓" else "") }, onClick = {
-                                showStatus = false
+                    InboxActivityStatusMenu(
+                        expanded = showStatus,
+                        activityStatus = activityStatus,
+                        enabled = !statusSaving,
+                        onDismiss = { showStatus = false },
+                        onSelect = { enabled ->
+                            showStatus = false
+                            if (!statusSaving && activityStatus != enabled) {
+                                statusSaving = true
                                 scope.launch {
-                                    if (settings.setActivityStatus(enabled)) activityStatus = enabled
-                                    else snackbar.showSnackbar("Não foi possível alterar seu status.")
+                                    try {
+                                        if (settings.setActivityStatus(enabled)) activityStatus = enabled
+                                        else snackbar.showSnackbar("Não foi possível alterar seu status.")
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        snackbar.showSnackbar("Não foi possível alterar seu status.")
+                                    } finally {
+                                        statusSaving = false
+                                    }
                                 }
-                            })
-                        }
-                    }
+                            }
+                        },
+                    )
                 },
                 optionsMenu = {
                     DropdownMenu(expanded = showOptions, onDismissRequest = { showOptions = false }) {
