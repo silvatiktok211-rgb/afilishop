@@ -463,7 +463,7 @@ private fun ConversationContent(
                         conversation = conversation?.copy(moderationLocked = true)
                         messages = emptyList()
                     }
-                    snackbarHostState.showSnackbar(if (failure is com.afilishop.app.data.ChatAttachmentFailure) failure.message.orEmpty() else backendFailureMessage(failure, "mensagem"))
+                    scope.launch { snackbarHostState.showSnackbar(if (failure is com.afilishop.app.data.ChatAttachmentFailure) failure.message.orEmpty() else backendFailureMessage(failure, "anexo")) }
                 }
             } finally {
                 cleanup()
@@ -476,7 +476,7 @@ private fun ConversationContent(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
-            val mime = context.contentResolver.getType(uri).orEmpty().ifBlank { "image/jpeg" }
+            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty().ifBlank { "image/jpeg" }
             val type = if (mime.startsWith("video/")) "video" else "image"
             val ext = extensionForMime(mime, if (type == "video") "mp4" else "jpg")
             sendAttachment(uri, mime, type, ext)
@@ -526,7 +526,8 @@ private fun ConversationContent(
         runCatching {
             val captures = File(context.cacheDir, "captures").apply { mkdirs() }
             val file = File(captures, "chat-audio-" + System.currentTimeMillis() + ".m4a")
-            val activeRecorder = newChatRecorder(context, file)
+            val activeRecorder = try { newChatRecorder(context, file) }
+            catch (failure: Exception) { file.delete(); throw failure }
             recordingFile = file
             recorder = activeRecorder
             recording = true
@@ -551,7 +552,7 @@ private fun ConversationContent(
         val active = recorder
         val file = recordingFile
         val stopped = runCatching {
-            active?.stop()
+            requireNotNull(active).stop()
             true
         }.getOrDefault(false)
         runCatching { active?.release() }
@@ -1866,8 +1867,19 @@ private fun ChatAttachmentPreview(
     }
 
     var signedUrl by remember(value) { mutableStateOf<String?>(null) }
-    LaunchedEffect(value) {
-        signedUrl = value?.let { repository.signedMediaUrl(it) }
+    var mediaLoading by remember(value) { mutableStateOf(true) }
+    var mediaRetry by remember(value) { mutableIntStateOf(0) }
+    LaunchedEffect(value, mediaRetry) {
+        mediaLoading = true
+        try { signedUrl = value?.let { repository.signedMediaUrl(it) } }
+        finally { mediaLoading = false }
+    }
+    if (!mediaLoading && signedUrl == null) {
+        Column(Modifier.widthIn(max = 215.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Anexo indisponível", fontSize = 13.sp)
+            TextButton(onClick = { mediaRetry++ }) { Text("Tentar novamente") }
+        }
+        return
     }
 
     when (type) {
@@ -2050,15 +2062,20 @@ private fun newChatRecorder(context: Context, file: File): MediaRecorder {
     } else {
         MediaRecorder()
     }
-    recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-    recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-    recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-    recorder.setAudioEncodingBitRate(96_000)
-    recorder.setAudioSamplingRate(44_100)
-    recorder.setOutputFile(file.absolutePath)
-    recorder.prepare()
-    recorder.start()
-    return recorder
+    try {
+        recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+        recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+        recorder.setAudioEncodingBitRate(96_000)
+        recorder.setAudioSamplingRate(44_100)
+        recorder.setOutputFile(file.absolutePath)
+        recorder.prepare()
+        recorder.start()
+        return recorder
+    } catch (failure: Exception) {
+        runCatching { recorder.release() }
+        throw failure
+    }
 }
 
 private fun extensionForMime(mime: String, fallback: String): String {

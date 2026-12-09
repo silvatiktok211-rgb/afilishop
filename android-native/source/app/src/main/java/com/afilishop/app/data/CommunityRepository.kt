@@ -1203,7 +1203,8 @@ class CommunityRepository(context: Context) {
                 val failure = BackendFailure.http(status, "anexo", detail)
                 if (status == 413 || failure.code == "Payload too large") throw ChatAttachmentFailure(tooLarge)
                 if (status == 404 || failure.code == "NoSuchBucket") throw ChatAttachmentFailure("O armazenamento de mensagens está indisponível. Avise o suporte.")
-                if (status == 403 || failure.code == "42501") throw ChatAttachmentFailure("O servidor não autorizou o envio deste arquivo.")
+                if (status == 401 || status == 403 || failure.code == "42501") throw ChatAttachmentFailure("O servidor não autorizou o envio deste arquivo. Confira sua sessão e as permissões do chat.")
+                if (status == 415 || failure.code == "InvalidMimeType") throw ChatAttachmentFailure("O formato deste arquivo não é aceito pelo armazenamento do chat.")
                 throw failure
             }
             try {
@@ -1234,12 +1235,14 @@ class CommunityRepository(context: Context) {
 
     suspend fun signedMediaUrl(path: String): String? {
         if (!configured || path.isBlank()) return null
-        val session = sessionStore.read() ?: return null
+        sessionStore.read() ?: return null
         return runCatching {
-            val response = client.post("$supabaseUrl/storage/v1/object/sign/chat-media/$path") {
-                commonHeaders(session.accessToken)
-                header("Content-Type", "application/json")
-                setBody(mapOf("expiresIn" to 3600))
+            val response = authorizedRequest { token ->
+                client.post("$supabaseUrl/storage/v1/object/sign/chat-media/$path") {
+                    commonHeaders(requireNotNull(token))
+                    header("Content-Type", "application/json")
+                    setBody(mapOf("expiresIn" to 3600))
+                }
             }
             if (response.status.value !in 200..299) return@runCatching null
             val raw = response.bodyAsText()
@@ -1247,9 +1250,14 @@ class CommunityRepository(context: Context) {
             val signed = node["signedURL"]?.jsonPrimitive?.contentOrNull
                 ?: node["signedUrl"]?.jsonPrimitive?.contentOrNull
                 ?: return@runCatching null
-            if (signed.startsWith("http://") || signed.startsWith("https://")) signed
-            else "$supabaseUrl$signed"
-        }.getOrNull()
+            when {
+                signed.startsWith("$supabaseUrl/storage/v1/") -> signed
+                signed.startsWith("/storage/v1/") -> "$supabaseUrl$signed"
+                signed.startsWith("/object/sign/") -> "$supabaseUrl/storage/v1$signed"
+                signed.startsWith("object/sign/") -> "$supabaseUrl/storage/v1/$signed"
+                else -> null
+            }
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
     }
 
     suspend fun isUserBlocked(targetUserId: String): Boolean {
