@@ -13,7 +13,7 @@ export type QueueIO = {
   claim(): Promise<LeasedReviewJob | null>;
   reserve(job: LeasedReviewJob, index: number): Promise<Reservation>;
   finish(job: LeasedReviewJob, outcome: Outcome, candidate?: Candidate): Promise<boolean>;
-  extractVerifiedFrames(job: LeasedReviewJob): Promise<Uint8Array[]>;
+  extractVerifiedFrames(job: LeasedReviewJob): Promise<Uint8Array[] | { frames: Uint8Array[]; photoCount: number }>;
   verifiedSyntheticOrigin(job: LeasedReviewJob): Promise<boolean>;
   inspect?: typeof inspectFrame;
 };
@@ -31,11 +31,18 @@ export async function runOneSecondaryJob(io: QueueIO) {
   if (!validJob(job)) return finish("manual_review");
   let frames: Uint8Array[];
   let proven: boolean;
+  let expected = job.frame_count as number;
   try {
-    frames = await io.extractVerifiedFrames(job);
+    const batch = await io.extractVerifiedFrames(job);
+    if (Array.isArray(batch)) frames = batch;
+    else {
+      if (!Number.isInteger(batch.photoCount) || batch.photoCount < 1 || batch.photoCount > 35) throw Error("invalid_photo_count");
+      expected = Math.min(job.frame_count, batch.photoCount);
+      frames = batch.frames;
+    }
     proven = await io.verifiedSyntheticOrigin(job);
   } catch { return finish("retry_before_inference"); }
-  if (frames.length!==job.frame_count || frames.some(f=>!(f instanceof Uint8Array) ||
+  if (frames.length!==expected || frames.some(f=>!(f instanceof Uint8Array) ||
       f.length<4 || f.length>512000 || f[0]!==255 || f[1]!==216 ||
       f[f.length-2]!==255 || f[f.length-1]!==217)) return finish("retry_before_inference");
   const results: Finding[] = [];
