@@ -22,7 +22,7 @@ type Media = { url: string; kind: "video" | "image" };
 type Config = { serviceKey: string; storageOrigin: string; aiAccount: string; aiToken: string };
 
 export function mediaSources(row: Row): Media[] {
-  if (!UUID.test(row.id) || !UUID.test(row.user_id) || !row.is_active || row.moderation_disabled) throw Error("unavailable_video");
+  if (!UUID.test(row.id) || !UUID.test(row.user_id) || row.is_active !== true || row.moderation_disabled !== false) throw Error("unavailable_video");
   const u = new URL(row.video_url);
   if (u.username || u.password || u.hash || u.protocol !== "https:") throw Error("invalid_media_url");
   let key: string;
@@ -96,7 +96,17 @@ async function decode(bytes: Uint8Array, kind: Media["kind"], count: number): Pr
     const file=join(dir,"input");
     await writeFile(file,bytes,{mode:0o600});
     // Local files only; no remote protocols, stdin, or user shell arguments.
-    const common=["-v","error","-protocol_whitelist","file,pipe","-max_alloc","134217728"];
+    // Restrict demuxers as well as protocols: an uploaded playlist must not
+    // make FFmpeg read arbitrary files or remote URLs.
+    const ascii=(start:number,end:number)=>Buffer.from(bytes.subarray(start,end)).toString("ascii");
+    const format=kind==="image"
+      ? (bytes[0]===255&&bytes[1]===216 ? "jpeg_pipe"
+        : ascii(1,4)==="PNG"&&bytes[0]===137 ? "png_pipe"
+        : ascii(0,4)==="RIFF"&&ascii(8,12)==="WEBP" ? "webp_pipe" : "")
+      : (ascii(4,8)==="ftyp" ? "mov"
+        : bytes[0]===0x1a&&bytes[1]===0x45&&bytes[2]===0xdf&&bytes[3]===0xa3 ? "matroska" : "");
+    if(!format)throw Error("unsupported_media_format");
+    const common=["-v","error","-protocol_whitelist","file,pipe","-max_alloc","134217728","-f",format];
     const times: number[]=[];
     if(kind==="image")times.push(0);
     else {
@@ -137,7 +147,8 @@ export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
   async function load(id:string){
     const r=await row(id), sources=mediaSources(r), bytes:Uint8Array[]=[];
     let remaining=MAX_BYTES;
-    for(const s of sources){const b=await download(s,remaining,cfg,fetcher);remaining-=b.length;bytes.push(b);}
+    const deadline=Date.now()+180_000;
+    for(const s of sources){if(Date.now()>deadline)throw Error("media_fetch_deadline");const b=await download(s,remaining,cfg,fetcher);remaining-=b.length;bytes.push(b);}
     return {r,sources,bytes,digest:assetDigest(bytes)};
   }
   return {
@@ -166,7 +177,8 @@ export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
             : await decode(a.bytes[0],a.sources[0].kind,job.frame_count);
           const current=await row(job.video_id);
           if(current.video_url!==a.r.video_url||!current.is_active||current.moderation_disabled)throw Error("asset_changed");
-          return frames;
+          const photoCount=a.sources.length>1?a.sources.length-1:a.sources[0].kind==="image"?1:0;
+          return photoCount?{frames,photoCount}:frames;
         },
         // Visual model suspicion alone can never establish AI provenance.
         verifiedSyntheticOrigin:async()=>false,
