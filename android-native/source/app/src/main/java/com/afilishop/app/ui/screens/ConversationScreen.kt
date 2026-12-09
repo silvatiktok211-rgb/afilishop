@@ -676,8 +676,7 @@ private fun ConversationContent(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // Presence must never block the chat's first frame.
             launch { repository.touchLastSeen() }
-            repository.markOpened(activeViewerId, conversationId)
-
+ 
             messagesLoadFailed = false
             messagesLoadError = null
             loading = messages.isEmpty()

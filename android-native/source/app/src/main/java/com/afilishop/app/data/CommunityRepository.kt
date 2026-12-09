@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -182,6 +184,17 @@ class ChatSendRejected(message: String) : Exception(message)
 class CommunityRepository(context: Context) {
     companion object {
         private val conversationCache = ConcurrentHashMap<String, CommunityConversation>()
+        // Account-scoped confirmed snapshots survive navigation and repository recreation.
+        // Never replace a confirmed read with a stale denormalized unread_a/unread_b.
+        private val confirmedUnread = ConcurrentHashMap<String, Pair<String?, Int>>()
+        private val inboxUnreadMutex = Mutex()
+
+        private fun withConfirmedUnread(viewer: String, row: CommunityConversation): CommunityConversation {
+            if (row.moderationLocked) return row.copy(unread = 0)
+            val known = confirmedUnread[cacheKey(viewer, row.id)]
+            return if (known != null && known.first == row.lastMessageAt)
+                row.copy(unread = known.second) else row
+        }
         private val messageCache = ConcurrentHashMap<String, List<CommunityMessage>>()
         private val chatProfileCache = ConcurrentHashMap<String, CommunityProfile>()
         private val chatProfileCachedAt = ConcurrentHashMap<String, Long>()
@@ -196,7 +209,7 @@ class CommunityRepository(context: Context) {
 
         fun cachedConversation(viewerId: String?, conversationId: String): CommunityConversation? {
             if (viewerId.isNullOrBlank() || conversationId.isBlank()) return null
-            return conversationCache[cacheKey(viewerId, conversationId)]
+            return conversationCache[cacheKey(viewerId, conversationId)]?.let { withConfirmedUnread(viewerId, it) }
         }
 
         fun cachedConversations(viewerId: String?): List<CommunityConversation> {
@@ -205,6 +218,7 @@ class CommunityRepository(context: Context) {
             return conversationCache
                 .filterKeys { it.startsWith(prefix) }
                 .values
+                .map { withConfirmedUnread(viewerId, it) }
                 .sortedWith(
                     compareByDescending<CommunityConversation> { it.pinned }
                         .thenByDescending { it.lastMessageAt.orEmpty() },
@@ -232,11 +246,12 @@ class CommunityRepository(context: Context) {
         }
 
         private fun putConversation(viewerId: String, conversation: CommunityConversation) {
-            conversationCache[cacheKey(viewerId, conversation.id)] = conversation
+            conversationCache[cacheKey(viewerId, conversation.id)] = withConfirmedUnread(viewerId, conversation)
         }
 
         private fun removeConversation(viewerId: String, conversationId: String) {
             conversationCache.remove(cacheKey(viewerId, conversationId))
+            confirmedUnread.remove(cacheKey(viewerId, conversationId))
             messageCache.remove(cacheKey(viewerId, conversationId))
         }
 
@@ -412,7 +427,7 @@ class CommunityRepository(context: Context) {
             otherProfile = profiles[otherId],
             moderationLocked = row.moderationLocked,
         )
-    }.sortedWith(
+    }.map { withConfirmedUnread(userId, it) }.sortedWith(
         compareByDescending<CommunityConversation> { it.pinned }
             .thenByDescending { it.lastMessageAt.orEmpty() },
     ).also { conversations ->
@@ -642,8 +657,12 @@ class CommunityRepository(context: Context) {
     }
 
     /** Count actual unread incoming messages rather than stale conversation counters. */
-    private suspend fun reconcileInboxUnread(viewerId: String, conversations: List<CommunityConversation>): List<CommunityConversation> {
+    private suspend fun reconcileInboxUnread(viewerId: String, conversations: List<CommunityConversation>): List<CommunityConversation> =
+        inboxUnreadMutex.withLock { reconcileInboxUnreadLocked(viewerId, conversations) }
+
+    private suspend fun reconcileInboxUnreadLocked(viewerId: String, conversations: List<CommunityConversation>): List<CommunityConversation> {
         if (conversations.isEmpty()) return conversations
+        fun lastConfirmed() = conversations.map { withConfirmedUnread(viewerId, it) }
         val counts = mutableMapOf<String, Int>()
         try {
             for (batch in conversations.map { it.id }.distinct().chunked(40)) {
@@ -663,20 +682,23 @@ class CommunityRepository(context: Context) {
                             afterId?.let { url.parameters.append("id", "gt.$it") }
                         }
                     }
-                    if (response.status.value !in 200..299) return conversations
+                    if (response.status.value !in 200..299) return lastConfirmed()
                     val page = response.body<List<UnreadMessageId>>()
                     for (row in page) row.conversationId?.let { id -> counts[id] = (counts[id] ?: 0) + 1 }
                     val last = page.lastOrNull()?.id ?: break
-                    if (last == afterId) return conversations
+                    if (last == afterId) return lastConfirmed()
                     afterId = last
                     if (page.size < 500) break
                 }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { return conversations }
+        catch (_: Exception) { return lastConfirmed() }
         if (currentUserId() != viewerId) return emptyList()
-        return conversations.map { it.copy(unread = counts[it.id] ?: 0) }
-            .also { rows -> rows.forEach { putConversation(viewerId, it) } }
+        return conversations.map { row ->
+            val count = if (row.moderationLocked) 0 else counts[row.id] ?: 0
+            confirmedUnread[cacheKey(viewerId, row.id)] = row.lastMessageAt to count
+            row.copy(unread = count)
+        }.also { rows -> rows.forEach { putConversation(viewerId, it) } }
     }
 
     suspend fun loadConversations(): List<CommunityConversation> {
@@ -1442,10 +1464,10 @@ class CommunityRepository(context: Context) {
             kotlinx.serialization.json.JsonObject(mapOf("_kind" to kotlinx.serialization.json.JsonPrimitive("message"),
                 "_id" to kotlinx.serialization.json.JsonPrimitive(id), "_liked" to kotlinx.serialization.json.JsonPrimitive(liked)))).single()
 
-    fun markOpened(viewerId: String?, conversationId: String) {
-        if (viewerId == null) return
+    private fun markOpened(viewerId: String, conversationId: String, snapshot: CommunityConversation?) {
         val key = cacheKey(viewerId, conversationId)
-        conversationCache.computeIfPresent(key) { _, row -> row.copy(unread = 0) }
+        if (snapshot != null) confirmedUnread[key] = snapshot.lastMessageAt to 0
+        conversationCache.computeIfPresent(key) { _, row -> withConfirmedUnread(viewerId, row) }
     }
 
     /** Only acknowledge records received by this authenticated recipient.
@@ -1478,10 +1500,11 @@ class CommunityRepository(context: Context) {
         } catch (_: Exception) { emptyList() }
     }
 
-    suspend fun markRead(conversationId: String): Boolean {
-        if (!configured || conversationId.isBlank()) return false
-        val session = sessionStore.read() ?: return false
-        val userId = session.user?.id ?: return false
+    suspend fun markRead(conversationId: String): Boolean = inboxUnreadMutex.withLock {
+        if (!configured || conversationId.isBlank()) return@withLock false
+        val session = sessionStore.read() ?: return@withLock false
+        val userId = session.user?.id ?: return@withLock false
+        val snapshot = cachedConversation(userId, conversationId)
         val ok = try {
             val response = authorizedRequest { token ->
                 client.post("$supabaseUrl/rest/v1/rpc/mark_conversation_read") {
@@ -1493,8 +1516,8 @@ class CommunityRepository(context: Context) {
             response.status.value in 200..299
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { false }
-        if (ok && currentUserId() == userId) markOpened(userId, conversationId)
-        return ok && currentUserId() == userId
+        if (ok && currentUserId() == userId) markOpened(userId, conversationId, snapshot)
+        ok && currentUserId() == userId
     }
 
     fun close() {

@@ -327,7 +327,9 @@ fun CommunityScreen(
     DisposableEffect(repository) { onDispose { repository.close() } }
 
     LaunchedEffect(lifecycleOwner, userId, refreshRequest) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        // Reconcile on every actual return from a chat, not while its exit/entry
+        // transition leaves the inbox briefly STARTED behind another screen.
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             launch { repository.touchLastSeen() }
 
             // The account-scoped cache can become available while navigation is opening.
@@ -381,7 +383,7 @@ fun CommunityScreen(
         it.status == "pending" && it.requestedBy != null && it.requestedBy != userId
     }
     val unreadConversations = inboxConversations.filter {
-        it.unread > 0
+        it.unread > 0 && !it.moderationLocked
     }
     val starredConversations = inboxConversations.filter { it.pinned || it.id in favorites }
     val source = when (selectedTab) {
@@ -524,7 +526,8 @@ fun CommunityScreen(
                                 val confirmed = mutableSetOf<String>()
                                 for (target in unreadConversations) if (repository.markRead(target.id)) confirmed.add(target.id)
                                 conversations = conversations.map { if (it.id in confirmed) it.copy(unread = 0) else it }
-                                viewModel.markAllNotificationsRead()
+                                conversations = repository.loadConversations()
+                                if (confirmed.size < unreadConversations.size) snackbar.showSnackbar("Algumas conversas não puderam ser marcadas como lidas.")
                             }
                         })
                         DropdownMenuItem(text = { Text("Configurações de mensagens") }, onClick = { showOptions = false; onActivityVideo("settings") })
@@ -546,11 +549,11 @@ fun CommunityScreen(
                         focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = InboxTokens.SelectedText),
                 )
             }
-            CommunityFilters(selectedTab, inboxConversations.size, unreadConversations.size, requests.size) { selectedTab = it }
+            CommunityFilters(selectedTab, 0, unreadConversations.size, requests.size) { selectedTab = it }
             val unreadActivity = activity.count { !it.isRead }
             val unreadSystem = systemEvents.count { !it.isRead }
-            val showActivity = query.isBlank() && (selectedTab == CommunityTab.ALL || selectedTab == CommunityTab.UNREAD && unreadActivity > 0)
-            val showSystem = query.isBlank() && (selectedTab == CommunityTab.ALL || selectedTab == CommunityTab.UNREAD && unreadSystem > 0)
+            val showActivity = query.isBlank() && selectedTab == CommunityTab.ALL
+            val showSystem = query.isBlank() && selectedTab == CommunityTab.ALL
             val showSupport = query.isBlank() && selectedTab == CommunityTab.ALL
             val starred = filtered.filter { it.pinned || it.id in favorites }
             val others = filtered.filterNot { it.pinned || it.id in favorites }
@@ -595,8 +598,7 @@ fun CommunityScreen(
                                     conversation = conversation, currentUserId = userId,
                                     requestMode = selectedTab == CommunityTab.REQUESTS, accepting = acceptingId == conversation.id,
                                     onOpen = {
-                                        conversations = conversations.map { if (it.id == conversation.id) it.copy(unread = 0) else it }
-                                        repository.markOpened(userId, conversation.id)
+                                        // Let the foreground chat confirm the actual read first.
                                         onConversation(conversation.id)
                                     },
                                     onAccept = {
