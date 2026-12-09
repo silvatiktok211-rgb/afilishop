@@ -1,7 +1,6 @@
 package com.afilishop.app.media
 
 import android.content.Context
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -17,6 +16,11 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.afilishop.app.model.PhotoAlbum
 import kotlin.math.roundToInt
 
@@ -51,144 +55,122 @@ object PublishMediaComposer {
         val sources = if (isImage) photoUris.ifEmpty { listOf(sourceUri) } else listOf(sourceUri)
         require(!isImage || sources.size in 1..PhotoAlbum.MAX_PHOTOS)
         val audioUrl = reusedAudioVideoUrl?.takeIf { it.isNotBlank() }
-        val sourceSize = if (isImage) null else runCatching {
-            context.contentResolver.openAssetFileDescriptor(sourceUri, "r")
-                ?.use { descriptor -> descriptor.length.takeIf { it >= 0 } }
-        }.getOrNull()
-        val shouldCompress = !isImage && (sourceSize == null || sourceSize > COMPRESSION_TRIGGER_BYTES)
-        val videoBitrate = if (shouldCompress) cameraVideoExportBitrate(videoDurationMs(context, sourceUri)) else null
-        val videoPresentation = videoBitrate?.let {
-            scaledPresentation(context, sourceUri, cameraVideoExportShortSide(it))
-        }
-
-        val output = File(
-            context.cacheDir,
-            "afilishop_publish_${System.currentTimeMillis()}.mp4",
-        ).apply { if (exists()) delete() }
-
-        val visualItems = sources.map { uri ->
-            val item = if (isImage) {
-                MediaItem.Builder().setUri(uri).setImageDurationMs(PhotoAlbum.PHOTO_DURATION_MS).build()
-            } else MediaItem.fromUri(uri)
-            EditedMediaItem.Builder(item).apply {
-                if (isImage) {
-                    setFrameRate(30)
-                    setEffects(Effects(emptyList(), listOf(
-                        Presentation.createForWidthAndHeight(720, 1280, Presentation.LAYOUT_SCALE_TO_FIT),
-                    )))
-                } else if (videoPresentation != null) {
-                    setEffects(Effects(emptyList(), listOf(videoPresentation)))
-                }
-                if (audioUrl != null || isImage) setRemoveAudio(true)
-            }
-            .build()
-        }
+        val output = File(context.cacheDir, "afilishop_publish_${UUID.randomUUID()}.mp4")
         var finished = false
+        var transformer: Transformer? = null
+        val scope = CoroutineScope(Dispatchers.Main.immediate)
 
-        val transformerBuilder = Transformer.Builder(context)
-            .setVideoMimeType(MimeTypes.VIDEO_H264)
-            .setAudioMimeType(MimeTypes.AUDIO_AAC)
-        if (shouldCompress || isImage) {
-            transformerBuilder.setEncoderFactory(
-                DefaultEncoderFactory.Builder(context)
-                    .setRequestedVideoEncoderSettings(
-                        VideoEncoderSettings.Builder()
-                            .setBitrate(if (isImage) PHOTO_COMPATIBILITY_BITRATE else requireNotNull(videoBitrate))
-                            .build(),
-                    )
-                    .build(),
-            )
-        }
-
-        val transformer = transformerBuilder
-            .addListener(
-                object : Transformer.Listener {
-                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                        if (finished) return
-                        finished = true
-                        onResult(Result.success(Uri.fromFile(output)))
-                    }
-
-                    override fun onError(
-                        composition: Composition,
-                        exportResult: ExportResult,
-                        exportException: ExportException,
-                    ) {
-                        if (finished) return
-                        finished = true
-                        runCatching { output.delete() }
-                        onResult(Result.failure(exportException))
-                    }
-                },
-            )
-            .build()
-
-        runCatching {
-            val visualSequence = EditedMediaItemSequence(visualItems)
-            if (audioUrl == null) {
-                transformer.start(Composition.Builder(visualSequence).build(), output.absolutePath)
-            } else {
-                val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(audioUrl))
-                    .setRemoveVideo(true)
-                    .build()
-                val audioSequence = EditedMediaItemSequence(listOf(audioItem), true)
-                val composition = Composition.Builder(visualSequence, audioSequence).build()
-                transformer.start(composition, output.absolutePath)
-            }
-        }.onFailure { error ->
-            if (finished) return@onFailure
+        fun fail(error: Throwable) {
+            if (finished) return
             finished = true
             runCatching { output.delete() }
             onResult(Result.failure(error))
         }
+
+        fun export(info: VideoCompressionProbe.Info, plan: SmartVideoCompression.Plan?, retried: Boolean) {
+            if (finished) return
+            runCatching {
+                if (output.exists() && !output.delete()) error("Não foi possível limpar o arquivo temporário.")
+                val presentation = plan?.let { scaledPresentation(info, it.shortSide) }
+                val visualItems = sources.map { uri ->
+                    val item = if (isImage) {
+                        MediaItem.Builder().setUri(uri).setImageDurationMs(PhotoAlbum.PHOTO_DURATION_MS).build()
+                    } else MediaItem.fromUri(uri)
+                    EditedMediaItem.Builder(item).apply {
+                        if (isImage) {
+                            setFrameRate(30)
+                            setEffects(Effects(emptyList(), listOf(
+                                Presentation.createForWidthAndHeight(720, 1280, Presentation.LAYOUT_SCALE_TO_FIT),
+                            )))
+                        } else if (presentation != null) {
+                            setEffects(Effects(emptyList(), listOf(presentation)))
+                        }
+                        if (audioUrl != null || isImage) setRemoveAudio(true)
+                    }.build()
+                }
+                val builder = Transformer.Builder(context)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                val bitrate = if (isImage) PHOTO_COMPATIBILITY_BITRATE else plan?.bitrate
+                if (bitrate != null) builder.setEncoderFactory(
+                    DefaultEncoderFactory.Builder(context)
+                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
+                        .build(),
+                )
+                val current = builder.addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        if (finished) return
+                        val size = output.length()
+                        if (!isImage && size > SmartVideoCompression.MAX_BYTES && !retried) {
+                            val base = plan ?: SmartVideoCompression.plan(
+                                info.durationMs, info.shortSide, info.fps, info.complexity)
+                            // Post rather than starting a new export inside the encoder callback.
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                export(info, SmartVideoCompression.retry(base, size), true)
+                            }
+                            return
+                        }
+                        if (size <= 0L || size > SmartVideoCompression.MAX_BYTES) {
+                            fail(IllegalArgumentException("Não foi possível preparar um arquivo de até 40 MB. Tente um vídeo mais curto."))
+                            return
+                        }
+                        finished = true
+                        onResult(Result.success(Uri.fromFile(output)))
+                    }
+
+                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                        fail(exportException)
+                    }
+                }).build()
+                transformer = current
+                val visualSequence = EditedMediaItemSequence(visualItems)
+                val composition = if (audioUrl == null) {
+                    Composition.Builder(visualSequence).build()
+                } else {
+                    val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(audioUrl)).setRemoveVideo(true).build()
+                    Composition.Builder(visualSequence, EditedMediaItemSequence(listOf(audioItem), true)).build()
+                }
+                current.start(composition, output.absolutePath)
+            }.onFailure { fail(it) }
+        }
+
+        val analysis = scope.launch {
+            val (info, compress) = withContext(Dispatchers.IO) {
+                if (isImage) VideoCompressionProbe.Info() to false
+                else {
+                    val size = runCatching {
+                        context.contentResolver.openAssetFileDescriptor(sourceUri, "r")
+                            ?.use { it.length.takeIf { n -> n >= 0 } }
+                    }.getOrNull()
+                    val needsCompression = size == null || size > COMPRESSION_TRIGGER_BYTES
+                    VideoCompressionProbe.read(context, sourceUri, needsCompression) to needsCompression
+                }
+            }
+            if (finished) return@launch
+            val plan = if (compress || (!isImage && (info.shortSide ?: 0) > 1080))
+                SmartVideoCompression.plan(info.durationMs, info.shortSide, info.fps, info.complexity)
+            else null
+            export(info, plan, false)
+        }
         return {
             if (!finished) {
                 finished = true
-                transformer.cancel()
+                analysis.cancel()
+                transformer?.cancel()
                 output.delete()
             }
         }
     }
 
-    private fun videoDurationMs(context: Context, uri: Uri): Long? = runCatching {
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(context, uri)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-        } finally {
-            retriever.release()
-        }
-    }.getOrNull()
-
-    private fun scaledPresentation(context: Context, uri: Uri, targetShortSide: Int): Presentation? {
-        val dimensions = runCatching {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, uri)
-                val width = retriever
-                    .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                    ?.toIntOrNull()
-                val height = retriever
-                    .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                    ?.toIntOrNull()
-                if (width == null || height == null || width <= 0 || height <= 0) null
-                else width to height
-            } finally {
-                retriever.release()
-            }
-        }.getOrNull() ?: return null
-
-        val (width, height) = dimensions
+    private fun scaledPresentation(info: VideoCompressionProbe.Info, targetShortSide: Int): Presentation? {
+        val width = info.width ?: return null
+        val height = info.height ?: return null
         val shortSide = minOf(width, height)
         if (shortSide <= targetShortSide) return null
-
-        val scale = targetShortSide.toFloat() / shortSide.toFloat()
-        val targetWidth = even((width * scale).roundToInt())
-        val targetHeight = even((height * scale).roundToInt())
-
+        val scale = targetShortSide.toDouble() / shortSide
         return Presentation.createForWidthAndHeight(
-            targetWidth,
-            targetHeight,
+            even((width * scale).roundToInt()),
+            even((height * scale).roundToInt()),
             Presentation.LAYOUT_SCALE_TO_FIT,
         )
     }

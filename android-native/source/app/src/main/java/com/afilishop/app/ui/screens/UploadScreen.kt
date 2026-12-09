@@ -1050,7 +1050,7 @@ fun UploadScreen(
                             }
                         }.onFailure {
                             processingMedia = false
-                            localMessage = "Não foi possível preparar esta mídia. Tente outro vídeo, foto ou som."
+                            localMessage = if (it is IllegalArgumentException && it.message?.contains("40 MB") == true) it.message else "Não foi possível preparar esta mídia. Tente outro vídeo, foto ou som."
                         }
                     }
                 },
