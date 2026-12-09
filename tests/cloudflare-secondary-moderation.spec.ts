@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { planSecondaryReview, inspectFrame, proposeDecision, MODEL } from "../src/lib/srv/cloudflare-secondary-moderation.server.ts";
+const normal = { primary: "approved" as const, credibleReports: 0, credibleSevereReport: false,
+  confirmedRecentViolations: false, contextualRisk: false, syntheticOriginSuspected: false,
+  auditSample: false, reviewedSameVersion: false, newMaterialEvidence: false };
+const env = { CLOUDFLARE_ACCOUNT_ID: "a".repeat(32), CLOUDFLARE_API_TOKEN: "mock-token" };
+const frame = new Uint8Array([255,216,255,217]);
+test("ordinary approved posts spend nothing; risk selects a bounded sample", () => {
+  assert.equal(planSecondaryReview(normal).frames, 0);
+  assert.equal(planSecondaryReview({...normal, contextualRisk:true}).frames, 3);
+  assert.equal(planSecondaryReview({...normal, credibleSevereReport:true}).frames, 5);
+  assert.equal(planSecondaryReview({...normal, primary:"unchecked"}).frames, 5);
+});
+test("rejected and already reviewed assets do not repeat requests without evidence", () => {
+  assert.equal(planSecondaryReview({...normal, primary:"rejected", credibleSevereReport:true}).frames, 0);
+  assert.equal(planSecondaryReview({...normal, reviewedSameVersion:true, contextualRisk:true}).frames, 0);
+  assert.equal(planSecondaryReview({...normal, reviewedSameVersion:true, newMaterialEvidence:true, credibleSevereReport:true}).frames, 5);
+});
+test("no budget no API request", async () => {
+  const result = await inspectFrame(frame, "asset:version:frame", async()=>false, env, async()=>{throw Error("unexpected network")});
+  assert.deepEqual(result, {status:"unavailable",reason:"budget_or_duplicate"});
+});
+test("vision request uses tested model, bounded output, byte array and reservation", async () => {
+  const result = await inspectFrame(frame,"asset:version:frame",async(n,day,key)=>{
+    assert.equal(n,25); assert.match(day,/^\d{4}-\d{2}-\d{2}$/); assert.equal(key,"asset:version:frame"); return true;
+  },env,async(url,init)=>{
+    assert.ok(String(url).endsWith(MODEL)); assert.equal(init?.redirect,"error");
+    assert.equal(new Headers(init?.headers).get("authorization"),"Bearer mock-token");
+    const body=JSON.parse(String(init?.body)); assert.deepEqual(body.image,[255,216,255,217]); assert.equal(body.max_tokens,100);
+    return Response.json({success:true,result:{response:JSON.stringify({category:"mature_theme",synthetic_suspicion:false})}});
+  });
+  assert.deepEqual(result,{status:"ok",finding:{category:"mature_theme",synthetic_suspicion:false}});
+});
+test("visual AI suspicion never produces confirmed label",()=>{
+  const d=proposeDecision([{status:"ok",finding:{category:"none",synthetic_suspicion:true}}],false);
+  assert.deepEqual(d.labels,[]); assert.equal(d.needsReview,true);
+  assert.deepEqual(proposeDecision([{status:"ok",finding:{category:"none",synthetic_suspicion:false}}],true).labels,["ai_generated"]);
+});
+test("mature and prohibited findings propose restriction or review, never enforce it",()=>{
+  const d=proposeDecision([{status:"ok",finding:{category:"mature_theme",synthetic_suspicion:false}},{status:"ok",finding:{category:"prohibited",synthetic_suspicion:false}}],false);
+  assert.deepEqual(d.labels,["age_18"]); assert.equal(d.suggestTemporaryHide,true); assert.equal(d.needsReview,true);
+});
+test("quota errors and invalid JSON require review",async()=>{
+  const r=await inspectFrame(frame,"asset:version:frame",async()=>true,env,async()=>new Response("",{status:429}));
+  assert.equal(r.status,"unavailable"); assert.equal(proposeDecision([r],false).needsReview,true);
+  const malformed=await inspectFrame(frame,"asset:version:other",async()=>true,env,async()=>Response.json({success:true,result:{response:"Safe"}}));
+  assert.equal(malformed.status,"unavailable");
+});
