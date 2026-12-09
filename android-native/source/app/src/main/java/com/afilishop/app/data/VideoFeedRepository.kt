@@ -108,6 +108,17 @@ class VideoFeedRepository(context: Context) {
     private val promotionRepository = VideoPromotionRepository(appContext)
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
+    // Optional additive relation: once the old backend reports it unavailable,
+    // avoid repeating the compatibility probe during normal feed refreshes.
+    @Volatile private var safetyRelationUnavailable = false
+    private suspend fun readVideoRows(request: suspend (String) -> List<SocialVideo>?): List<SocialVideo>? {
+        if (!safetyRelationUnavailable) {
+            request(SAFETY_VIDEO_SELECT)?.let { return it }
+            safetyRelationUnavailable = true
+        }
+        return request(FULL_VIDEO_SELECT) ?: request(LEGACY_VIDEO_SELECT)
+    }
+
     private val client = HttpClient(OkHttp) {
         engine {
             config {
@@ -249,11 +260,11 @@ class VideoFeedRepository(context: Context) {
                     url.parameters.append("limit", limit.toString())
                 }
             }
-            if (response.status.value == 400 && select == FULL_VIDEO_SELECT) return null
+            if (response.status.value == 400 && select != LEGACY_VIDEO_SELECT) return null
             if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
             return response.body<List<SocialVideo>>()
         }
-        return request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT))
+        return requireNotNull(readVideoRows(::request))
     }
 
     /** Recent visible hashtags, based on real posts rather than fabricated searches. */
@@ -285,11 +296,11 @@ class VideoFeedRepository(context: Context) {
                 url.parameters.append("moderation_disabled", "eq.false")
                 url.parameters.append("limit", "1")
             }
-            if (response.status.value == 400 && select == FULL_VIDEO_SELECT) return null
+            if (response.status.value == 400 && select != LEGACY_VIDEO_SELECT) return null
             check(response.status.value in 200..299) { "Não foi possível carregar a publicação." }
             return response.body<List<SocialVideo>>()
         }
-        val rows = request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT))
+        val rows = requireNotNull(readVideoRows(::request))
         val result = attachProfiles(rows).firstOrNull { it.id == videoId && it.isActive }
         check(SessionStore(appContext).read()?.user?.id == session.user?.id)
         return result
@@ -400,7 +411,7 @@ class VideoFeedRepository(context: Context) {
             if (response.status.value !in 200..299) return null
             return response.body()
         }
-        val videos = request(FULL_VIDEO_SELECT) ?: request(LEGACY_VIDEO_SELECT).orEmpty()
+        val videos = readVideoRows(::request).orEmpty()
         attachRemoteRelations(videos)
     }.getOrElse { emptyList() }
 
@@ -429,7 +440,7 @@ class VideoFeedRepository(context: Context) {
             if (response.status.value !in 200..299) {
                 // Only a missing optional column should fall back to the
                 // legacy select. 401/403/5xx must not appear as an empty feed.
-                if (select == FULL_VIDEO_SELECT && response.status.value == 400) return null
+                if (select != LEGACY_VIDEO_SELECT && response.status.value == 400) return null
                 throw IllegalStateException("Não foi possível carregar vídeos (HTTP ${response.status.value}).")
             }
             return response.body<List<SocialVideo>>()
@@ -440,7 +451,7 @@ class VideoFeedRepository(context: Context) {
         // repete com o conjunto de colunas que existe desde a criação do feed.
         // Assim uma coluna opcional ausente não transforma todos os vídeos em
         // uma lista vazia.
-        val videos = request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT)) {
+        val videos = requireNotNull(readVideoRows(::request)) {
             "O banco não respondeu à consulta de vídeos."
         }
 
@@ -577,6 +588,7 @@ class VideoFeedRepository(context: Context) {
     private companion object {
         const val FULL_VIDEO_SELECT =
             "id,video_url,thumbnail_url,cover_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,sound_id,sound_title,sound_owner_name,sound_uses_count,sound_source_video_url,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"
+        const val SAFETY_VIDEO_SELECT = FULL_VIDEO_SELECT + ",video_safety_labels(labels)"
         const val LEGACY_VIDEO_SELECT =
             "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at"
     }
