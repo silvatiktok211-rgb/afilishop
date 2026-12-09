@@ -31,6 +31,8 @@ fun MessageInteractions(
     repository: CommunityRepository,
     onUpdate: (CommunityMessage) -> Unit,
     onDeleted: (String) -> Unit,
+    allowEdit: Boolean = true,
+    onOpen: (() -> Unit)? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -68,9 +70,9 @@ fun MessageInteractions(
     Box {
         content(Modifier.combinedClickable(
             enabled = serverId,
-            onClickLabel = "Opções da mensagem",
+            onClickLabel = if (onOpen != null) "Abrir vídeo no feed" else "Opções da mensagem",
             onLongClickLabel = "Opções da mensagem",
-            onClick = { menuExpanded = true },
+            onClick = { if (onOpen != null) onOpen() else menuExpanded = true },
             onLongClick = { menuExpanded = true },
         ))
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
@@ -82,7 +84,7 @@ fun MessageInteractions(
                 enabled = !pending && serverId,
                 onClick = toggleLike,
             )
-            if (own && !message.content.isNullOrBlank()) {
+            if (allowEdit && own && !message.content.isNullOrBlank()) {
                 DropdownMenuItem(
                     text = { Text("Editar mensagem") },
                     leadingIcon = { Icon(Icons.Default.Edit, null) },

@@ -842,6 +842,7 @@ fun AfiliShopApp(
                             onBack = { navController.popBackStack() },
                             onProfile = { userId -> navController.navigate("profile/$userId") },
                             onProduct = { productId -> navController.navigate("product/$productId") },
+                            onOpenVideo = { videoId -> navController.navigate("videos/${Uri.encode(videoId)}") { launchSingleTop = true } },
                         )
                     }
                 }

@@ -181,6 +181,8 @@ import com.afilishop.app.data.CommunityConversation
 import com.afilishop.app.data.CommunityMessage
 import com.afilishop.app.data.CommunityProfile
 import com.afilishop.app.data.CommunityRepository
+import com.afilishop.app.data.VideoFeedRepository
+import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.data.conversationAccess
 import com.afilishop.app.data.SocialModerationRejected
 import com.afilishop.app.data.backendFailureMessage
@@ -305,9 +307,10 @@ fun ConversationScreen(
     onBack: () -> Unit,
     onProfile: (String) -> Unit = {},
     onProduct: (String) -> Unit = {},
+    onOpenVideo: (String) -> Unit = {},
 ) {
     MaterialTheme(typography = conversationTypography()) {
-        ConversationContent(viewModel, conversationId, padding, onBack, onProfile, onProduct)
+        ConversationContent(viewModel, conversationId, padding, onBack, onProfile, onProduct, onOpenVideo)
     }
 }
 
@@ -320,12 +323,14 @@ private fun ConversationContent(
     onBack: () -> Unit,
     onProfile: (String) -> Unit = {},
     onProduct: (String) -> Unit = {},
+    onOpenVideo: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val appState by viewModel.uiState.collectAsStateWithLifecycle()
     val viewerId = appState.user?.id
     TrackVisibleConversation(conversationId, viewerId)
     val repository = remember { CommunityRepository(context) }
+    val sharedVideoRepository = remember(context) { VideoFeedRepository(context) }
     val chatSounds = remember(context, conversationId) { runCatching { ConversationSounds(context, conversationId) }.getOrNull() }
     DisposableEffect(chatSounds) { onDispose { chatSounds?.close() } }
     val listState = rememberLazyListState()
@@ -1224,6 +1229,8 @@ private fun ConversationContent(
                         }
                         MessageBubble(
                             fontSizeSp = chatFontSize,
+                            videoRepository = sharedVideoRepository,
+                            onOpenVideo = onOpenVideo,
                             outgoingColor = if (appearance.bubbleId == "original") Color(0xFFA84A15) else appearance.bubbleColor,
                             incomingProfile = other,
                             showIncomingAvatar = visibleMessages.getOrNull(visibleMessages.indexOfFirst { it.id == message.id } + 1)?.senderId != message.senderId,
@@ -1588,7 +1595,29 @@ internal fun MessageBubble(
     incomingProfile: CommunityProfile? = null,
     showIncomingAvatar: Boolean = false,
     fontSizeSp: Int = DefaultChatFontSize,
+    videoRepository: VideoFeedRepository? = null,
+    onOpenVideo: (String) -> Unit = {},
 ) {
+    val shared = remember(message.content, message.attachmentType) {
+        if (message.attachmentType.isNullOrBlank()) parseSharedChatVideo(message.content) else null
+    }
+    var publication by remember(shared?.id, message.isFlagged) { mutableStateOf<SocialVideo?>(null) }
+    var previewLoading by remember(shared?.id, message.isFlagged) { mutableStateOf(shared != null && !message.isFlagged) }
+    var previewFailed by remember(shared?.id, message.isFlagged) { mutableStateOf(false) }
+    var previewRetry by remember(shared?.id) { mutableIntStateOf(0) }
+    LaunchedEffect(shared?.id, message.isFlagged, videoRepository, previewRetry) {
+        if (shared == null || message.isFlagged || videoRepository == null) {
+            previewLoading = false
+            return@LaunchedEffect
+        }
+        previewLoading = true
+        previewFailed = false
+        try {
+            publication = videoRepository.loadVideoById(shared.id)?.takeIf { it.id == shared.id && it.isActive }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { previewFailed = true }
+        finally { previewLoading = false }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("chat-message-" + message.id), contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
         val maxWidth = (this.maxWidth * 0.78f).coerceAtMost(440.dp)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1603,6 +1632,8 @@ internal fun MessageBubble(
                 repository = repository,
                 onUpdate = onUpdate,
                 onDeleted = onDeleted,
+                allowEdit = shared == null,
+                onOpen = if (shared != null && publication != null && !message.isFlagged) ({ onOpenVideo(shared.id) }) else null,
             ) { interactionModifier ->
                 Surface(
                     modifier = interactionModifier.widthIn(max = maxWidth),
@@ -1615,7 +1646,15 @@ internal fun MessageBubble(
                     contentColor = if (own) Color(0xFFFFF4E9) else ConversationText,
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        if (!message.attachmentType.isNullOrBlank()) {
+                        if (shared != null) {
+                            SharedChatVideoCard(publication, previewLoading, previewFailed, onRetry = { previewRetry++ })
+                            if (shared.note.isNotBlank()) {
+                                Text(shared.note, style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = fontSizeSp.sp, lineHeight = (fontSizeSp + 7).sp),
+                                    modifier = Modifier.padding(top = 6.dp))
+                            }
+                            MessageMetadata(message, own, Modifier.align(Alignment.End).padding(top = 4.dp), bubbleColor = if (own) outgoingColor else ConversationIncoming)
+                        } else if (!message.attachmentType.isNullOrBlank()) {
                             ChatAttachmentPreview(repository, message.attachmentType, message.attachmentUrl, own, onProduct)
                             if (!message.content.isNullOrBlank()) {
                                 Text(message.content, style = MaterialTheme.typography.bodyLarge.copy(
@@ -1630,6 +1669,67 @@ internal fun MessageBubble(
                 }
             }
         }
+        }
+    }
+}
+
+private data class SharedChatVideo(val id: String, val note: String)
+
+// Only the exact first-party publication URL on the last line becomes a card.
+// Keep the original moderated message wire format for compatibility with Lovable.
+private fun parseSharedChatVideo(content: String?): SharedChatVideo? {
+    val value = content.orEmpty().trim()
+    val prefix = "${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v="
+    val lastLine = value.substringAfterLast('\n').trim()
+    if (!lastLine.startsWith(prefix)) return null
+    val id = lastLine.removePrefix(prefix)
+    if (!Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}").matches(id)) return null
+    val note = if (value.contains('\n')) value.substringBeforeLast('\n').trim() else ""
+    return SharedChatVideo(id, note)
+}
+
+@Composable
+private fun SharedChatVideoCard(
+    video: SocialVideo?,
+    loading: Boolean,
+    failed: Boolean,
+    onRetry: () -> Unit,
+) {
+    Column(Modifier.widthIn(max = 180.dp)) {
+        Box(
+            modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f)
+                .clip(RoundedCornerShape(12.dp)).background(Color(0xFF202124)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val cover = video?.thumbnailUrl?.takeIf { it.isNotBlank() }
+                ?: video?.coverUrl?.takeIf { it.isNotBlank() }
+            if (cover != null) {
+                AsyncImage(model = cover, contentDescription = "Capa do vídeo compartilhado",
+                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            when {
+                loading -> CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                video != null -> Box(Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.PlayArrow, "Abrir vídeo no feed", tint = Color.White, modifier = Modifier.size(32.dp))
+                }
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(10.dp)) {
+                    Icon(Icons.Default.Videocam, null, tint = Color.White.copy(alpha = .75f))
+                    Text(if (failed) "Não foi possível carregar" else "Vídeo indisponível",
+                        color = Color.White, textAlign = TextAlign.Center, fontSize = 13.sp)
+                    if (failed) TextButton(onClick = onRetry) { Text("Tentar novamente", color = Color.White) }
+                }
+            }
+        }
+        if (video != null) {
+            val author = video.profile?.displayName?.takeIf { it.isNotBlank() }
+                ?: video.profile?.username?.takeIf { it.isNotBlank() }
+                ?: "Vídeo compartilhado"
+            Text(author, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+            video.caption?.takeIf { it.isNotBlank() }?.let {
+                Text(it, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
