@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
 import { useAuth } from "@/hooks/useAuth";
+import { VideoCopyTestCard } from "@/components/admin/VideoCopyTestCard";
 import { motion } from "framer-motion";
 import {
   AlertDialog,
@@ -259,6 +260,8 @@ function AdminDashboard() {
         </Link>
       </div>
       
+      {isAdmin && <VideoCopyTestCard />}
+
       {/* Home Slots Management */}
       <div className="mb-8 rounded-2xl border bg-card p-6">
         <h2 className="text-xl font-display font-bold mb-4 flex items-center gap-2">
