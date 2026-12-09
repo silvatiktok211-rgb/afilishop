@@ -109,6 +109,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.key
 import com.afilishop.app.data.VideoTopicSearchResult
@@ -294,6 +295,14 @@ fun VideoSearchScreen(
     val focusRequester = remember { FocusRequester() }
     val repository = remember(context.applicationContext) { VideoFeedRepository(context.applicationContext) }
     DisposableEffect(repository) { onDispose { repository.close() } }
+    var trending by remember(accountId) { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(accountId) {
+        if (accountId != null) {
+            try { trending = repository.recentTopicHashtags() }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { /* No fake trends when the server is unavailable. */ }
+        }
+    }
 
     fun submit(value: String = draft) {
         val normalized = value.trim().replace(Regex("\\s+"), " ").take(120)
@@ -322,7 +331,8 @@ fun VideoSearchScreen(
         loading = true
         error = null
         try {
-            result = repository.searchVideoTopics(submitted)
+            val found = repository.searchVideoTopics(submitted)
+            result = found
             gridState.scrollToItem(0)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -440,6 +450,25 @@ fun VideoSearchScreen(
                         }
                     }
                 }
+                val topicMatches = if (draft.isBlank()) trending else trending.filter {
+                    it.removePrefix("#").contains(draft.trim().removePrefix("#"), ignoreCase = true)
+                }
+                if (topicMatches.isNotEmpty()) {
+                    item {
+                        Text(if (draft.isBlank()) "Assuntos em alta" else "Hashtags relacionadas",
+                            fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+                        Text("Hashtags de vídeos recentes", color = foreground.copy(alpha = .55f),
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                    items(topicMatches, key = { "trend-$it" }) { topic ->
+                        Row(Modifier.fillMaxWidth().clickable { submit(topic) }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.TrendingUp, null, tint = accent, modifier = Modifier.size(20.dp))
+                            Text(topic, Modifier.weight(1f).padding(start = 12.dp), maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
                 if (draft.trim().length >= 2 && matching.none { it.equals(draft.trim(), ignoreCase = true) }) {
                     item {
                         Row(Modifier.fillMaxWidth().clickable { submit() }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -447,7 +476,7 @@ fun VideoSearchScreen(
                             Text(draft.trim(), Modifier.padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                } else if (matching.isEmpty()) {
+                } else if (matching.isEmpty() && topicMatches.isEmpty()) {
                     item { Text("Encontre vídeos e criadores pelo assunto que você procura.", color = foreground.copy(alpha = .6f), modifier = Modifier.padding(top = 12.dp)) }
                 }
             }
@@ -524,7 +553,7 @@ fun VideoSearchScreen(
                         gridItems(currentResult.videos, key = { it.id }) { video ->
                             Column(Modifier.fillMaxWidth().clickable { selectedVideoId = video.id }) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(6.dp)).background(Color.Black)) {
-                                    AsyncImage(model = video.thumbnailUrl ?: video.videoUrl, contentDescription = video.caption ?: "Vídeo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                    AsyncImage(model = video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: video.coverUrl?.takeIf { it.isNotBlank() } ?: video.videoUrl, contentDescription = video.caption ?: "Vídeo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     Row(Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = .5f)).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
                                         Text(formatVideoViews(video.viewsCount), color = Color.White, style = MaterialTheme.typography.labelSmall)
