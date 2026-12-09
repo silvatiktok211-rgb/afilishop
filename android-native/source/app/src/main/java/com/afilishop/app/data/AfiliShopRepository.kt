@@ -1100,11 +1100,11 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
 
             val videos = savedIds.chunked(100).flatMap { batch ->
                 readVideosWithSafety(mapOf(
-                        "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
-                        "id" to "in.(${batch.joinToString(",")})",
-                        "is_active" to "eq.true",
-                        "limit" to batch.size.toString()) { getTable<SocialVideo>("social_videos", it) },
-                )
+                    "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+                    "id" to "in.(${batch.joinToString(",")})",
+                    "is_active" to "eq.true",
+                    "limit" to batch.size.toString(),
+                )) { getTable<SocialVideo>("social_videos", it) }
             }
             val videosById = attachVideoProfiles(videos).associateBy(SocialVideo::id)
             savedIds.mapNotNull(videosById::get)
@@ -1146,7 +1146,8 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         val videos = ids.chunked(50).flatMap { batch ->
             readVideosWithSafety(mapOf(
                 "select" to "id,user_id,video_url,thumbnail_url,description,is_active,views_count,created_at",
-                "id" to "in.(${batch.joinToString(",")})", "is_active" to "eq.true", "limit" to batch.size.toString()) { getTable<SocialVideo>("social_videos", it) })
+                "id" to "in.(${batch.joinToString(",")})", "is_active" to "eq.true", "limit" to batch.size.toString(),
+            )) { getTable<SocialVideo>("social_videos", it) }
         }.filter { it.isActive }.associateBy(SocialVideo::id)
         return ids.mapNotNull(videos::get)
     }
