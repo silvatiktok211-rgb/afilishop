@@ -113,7 +113,7 @@ internal fun VideoShareSheet(
     }
     val maxPanelHeight = (LocalConfiguration.current.screenHeightDp * .60f).dp
     ModalBottomSheet(
-        onDismissRequest = { if (!sending) onDismiss() },
+        onDismissRequest = { if (!sending && !repostBusy) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = ShareBg, contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -133,7 +133,7 @@ internal fun VideoShareSheet(
                     modifier = Modifier.padding(start = 4.dp, end = 9.dp))
                 Text("Compartilhar vídeo", color = Color.White, fontWeight = FontWeight.Bold,
                     fontSize = 17.sp, modifier = Modifier.weight(1f))
-                IconButton(onClick = onDismiss, enabled = !sending, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onDismiss, enabled = !sending && !repostBusy, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Default.Close, "Fechar")
                 }
             }
@@ -253,7 +253,7 @@ internal fun VideoShareSheet(
                 if (!isOwner) {
                     ShareOption(Icons.Default.Repeat,
                         if (reposted == true) "Remover republicação" else "Republicar",
-                        tint = if (reposted == true) ShareOrange else Color.White,
+                        tint = if (reposted == true) ShareOrange else ShareSurface,
                         enabled = !sending && !repostBusy) {
                         if (viewerId == null) { onLogin() }
                         else if (viewModel.requestAgeVerification("republicar vídeos")) {
