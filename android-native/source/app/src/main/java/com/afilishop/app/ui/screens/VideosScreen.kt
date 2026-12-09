@@ -1747,6 +1747,10 @@ private fun VideoFeedItem(
             video = video, viewerId = state.user?.id, viewModel = viewModel,
             saved = saved, savePending = savePending, isOwner = isOwner,
             repostCount = repostCount,
+            onPromote = if (isOwner) ({
+                showShareSheet = false
+                if (viewModel.requestAgeVerification("impulsionar vídeos")) showPromotion = true
+            }) else null,
             onDismiss = { showShareSheet = false },
             onLogin = { showShareSheet = false; onRequireLogin() },
             onShared = {
@@ -2048,45 +2052,7 @@ private fun VideoFeedItem(
                             )
                         }
 
-                        if (isOwner) {
-                            Card(
-                                onClick = { showPromotion = true },
-                                modifier = Modifier.padding(top = 10.dp).widthIn(max = 310.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = Color.Black.copy(alpha = 0.62f),
-                                ),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.RocketLaunch,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFF7A1A),
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            "Impulsione seu vídeo",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                        Text(
-                                            "Veja público, orçamento e estimativa",
-                                            color = Color.White.copy(alpha = 0.76f),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        VideoSafetyLabels(video.safetyLabels?.labels.orEmpty(), Modifier.padding(top = 4.dp))
 
                         AnimatedVisibility(
                             visible = showProductCard,

@@ -111,6 +111,9 @@ data class VideoSound(
 )
 
 @Serializable
+data class VideoSafetyLabelsRow(val labels: List<String> = emptyList())
+
+@Serializable
 data class SocialVideo(
     val id: String,
     @SerialName("user_id") val userId: String? = null,
@@ -139,6 +142,7 @@ data class SocialVideo(
     @SerialName("is_liked") val isLiked: Boolean? = false,
     @SerialName("is_saved") val isSaved: Boolean? = false,
     @SerialName("comments_enabled") val commentsEnabled: Boolean? = true,
+    @SerialName("video_safety_labels") val safetyLabels: VideoSafetyLabelsRow? = null,
     @SerialName("created_at") val createdAt: String? = null,
     val profile: Profile? = null,
     val product: Product? = null,

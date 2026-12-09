@@ -248,7 +248,8 @@ private fun NotificationCard(
     onDelete: () -> Unit,
 ) {
     val unread = !notification.isRead
-    val icon = notificationIcon(notification.type)
+    val safety = VideoSafetyNotice.forEvent(notification.type)
+    val icon = safety?.icon ?: notificationIcon(notification.type)
 
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
@@ -269,10 +270,10 @@ private fun NotificationCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(if (safety != null) 30.dp else 42.dp)
                     .clip(CircleShape)
                     .background(
-                        if (unread) MaterialTheme.colorScheme.primary
+                        safety?.background ?: if (unread) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.surfaceVariant,
                     ),
                 contentAlignment = Alignment.Center,
@@ -280,8 +281,8 @@ private fun NotificationCard(
                 Icon(
                     icon,
                     null,
-                    tint = if (unread) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(21.dp),
+                    tint = safety?.tint ?: if (unread) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(if (safety != null) 16.dp else 21.dp),
                 )
             }
 
