@@ -1,6 +1,20 @@
 package com.afilishop.app
 
 import android.content.Intent
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.os.Build
+import android.util.Rational
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import com.afilishop.app.ui.components.AfiliVideoPlayerView
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
@@ -49,6 +63,153 @@ import me.didit.sdk.DiditSdkState
 class MainActivity : ComponentActivity() {
     private val repository by lazy { AfiliShopRepository(this) }
     private var incomingIntent by mutableStateOf<Intent?>(null)
+    private var floatingPlayer: ExoPlayer? = null
+    private var floatingView: AfiliVideoPlayerView? = null
+    private var pipVideoView: AfiliVideoPlayerView? = null
+    private var pipOverlay: FrameLayout? = null
+    private var pipPlaybackPlayer by mutableStateOf<ExoPlayer?>(null)
+    private val pipLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        if (!isInPictureInPictureMode) updateFloatingPipParams()
+    }
+
+    internal fun isFloatingVideoInSystemPip(player: ExoPlayer): Boolean =
+        pipPlaybackPlayer === player
+
+    internal fun registerFloatingVideo(player: ExoPlayer, view: AfiliVideoPlayerView) {
+        if (floatingPlayer !== player || floatingView !== view) {
+            floatingView?.removeOnLayoutChangeListener(pipLayoutListener)
+            floatingPlayer = player
+            floatingView = view
+            view.addOnLayoutChangeListener(pipLayoutListener)
+            updateFloatingPipParams()
+        }
+        // AndroidView updates must not steal the surface from the system window.
+        if (pipOverlay == null && view.player !== player) view.player = player
+    }
+
+    internal fun unregisterFloatingVideo(player: ExoPlayer) {
+        if (floatingPlayer !== player) return
+        floatingView?.removeOnLayoutChangeListener(pipLayoutListener)
+        floatingView?.player = null
+        floatingView = null
+        floatingPlayer = null
+        pipVideoView?.player = null
+        pipPlaybackPlayer = null
+        if (!isInPictureInPictureMode) removePipOverlay()
+        // If navigation disposes the player during PiP, keep the window black
+        // rather than exposing another route, e.g. a private conversation.
+        updateFloatingPipParams()
+    }
+
+    private fun canEnterFloatingPip(): Boolean =
+        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
+            floatingPlayer != null && floatingView?.isAttachedToWindow == true &&
+            !isFinishing && !isDestroyed &&
+            window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0
+
+    private fun updateFloatingPipParams() {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) ||
+            isFinishing || isDestroyed) return
+        val allowed = canEnterFloatingPip()
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16))
+        val rect = Rect()
+        if (allowed && floatingView?.getGlobalVisibleRect(rect) == true && !rect.isEmpty) {
+            builder.setSourceRectHint(rect)
+        }
+        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(allowed)
+        runCatching { setPictureInPictureParams(builder.build()) }
+    }
+
+    /** Cover the complete activity with a video-only native surface while in PiP. */
+    private fun showPipOverlay() {
+        if (pipOverlay != null) return
+        val root = findViewById<ViewGroup>(android.R.id.content) ?: return
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            isClickable = true
+            isFocusable = true
+        }
+        val videoView = (LayoutInflater.from(this)
+            .inflate(R.layout.view_video_feed_player, overlay, false) as AfiliVideoPlayerView).apply {
+            useController = false
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+        overlay.addView(videoView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(overlay, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        pipOverlay = overlay
+        pipVideoView = videoView
+        val player = floatingPlayer
+        if (player != null && canEnterFloatingPip()) {
+            floatingView?.player = null
+            videoView.player = player
+            pipPlaybackPlayer = player
+            player.play()
+        }
+    }
+
+    private fun removePipOverlay() {
+        pipVideoView?.player = null
+        pipOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        pipVideoView = null
+        pipOverlay = null
+        pipPlaybackPlayer = null
+        floatingPlayer?.let { player -> floatingView?.player = player }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 12+ uses auto-enter with the mini-player's source rect.
+        if (Build.VERSION.SDK_INT >= 31 || !canEnterFloatingPip() || isInPictureInPictureMode) return
+        showPipOverlay()
+        val entered = runCatching {
+            enterPictureInPictureMode(PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(9, 16)).build())
+        }.getOrDefault(false)
+        if (!entered) removePipOverlay()
+    }
+
+    override fun onPictureInPictureModeChanged(inPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(inPictureInPictureMode, newConfig)
+        if (inPictureInPictureMode) showPipOverlay()
+        else {
+            removePipOverlay()
+            updateFloatingPipParams()
+        }
+    }
+
+    @androidx.annotation.RequiresApi(35)
+    override fun onPictureInPictureUiStateChanged(state: android.app.PictureInPictureUiState) {
+        super.onPictureInPictureUiStateChanged(state)
+        if (state.isTransitioningToPip) showPipOverlay()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (isInPictureInPictureMode) {
+            val player = floatingPlayer
+            if (player != null && pipVideoView?.player === player) {
+                pipPlaybackPlayer = player
+                player.play()
+            }
+        }
+    }
+
+    override fun onStop() {
+        pipPlaybackPlayer?.pause()
+        pipPlaybackPlayer = null
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        floatingView?.removeOnLayoutChangeListener(pipLayoutListener)
+        pipVideoView?.player = null
+        floatingPlayer = null
+        floatingView = null
+        removePipOverlay()
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val launchSplash = installSplashScreen()
@@ -120,12 +281,14 @@ class MainActivity : ComponentActivity() {
             // Recheck after returning from settings or enabling a VPN while the app is open.
             LaunchedEffect(localSecurityEnabled, securityState is StartupSecurityResult.Allowed) {
                 if (!localSecurityEnabled || securityState !is StartupSecurityResult.Allowed) return@LaunchedEffect
-                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
                         val reason = withContext(Dispatchers.IO) {
                             DeviceSecurityGuard.blockedReason(this@MainActivity)
                         }
                         if (reason != null) {
+                            floatingPlayer?.pause()
+                            floatingPlayer?.let { unregisterFloatingVideo(it) }
                             securityState = StartupSecurityResult.Blocked(reason)
                             Toast.makeText(this@MainActivity, reason, Toast.LENGTH_LONG).show()
                             finishAndRemoveTask()

@@ -5,6 +5,8 @@ import com.afilishop.app.model.socialInteractionAllowed
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
+import android.content.ContextWrapper
+import com.afilishop.app.MainActivity
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
@@ -2200,6 +2202,7 @@ private fun FloatingVideoOnlyPlayer(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findFloatingHost() }
     val player = remember(floating) {
         val source = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
@@ -2216,8 +2219,16 @@ private fun FloatingVideoOnlyPlayer(
                 prepare()
             }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
-    LaunchedEffect(player, foreground) { if (foreground) player.play() else player.pause() }
+    DisposableEffect(player, activity) {
+        onDispose {
+            activity?.unregisterFloatingVideo(player)
+            player.release()
+        }
+    }
+    val systemPip = activity?.isFloatingVideoInSystemPip(player) == true
+    LaunchedEffect(player, foreground, systemPip) {
+        if (foreground || systemPip) player.play() else player.pause()
+    }
     var controls by remember(floating) { mutableStateOf(false) }
     LaunchedEffect(controls) { if (controls) { delay(3_000); controls = false } }
     BackHandler { onClose() }
@@ -2236,12 +2247,15 @@ private fun FloatingVideoOnlyPlayer(
                 }
             },
             modifier = Modifier.fillMaxSize(),
-            update = { it.player = player },
+            update = {
+                if (activity != null) activity.registerFloatingVideo(player, it)
+                else if (it.player !== player) it.player = player
+            },
         )
         Box(Modifier.fillMaxSize().pointerInput(floating) {
             detectTapGestures(onTap = { controls = !controls }, onLongPress = { controls = true })
         })
-        if (controls) {
+        if (controls && !systemPip) {
             IconButton(
                 onClick = onClose,
                 modifier = Modifier.align(Alignment.TopEnd).size(36.dp)
@@ -2249,6 +2263,12 @@ private fun FloatingVideoOnlyPlayer(
             ) { Icon(Icons.Default.Close, "Fechar vídeo flutuante", tint = Color.White) }
         }
     }
+}
+
+private tailrec fun Context.findFloatingHost(): MainActivity? = when (this) {
+    is MainActivity -> this
+    is ContextWrapper -> baseContext.findFloatingHost()
+    else -> null
 }
 
 private fun Context.shouldPrefetchAdjacentVideo(): Boolean {
