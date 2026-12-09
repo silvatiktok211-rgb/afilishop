@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planSecondaryReview, inspectFrame, proposeDecision, MODEL } from "../src/lib/srv/cloudflare-secondary-moderation.server.ts";
+import { planSecondaryReview, inspectFrame, proposeDecision, parseFrameFinding, MODEL } from "../src/lib/srv/cloudflare-secondary-moderation.server.ts";
 const normal = { primary: "approved" as const, credibleReports: 0, credibleSevereReport: false,
   confirmedRecentViolations: false, contextualRisk: false, syntheticOriginSuspected: false,
   auditSample: false, reviewedSameVersion: false, newMaterialEvidence: false };
@@ -27,7 +27,7 @@ test("vision request uses tested model, bounded output, byte array and reservati
   },env,async(url,init)=>{
     assert.ok(String(url).endsWith(MODEL)); assert.equal(init?.redirect,"error");
     assert.equal(new Headers(init?.headers).get("authorization"),"Bearer mock-token");
-    const body=JSON.parse(String(init?.body)); assert.deepEqual(body.image,[255,216,255,217]); assert.equal(body.max_tokens,100);
+    const body=JSON.parse(String(init?.body)); assert.deepEqual(body.image,[255,216,255,217]); assert.equal(body.max_tokens,250);
     return Response.json({success:true,result:{response:JSON.stringify({category:"mature_theme",synthetic_suspicion:false})}});
   });
   assert.deepEqual(result,{status:"ok",finding:{category:"mature_theme",synthetic_suspicion:false}});
@@ -46,4 +46,20 @@ test("quota errors and invalid JSON require review",async()=>{
   assert.equal(r.status,"unavailable"); assert.equal(proposeDecision([r],false).needsReview,true);
   const malformed=await inspectFrame(frame,"asset:version:other",async()=>true,env,async()=>Response.json({success:true,result:{response:"Safe"}}));
   assert.equal(malformed.status,"unavailable");
+});
+
+test("real reported Markdown format is recognized", () => {
+  const raw = "**Content Safety Review**\nBased on the provided image, I do not identify any visible concerns...\n**Categories:**\n* **none (no visible concern)**\n**Synthetic Suspicion:** False";
+  assert.deepEqual(parseFrameFinding(raw), {category:"none",synthetic_suspicion:false});
+});
+test("accepts fenced JSON and exact single-quoted fields", () => {
+  assert.deepEqual(parseFrameFinding('```json\n{"category":"mature_theme","synthetic_suspicion":true}\n```'), {category:"mature_theme",synthetic_suspicion:true});
+  assert.deepEqual(parseFrameFinding("{'synthetic_suspicion':false,'category':'dangerous_activity'}"), {category:"dangerous_activity",synthetic_suspicion:false});
+});
+test("ambiguous, missing, duplicate or truncated decisions stay unavailable", () => {
+  for (const raw of ["Safe", '{"category":"none"}', '{"category":"none","category":"prohibited","synthetic_suspicion":false}', 'Categories:\n* none\n* prohibited\nSynthetic Suspicion: False', 'Category: none\nSynthetic Suspicion:', 'Category: none\nCategory: prohibited\nSynthetic Suspicion: False', '{"category":"none","synthetic_suspicion":"false"}', 'Category: unknown\nSynthetic Suspicion: False']) assert.equal(parseFrameFinding(raw),null,raw);
+});
+test("provider truncation marker is never accepted as a complete finding", async () => {
+  const result = await inspectFrame(frame,"asset:version:truncated",async()=>true,env,async()=>Response.json({success:true,result:{response:'{"category":"none","synthetic_suspicion":false}',finish_reason:"length"}}));
+  assert.deepEqual(result,{status:"unavailable",reason:"truncated_response"});
 });
