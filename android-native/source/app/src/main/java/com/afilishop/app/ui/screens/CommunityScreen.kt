@@ -123,6 +123,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 
@@ -350,7 +351,7 @@ fun CommunityScreen(
             }
 
             launch {
-                repository.observeConversationChanges()
+                repository.observeConversationChanges(includeMessageReceipts = true)
                     .retryWhen { _, attempt ->
                         val waitMs = when (attempt) {
                             0L -> 1_000L
@@ -362,6 +363,7 @@ fun CommunityScreen(
                         true
                     }
                     .catch { /* fallback periódico abaixo mantém a lista consistente */ }
+                    .conflate()
                     .collect {
                         val refreshed = repository.loadConversations()
                         conversations = refreshed

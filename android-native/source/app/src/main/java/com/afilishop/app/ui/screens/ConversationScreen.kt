@@ -901,7 +901,7 @@ private fun ConversationContent(
 
     // Delivery requires the recipient's client to receive the record. Reading
     // requires the message to be visible while this conversation is foregrounded.
-    val receiptAllowed = userId != null && conversation != null && !blocked && !safetyLocked
+    val receiptAllowed = userId != null && conversation != null && !blocked && !safetyLocked && !loading && !messagesLoadFailed
     val latestReceiptMessages by rememberUpdatedState(clearedMessages)
     val latestSearchMode by rememberUpdatedState(searchMode || searchQuery.isNotBlank())
     LaunchedEffect(viewerId, conversationId, receiptAllowed, lifecycleOwner) {
@@ -910,9 +910,23 @@ private fun ConversationContent(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val deliveryRetry = mutableMapOf<String, Long>()
             val readRetry = mutableMapOf<String, Long>()
+            var openedConfirmed = false
+            var nextReadAttempt = 0L
             while (true) {
                 val now = SystemClock.elapsedRealtime()
                 val received = latestReceiptMessages.filter { it.senderId != recipient && it.deletedAt == null && !it.id.startsWith("local-") }
+                // A loaded, foreground conversation is opened by this recipient.
+                if (!latestSearchMode && now >= nextReadAttempt &&
+                    (!openedConfirmed || received.any { it.readAt == null })) {
+                    nextReadAttempt = now + 3_000L
+                    if (repository.markRead(conversationId)) {
+                        openedConfirmed = true
+                        val refreshed = repository.loadMessages(conversationId)
+                        messages = mergeReceiptSnapshot(messages, (refreshed + messages.filter { it.id.startsWith("local-") }).distinctBy { it.id })
+                            .sortedBy { it.createdAt.orEmpty() }
+                        conversation = conversation?.copy(unread = 0)
+                    }
+                }
                 val deliverIds = received.filter {
                     it.deliveredAt == null && it.readAt == null && now >= (deliveryRetry[it.id] ?: 0L)
                 }.map { it.id }

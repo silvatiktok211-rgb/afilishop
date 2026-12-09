@@ -88,7 +88,7 @@ private data class UnreadConversationRow(
 )
 
 @Serializable
-private data class UnreadMessageId(val id: String)
+private data class UnreadMessageId(val id: String, @SerialName("conversation_id") val conversationId: String? = null)
 
 @Serializable
 private data class ConversationUserStateRow(
@@ -641,6 +641,44 @@ class CommunityRepository(context: Context) {
         return if (currentUserId() == viewerId) total.coerceAtMost(100) else null
     }
 
+    /** Count actual unread incoming messages rather than stale conversation counters. */
+    private suspend fun reconcileInboxUnread(viewerId: String, conversations: List<CommunityConversation>): List<CommunityConversation> {
+        if (conversations.isEmpty()) return conversations
+        val counts = mutableMapOf<String, Int>()
+        try {
+            for (batch in conversations.map { it.id }.distinct().chunked(40)) {
+                var afterId: String? = null
+                while (true) {
+                    if (currentUserId() != viewerId) return emptyList()
+                    val response = authorizedRequest { token ->
+                        client.get("$supabaseUrl/rest/v1/messages") {
+                            commonHeaders(requireNotNull(token))
+                            url.parameters.append("select", "id,conversation_id")
+                            url.parameters.append("conversation_id", "in.(${batch.joinToString(",")})")
+                            url.parameters.append("sender_id", "neq.$viewerId")
+                            url.parameters.append("read_at", "is.null")
+                            url.parameters.append("deleted_at", "is.null")
+                            url.parameters.append("order", "id.asc")
+                            url.parameters.append("limit", "500")
+                            afterId?.let { url.parameters.append("id", "gt.$it") }
+                        }
+                    }
+                    if (response.status.value !in 200..299) return conversations
+                    val page = response.body<List<UnreadMessageId>>()
+                    for (row in page) row.conversationId?.let { id -> counts[id] = (counts[id] ?: 0) + 1 }
+                    val last = page.lastOrNull()?.id ?: break
+                    if (last == afterId) return conversations
+                    afterId = last
+                    if (page.size < 500) break
+                }
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { return conversations }
+        if (currentUserId() != viewerId) return emptyList()
+        return conversations.map { it.copy(unread = counts[it.id] ?: 0) }
+            .also { rows -> rows.forEach { putConversation(viewerId, it) } }
+    }
+
     suspend fun loadConversations(): List<CommunityConversation> {
         val session = sessionStore.read() ?: return emptyList()
         val userId = session.user?.id ?: return emptyList()
@@ -679,14 +717,14 @@ class CommunityRepository(context: Context) {
                 val states = loadConversationStates(userId, rows.map { it.id }, token)
                 val visibleRows = rows.filterNot { row -> isHiddenForViewer(row, states[row.id], userId) }
                 val profiles = profileRequest.await()
-                if (sessionStore.read()?.user?.id == userId) mapConversations(visibleRows, profiles, userId) else emptyList()
+                if (sessionStore.read()?.user?.id == userId) reconcileInboxUnread(userId, mapConversations(visibleRows, profiles, userId)) else emptyList()
             }
         }
 
         val bridge = loadCommunityBridge()
         if (bridge != null) {
             val profiles = bridge.profiles.associateBy { it.id }
-            return mapConversations(bridge.conversations, profiles, userId)
+            return reconcileInboxUnread(userId, mapConversations(bridge.conversations, profiles, userId))
         }
 
         return cachedConversations(userId).filterNot {
@@ -1444,15 +1482,19 @@ class CommunityRepository(context: Context) {
         if (!configured || conversationId.isBlank()) return false
         val session = sessionStore.read() ?: return false
         val userId = session.user?.id ?: return false
-        val ok = runCatching {
-            client.post("$supabaseUrl/rest/v1/rpc/mark_conversation_read") {
-                commonHeaders(session.accessToken)
-                header("Content-Type", "application/json")
-                setBody(mapOf("conv_id" to conversationId))
-            }.status.value in 200..299
-        }.getOrDefault(false)
-        if (ok) markOpened(userId, conversationId)
-        return ok
+        val ok = try {
+            val response = authorizedRequest { token ->
+                client.post("$supabaseUrl/rest/v1/rpc/mark_conversation_read") {
+                    commonHeaders(requireNotNull(token))
+                    header("Content-Type", "application/json")
+                    setBody(mapOf("conv_id" to conversationId))
+                }
+            }
+            response.status.value in 200..299
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
+        if (ok && currentUserId() == userId) markOpened(userId, conversationId)
+        return ok && currentUserId() == userId
     }
 
     fun close() {
