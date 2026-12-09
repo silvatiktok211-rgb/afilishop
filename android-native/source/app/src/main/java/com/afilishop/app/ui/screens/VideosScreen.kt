@@ -39,6 +39,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -123,6 +128,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1115,6 +1121,7 @@ private fun VideoFeedContent(
         VideoCommentsSheet(
             viewModel = viewModel,
             videoId = videoId,
+            creatorId = videos.firstOrNull { it.id == videoId }?.userId,
             highlight = activityComment.takeIf { videoId == startVideoId },
             onDismiss = { commentsVideoId = null },
             onLogin = onLogin,
@@ -2189,6 +2196,7 @@ private fun compactCount(value: Int): String = when {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VideoCommentsSheet(
+    creatorId: String?,
     highlight: String?,
     viewModel: AfiliShopViewModel,
     videoId: String,
@@ -2206,6 +2214,49 @@ private fun VideoCommentsSheet(
     val keyboardController = LocalSoftwareKeyboardController.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val comments = state.videoComments
+    val byId = remember(comments) { comments.associateBy { it.id } }
+    // Replies can target other replies. Keep each discussion under its original comment.
+    val rootById = remember(byId) {
+        byId.values.associate { item ->
+            var root = item
+            val seen = mutableSetOf(root.id)
+            while (true) {
+                val parent = byId[root.parentId] ?: break
+                if (!seen.add(parent.id)) break
+                root = parent
+            }
+            item.id to root.id
+        }
+    }
+    val discussions = remember(comments, rootById) { comments.groupBy { rootById[it.id] } }
+    var threadId by rememberSaveable(videoId) { mutableStateOf<String?>(null) }
+    var newest by rememberSaveable(videoId) { mutableStateOf(false) }
+    var openedHighlight by rememberSaveable(videoId, highlight) { mutableStateOf(false) }
+    LaunchedEffect(highlight, byId) {
+        val target = byId[highlight]
+        if (!openedHighlight && target != null) {
+            openedHighlight = true
+            if (rootById[target.id] != target.id) threadId = rootById[target.id]
+        }
+    }
+    val thread = byId[threadId]
+    val visibleComments = remember(discussions, newest, highlight, thread) {
+        if (thread != null) {
+            listOf(thread) + discussions[thread.id].orEmpty()
+                .filter { it.id != thread.id }
+                .sortedWith(compareByDescending<VideoComment> { it.id == highlight }.thenBy { it.createdAt })
+        } else {
+            comments.filter { it.id == rootById[it.id] }.sortedWith(
+                compareByDescending<VideoComment> { it.id == rootById[highlight] }
+                    .thenByDescending { if (newest) 0 else it.likesCount }
+                    .thenByDescending { it.createdAt },
+            )
+        }
+    }
+    val mainList = rememberLazyListState()
+    val listState = if (thread == null) mainList else key(thread.id) { rememberLazyListState() }
+
     reportComment?.let { selected ->
         ReportReasonDialog(
             title = "Denunciar comentário",
@@ -2220,20 +2271,39 @@ private fun VideoCommentsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF1E1E1E),
+        containerColor = Color(0xFF18191D),
         contentColor = Color.White,
         dragHandle = { Surface(color = Color(0xFF494949), shape = RoundedCornerShape(50)) { Spacer(Modifier.size(width = 34.dp, height = 4.dp)) } },
     ) {
+        val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val compactHeight = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val panelFraction = when {
+            compactHeight -> 0.84f
+            typing -> 0.62f
+            else -> 0.66f
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.88f)
+                .fillMaxHeight(panelFraction)
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
             Box(Modifier.fillMaxWidth().height(54.dp)) {
+                if (thread != null) {
+                    IconButton(onClick = {
+                        threadId = null
+                        replyingTo = null
+                        editingComment = null
+                        comment = ""
+                        keyboardController?.hide()
+                    }, modifier = Modifier.align(Alignment.CenterStart)) {
+                        Icon(Icons.Default.ArrowBack, "Voltar aos comentários")
+                    }
+                }
                 Text(
-                    "${state.videoComments.size} comentários",
+                    if (thread == null) "Comentários · ${comments.size}" else "Respostas",
+                    fontSize = 20.sp,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
@@ -2246,7 +2316,7 @@ private fun VideoCommentsSheet(
             }
 
             when {
-                state.isCommentsLoading -> Box(
+                state.isCommentsLoading && comments.isEmpty() -> Box(
                     Modifier.fillMaxWidth().weight(1f),
                     contentAlignment = Alignment.Center,
                 ) { CircularProgressIndicator() }
@@ -2257,20 +2327,33 @@ private fun VideoCommentsSheet(
                 ) { Text("Seja o primeiro a comentar.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
                 else -> LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(state.videoComments.sortedByDescending { it.id == highlight }, key = VideoComment::id) { item ->
+                    if (thread == null) item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = !newest, onClick = { newest = false }, label = { Text("Em destaque") })
+                            FilterChip(selected = newest, onClick = { newest = true }, label = { Text("Recentes") })
+                        }
+                    }
+                    items(visibleComments, key = VideoComment::id) { item ->
                         if (item.id == highlight) Text("Comentário da notificação", color = Color(0xFFFFA665))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(
-                                    start = if (item.parentId == null) 0.dp else 34.dp,
+                                    start = if (thread != null && item.id != thread.id) 22.dp else 0.dp,
                                     top = 7.dp,
                                     bottom = 7.dp,
-                                ),
+                                )
+                                .drawBehind {
+                                    if (thread != null && item.id != thread.id) {
+                                        drawLine(Color(0xFF91572F), Offset.Zero, Offset(0f, size.height), 1.dp.toPx())
+                                    }
+                                }
+                                .padding(start = if (thread != null && item.id != thread.id) 8.dp else 0.dp),
                             verticalAlignment = Alignment.Top,
                         ) {
                             ProfileFrameAvatar(
@@ -2298,18 +2381,22 @@ private fun VideoCommentsSheet(
                                         )
                                     }
                                 }
-                                Text(item.content, style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                                if (item.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall)
+                                if (item.userId == creatorId) Text("Criador do vídeo", fontSize = 12.sp, color = Color(0xFFFFAD70))
+                                Text(item.content, fontSize = 16.sp, lineHeight = 24.sp, color = Color.White)
+                                if (item.editedAt != null) Text("Editado", fontSize = 12.sp)
 
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         relativeTime(item.createdAt),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 12.sp,
                                         color = Color(0xFF898989),
                                     )
                                     if (state.user != null) {
                                         TextButton(
                                             onClick = {
+                                                if (editingComment != null) comment = ""
+                                                editingComment = null
+                                                threadId = rootById[item.id]
                                                 replyingTo = item
                                                 focusRequester.requestFocus()
                                                 keyboardController?.show()
@@ -2318,10 +2405,17 @@ private fun VideoCommentsSheet(
                                         ) {
                                             Text(
                                                 "Responder",
-                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 14.sp,
                                                 fontWeight = FontWeight.Bold,
                                             )
                                         }
+                                    }
+                                }
+                                val replyCount = discussions[item.id].orEmpty().size - 1
+                                if (thread == null && replyCount > 0) {
+                                    TextButton(onClick = { threadId = item.id }) {
+                                        Text(if (replyCount == 1) "Ver 1 resposta" else "Ver $replyCount respostas",
+                                            fontSize = 14.sp, color = Color(0xFFFFA665))
                                     }
                                 }
                             }
@@ -2340,7 +2434,7 @@ private fun VideoCommentsSheet(
                                 }
                                 if (item.likesCount > 0) Text(
                                     "${item.likesCount}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 12.sp,
                                     color = Color(0xFFA8A8A8),
                                 )
                             }
@@ -2411,7 +2505,7 @@ private fun VideoCommentsSheet(
                             TextButton(onClick = { editingComment = null; comment = "" }) { Text("Cancelar") }
                         }
                     }
-                    replyingTo?.let { target ->
+                    (replyingTo ?: thread.takeIf { editingComment == null })?.let { target ->
                         Surface(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                             shape = RoundedCornerShape(14.dp),
@@ -2429,7 +2523,7 @@ private fun VideoCommentsSheet(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                IconButton(onClick = { replyingTo = null }, modifier = Modifier.size(36.dp)) {
+                                IconButton(onClick = { if (replyingTo == null || replyingTo?.id == thread?.id) threadId = null; replyingTo = null }, modifier = Modifier.size(36.dp)) {
                                     Icon(Icons.Default.Close, "Cancelar resposta")
                                 }
                             }
@@ -2443,7 +2537,7 @@ private fun VideoCommentsSheet(
                             shape = RoundedCornerShape(28.dp),
                             singleLine = false,
                             placeholder = {
-                                Text(if (replyingTo == null) "Adicionar comentário..." else "Escreva sua resposta")
+                                Text(if (thread == null) "Adicionar comentário…" else "Escreva sua resposta")
                             },
                             maxLines = 3,
                         )
@@ -2454,7 +2548,7 @@ private fun VideoCommentsSheet(
                                     val editing = editingComment
                                     if (editing != null) {
                                         viewModel.editVideoComment(videoId, editing.id, text) { editingComment = null; comment = "" }
-                                    } else viewModel.addVideoComment(videoId, text, replyingTo?.id) {
+                                    } else viewModel.addVideoComment(videoId, text, replyingTo?.id ?: thread?.id) {
                                         onCommentSent()
                                         if (comment.trim() == text) {
                                             comment = ""
