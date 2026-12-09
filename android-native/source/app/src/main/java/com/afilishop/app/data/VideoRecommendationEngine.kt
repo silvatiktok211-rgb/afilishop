@@ -53,6 +53,10 @@ class VideoRecommendationEngine(context: Context, viewerId: String?) {
             views = video.viewsCount.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
             commission = video.product?.commissionRate?.takeIf(Double::isFinite)?.coerceAtLeast(0.0) ?: 0.0,
             productId = video.productId,
+            creatorId = video.userId,
+            viralScore = if (video.promotionCampaignId == null) video.viralScore else 0.0,
+            viralStage = if (video.promotionCampaignId == null) video.viralStage else 0,
+            viralUntilMs = video.viralUntilMs,
         )
     }
     fun rank(

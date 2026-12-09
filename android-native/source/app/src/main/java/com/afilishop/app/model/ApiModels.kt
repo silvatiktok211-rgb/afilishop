@@ -145,6 +145,10 @@ data class SocialVideo(
     @Transient val sound: VideoSound? = null,
     @Transient val promotionCampaignId: String? = null,
     @Transient val promotionObjective: String? = null,
+    // Viewer-scoped, short-lived organic ranking hints; never persist in public cache.
+    @Transient val viralScore: Double = 0.0,
+    @Transient val viralStage: Int = 0,
+    @Transient val viralUntilMs: Long = 0L,
 )
 
 @Serializable

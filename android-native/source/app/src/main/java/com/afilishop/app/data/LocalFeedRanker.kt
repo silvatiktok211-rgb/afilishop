@@ -35,6 +35,10 @@ data class FeedCandidate(
     val completions: Double? = null,
     val commission: Double = 0.0,
     val productId: String? = null,
+    val creatorId: String? = null,
+    val viralScore: Double = 0.0,
+    val viralStage: Int = 0,
+    val viralUntilMs: Long = 0L,
 )
 @Serializable
 data class FeedEvent(
@@ -337,7 +341,20 @@ class LocalFeedRanker(
                 FeedLane.RECUPERAR -> scored.filter { it.video.tags.any(recoveryTags::contains) }
                     .let { recovering -> recovering.filter { it.video.brand != recoveryBrand }.ifEmpty { recovering } }
             }
-            var queue = requested
+            // Reserve at most one scheduled discovery slot in five for collective
+            // momentum. Existing interest/price/rejection logic wins in other modes.
+            val viralSlot = mode == FeedMode.DESCOBRINDO && !coldInterests &&
+                exposureIndex >= 4 && exposureIndex % 5 == 4
+            val viralQueue = if (viralSlot) scored.filter { row ->
+                row.video.viralStage >= 2 && row.video.viralUntilMs > now &&
+                    row.video.viralScore.isFinite() && row.video.viralScore >= .60 &&
+                    row.video.category !in rejectionCategories &&
+                    (row.video.creatorId == null || chosen.none { it.creatorId == row.video.creatorId }) &&
+                    (affinity("category:${row.video.category}", now) >= .15 ||
+                        row.video.tags.any { affinity("tag:$it", now) >= .25 })
+            } else emptyList()
+            var queue = viralQueue.ifEmpty { requested }
+            val useViral = viralQueue.isNotEmpty()
             if (queue.isEmpty()) { lane = FeedLane.EXPLOIT; queue = scored.filter { it.video.category == focus }.ifEmpty { scored } }
             // Buying keeps alternatives in category/price until the exploration or diversity slot.
             if (mode == FeedMode.COMPRAR && lane != FeedLane.EXPLORAR && lane != FeedLane.VIZINHO) {
@@ -352,6 +369,17 @@ class LocalFeedRanker(
             val diverse = queue.filter { previous == null || it.video.category != previous.category ||
                 it.video.brand == null || it.video.brand != previous.brand }
             if (diverse.isNotEmpty()) queue = diverse
+            if (useViral) {
+                // Blend momentum with existing relevance, not raw popularity.
+                val viral = queue.maxWithOrNull(compareBy<FeedScore> {
+                    .55 * it.video.viralScore.coerceIn(0.0, 1.0) + .45 * it.parts.total.coerceIn(0.0, 1.0)
+                }.thenByDescending { it.video.id }) ?: queue.first()
+                result += FeedDecision(viral.video, mode, FeedLane.EXPLORAR, viral.parts,
+                    "Em alta entre espectadores, com interesse compatível", "viral")
+                chosen += viral.video
+                pool.removeAll { it.id == viral.video.id }
+                continue
+            }
             val bestScore = queue.maxOf { it.parts.total }
             val near = queue.filter { bestScore - it.parts.total < 0.02 && bestScore - it.parts.total <= abs(bestScore) * 0.02 }
             // Commission is a tie-break only among equally relevant alternatives;

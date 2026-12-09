@@ -92,6 +92,14 @@ internal fun recentVideoHashtags(videos: List<SocialVideo>): List<String> {
         .take(10).map { it.key }
 }
 
+@Serializable
+private data class ViralFeedHint(
+    @SerialName("video_id") val videoId: String,
+    val score: Double,
+    val stage: Int,
+    @SerialName("computed_at") val computedAt: String,
+)
+
 class VideoFeedRepository(context: Context) {
     private val appContext = context.applicationContext
     private val publicContentCache = PublicContentCache(appContext)
@@ -122,6 +130,10 @@ class VideoFeedRepository(context: Context) {
         }
         expectSuccess = false
     }
+
+    // The supplemental pool does not consume positions in chronological pagination.
+    var firstPageOrganicOffset: Int = 0
+        private set
 
     private val searchSession = SessionStore(appContext)
     private val searchRefresh = SessionRefreshCoordinator()
@@ -326,10 +338,50 @@ class VideoFeedRepository(context: Context) {
 
         val hydrated = attachCachedProducts(source)
         return if (isGeneralFeed && safeOffset == 0) {
-            blendPromotedVideos(hydrated, limit)
+            val normal = blendPromotedVideos(hydrated, limit)
+            firstPageOrganicOffset = normal.count { it.promotionCampaignId.isNullOrBlank() }
+            appendViralCandidates(normal)
         } else {
             hydrated.take(limit.coerceIn(1, 100))
         }
+    }
+
+    /** One bounded authenticated batch; the original feed remains available on failure. */
+    private suspend fun appendViralCandidates(normal: List<SocialVideo>): List<SocialVideo> {
+        val viewer = searchSession.read()?.user?.id ?: return normal
+        return try {
+            val response = searchRequest(viewer) { token ->
+                client.get("$supabaseUrl/rest/v1/video_viral_scores") {
+                    header("apikey", anonKey)
+                    bearerAuth(token)
+                    url.parameters.append("select", "video_id,score,stage,computed_at")
+                    url.parameters.append("stage", "gte.2")
+                    url.parameters.append("order", "score.desc,video_id.asc")
+                    url.parameters.append("limit", "24")
+                }
+            }
+            if (response.status.value !in 200..299) return normal
+            val now = System.currentTimeMillis()
+            val hints = response.body<List<ViralFeedHint>>().filter {
+                it.score.isFinite() && it.score in .60..1.0 && it.stage in 2..5 &&
+                    runCatching { java.time.OffsetDateTime.parse(it.computedAt).toInstant().toEpochMilli() }
+                        .getOrNull()?.let { t -> t <= now + 60_000L && t + 1_800_000L > now } == true &&
+                    runCatching { java.util.UUID.fromString(it.videoId).toString() == it.videoId.lowercase() }.getOrDefault(false)
+            }.associateBy { it.videoId }
+            if (hints.isEmpty()) return normal
+            val existing = normal.mapTo(hashSetOf()) { it.id }
+            val missing = hints.keys.filterNot(existing::contains).take(8)
+            val extra = if (missing.isEmpty()) emptyList() else attachCachedProducts(attachRemoteRelations(
+                searchVisibleVideos(viewer, mapOf("id" to "in.(${missing.joinToString(",")})"), missing.size)))
+            if (searchSession.read()?.user?.id != viewer) return normal
+            (normal + extra).distinctBy { it.id }.map { video ->
+                val hint = hints[video.id]
+                if (hint == null || video.promotionCampaignId != null) video
+                else video.copy(viralScore = hint.score, viralStage = hint.stage,
+                    viralUntilMs = java.time.OffsetDateTime.parse(hint.computedAt).toInstant().toEpochMilli() + 1_800_000L)
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { normal }
     }
 
     private suspend fun fetchVideosByIds(ids: List<String>): List<SocialVideo> = runCatching {

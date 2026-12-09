@@ -733,7 +733,8 @@ private fun VideoFeedContent(
         if (creatorUserId == null) {
             // Sponsored cards occupy visual slots but do not consume an organic
             // candidate offset. This recovers organic rows displaced on page one.
-            nextFeedOffset = refreshedVideos.count { it.promotionCampaignId.isNullOrBlank() }
+            nextFeedOffset = if (feedLoadError == null) feedRepository.firstPageOrganicOffset
+                else refreshedVideos.count { it.promotionCampaignId.isNullOrBlank() }
             // Shared Home cache may contain fewer than 40 rows. Only a later
             // uncached page can establish that the remote catalog has ended.
             feedExhausted = false
@@ -1440,7 +1441,7 @@ private fun VideoFeedItem(
             priorMeaningfulImpressions = (priorMeaningfulImpressions + 1).coerceAtMost(100)
         }
 
-        viewModel.recordVideoEngagement(
+        if (!playbackError) viewModel.recordVideoEngagement(
             videoId = video.id,
             impressionId = activeImpression.id,
             watchTimeMs = activeImpression.watchTimeMs,
