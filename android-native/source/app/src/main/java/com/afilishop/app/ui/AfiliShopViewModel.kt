@@ -1373,25 +1373,66 @@ class AfiliShopViewModel(
         }
     }
 
-    fun toggleVideoCommentLike(id: String) {
-        if (!ensureSocialFeatures("curtir comentários")) return
+    fun toggleVideoCommentLike(id: String) = updateVideoCommentVote(id, false)
+
+    fun toggleVideoCommentDislike(id: String) = updateVideoCommentVote(id, true)
+
+    private fun updateVideoCommentVote(id: String, dislike: Boolean) {
+        if (!ensureSocialFeatures("reagir a comentários")) return
         val user = _uiState.value.user?.id ?: return
         val original = _uiState.value.videoComments.firstOrNull { it.id == id } ?: return
-        if (id in _uiState.value.pendingCommentIds) return
-        _uiState.update { it.copy(pendingCommentIds = it.pendingCommentIds + id, videoComments = it.videoComments.map { row ->
-            if (row.id == id) row.copy(liked = !row.liked, likesCount = (row.likesCount + if (row.liked) -1 else 1).coerceAtLeast(0)) else row
-        }) }
+        if (id in _uiState.value.pendingCommentIds || (dislike && !original.extrasAvailable)) return
+        val vote = if (dislike) {
+            if (original.disliked) "none" else "dislike"
+        } else if (original.liked) "none" else "like"
+        _uiState.update { it.copy(pendingCommentIds = it.pendingCommentIds + id, videoActionMessage = null) }
         viewModelScope.launch {
             try {
-                val result = repository.setVideoCommentLike(id, !original.liked)
+                val result = if (original.extrasAvailable) repository.setVideoCommentVote(id, vote) else {
+                    val legacy = repository.setVideoCommentLike(id, vote == "like")
+                    com.afilishop.app.model.VideoCommentVote(legacy.id, legacy.liked, false, legacy.likesCount)
+                }
                 if (_uiState.value.user?.id == user) _uiState.update { it.copy(videoComments = it.videoComments.map { row ->
-                    if (row.id == id) row.copy(liked = result.liked, likesCount = result.likesCount) else row
+                    if (row.id == id) row.copy(liked = result.liked, disliked = result.disliked && !result.liked,
+                        likesCount = result.likesCount.coerceAtLeast(0)) else row
                 }) }
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
-                if (_uiState.value.user?.id == user) _uiState.update { it.copy(videoComments = it.videoComments.map { row ->
-                    if (row.id == id) row.copy(liked = original.liked, likesCount = original.likesCount) else row
-                }, videoActionMessage = backendFailureMessage(error, "curtida")) }
+                if (_uiState.value.user?.id == user) _uiState.update { it.copy(videoActionMessage = backendFailureMessage(error, "reação")) }
+            } finally { if (_uiState.value.user?.id == user) _uiState.update { it.copy(pendingCommentIds = it.pendingCommentIds - id) } }
+        }
+    }
+
+    fun toggleVideoCommentPin(id: String) = updateVideoCommentCreatorAction(id, true)
+
+    fun toggleVideoCommentCreatorHeart(id: String) = updateVideoCommentCreatorAction(id, false)
+
+    private fun updateVideoCommentCreatorAction(id: String, pin: Boolean) {
+        if (!ensureSocialFeatures("moderar comentários")) return
+        val user = _uiState.value.user?.id ?: return
+        val original = _uiState.value.videoComments.firstOrNull { it.id == id } ?: return
+        if (!original.extrasAvailable || (pin && original.parentId != null) ||
+            _uiState.value.pendingCommentIds.isNotEmpty()) return
+        _uiState.update { it.copy(pendingCommentIds = it.pendingCommentIds + id, videoActionMessage = null) }
+        viewModelScope.launch {
+            try {
+                val confirmed = if (pin) repository.setVideoCommentPin(id, !original.pinned)
+                    else repository.setVideoCommentCreatorHeart(id, !original.creatorHearted)
+                if (_uiState.value.user?.id == user) _uiState.update { current ->
+                    if (current.commentsForVideoId != original.videoId) current else current.copy(
+                        videoComments = current.videoComments.map { row ->
+                            when {
+                                pin && row.id == id -> row.copy(pinned = confirmed)
+                                pin && confirmed && row.videoId == original.videoId -> row.copy(pinned = false)
+                                !pin && row.id == id -> row.copy(creatorHearted = confirmed)
+                                else -> row
+                            }
+                        },
+                    )
+                }
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (error: Exception) {
+                if (_uiState.value.user?.id == user) _uiState.update { it.copy(videoActionMessage = backendFailureMessage(error, "comentário")) }
             } finally { if (_uiState.value.user?.id == user) _uiState.update { it.copy(pendingCommentIds = it.pendingCommentIds - id) } }
         }
     }

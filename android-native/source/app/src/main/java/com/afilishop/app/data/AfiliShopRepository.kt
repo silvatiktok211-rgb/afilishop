@@ -78,6 +78,8 @@ import com.afilishop.app.model.PhotoAlbum
 import com.afilishop.app.model.Store
 import com.afilishop.app.model.SubscriptionPlan
 import com.afilishop.app.model.VideoComment
+import com.afilishop.app.model.VideoCommentExtras
+import com.afilishop.app.model.VideoCommentVote
 import com.afilishop.app.model.VideoCommentInsert
 import com.afilishop.app.model.VideoLikeRow
 import com.afilishop.app.model.VideoCountsRow
@@ -378,6 +380,21 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         socialRpc<List<SocialLikeState>>("set_social_like", JsonObject(mapOf(
             "_kind" to JsonPrimitive("video"), "_id" to JsonPrimitive(id), "_liked" to JsonPrimitive(liked),
         ))).single()
+
+    suspend fun setVideoCommentVote(id: String, vote: String): VideoCommentVote =
+        socialRpc("set_video_comment_vote", JsonObject(mapOf(
+            "_comment_id" to JsonPrimitive(id), "_vote" to JsonPrimitive(vote),
+        )))
+
+    suspend fun setVideoCommentPin(id: String, pinned: Boolean): Boolean =
+        socialRpc("set_video_comment_pin", JsonObject(mapOf(
+            "_comment_id" to JsonPrimitive(id), "_pinned" to JsonPrimitive(pinned),
+        )))
+
+    suspend fun setVideoCommentCreatorHeart(id: String, hearted: Boolean): Boolean =
+        socialRpc("set_video_comment_creator_heart", JsonObject(mapOf(
+            "_comment_id" to JsonPrimitive(id), "_hearted" to JsonPrimitive(hearted),
+        )))
 
     suspend fun adminModerateUser(id: String, action: String, reason: String): Boolean =
         socialRpc("admin_moderate_user", JsonObject(mapOf(
@@ -1369,8 +1386,30 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
                     "_ids" to kotlinx.serialization.json.JsonArray(batch.map { JsonPrimitive(it.id) }),
                 )))
             }.associateBy { it.id }
-            comments.map { it.copy(profile = profiles[it.userId], liked = likes[it.id]?.liked ?: false,
-                likesCount = likes[it.id]?.likesCount ?: it.likesCount) }
+            // Existing installations remain readable if the optional new RPC is not deployed.
+            // Never treat a failed or unauthorized reaction as a successful write.
+            val extras = try {
+                comments.chunked(200).flatMap { batch ->
+                    socialRpc<List<VideoCommentExtras>>("get_video_comment_extras", JsonObject(mapOf(
+                        "_video_id" to JsonPrimitive(videoId),
+                        "_ids" to kotlinx.serialization.json.JsonArray(batch.map { JsonPrimitive(it.id) }),
+                    )))
+                }.associateBy { it.id }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyMap()
+            }
+            comments.map {
+                val extra = extras[it.id]
+                val liked = likes[it.id]?.liked ?: false
+                it.copy(profile = profiles[it.userId], liked = liked,
+                    likesCount = likes[it.id]?.likesCount ?: it.likesCount,
+                    disliked = extra?.disliked == true && !liked,
+                    pinned = extra?.pinned == true,
+                    creatorHearted = extra?.creatorHearted == true,
+                    extrasAvailable = extra != null)
+            }
         }.getOrThrow()
     }
 

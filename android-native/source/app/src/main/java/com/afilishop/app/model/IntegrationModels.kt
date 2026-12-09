@@ -237,6 +237,26 @@ data class VideoComment(
     @SerialName("parent_id") val parentId: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     val profile: Profile? = null,
+    val disliked: Boolean = false,
+    val pinned: Boolean = false,
+    @SerialName("creator_hearted") val creatorHearted: Boolean = false,
+    val extrasAvailable: Boolean = false,
+)
+
+@Serializable
+data class VideoCommentExtras(
+    val id: String,
+    val disliked: Boolean = false,
+    val pinned: Boolean = false,
+    @SerialName("creator_hearted") val creatorHearted: Boolean = false,
+)
+
+@Serializable
+data class VideoCommentVote(
+    val id: String,
+    val liked: Boolean,
+    val disliked: Boolean,
+    @SerialName("likes_count") val likesCount: Int,
 )
 
 @Serializable
