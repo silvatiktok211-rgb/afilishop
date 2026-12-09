@@ -1002,6 +1002,29 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         return result.value
     }
 
+    // Keep the same public/authenticated access and legacy columns. Safety labels
+    // are optional during rollout, but a missing relation must not blank a feed.
+    // Retry the relation after a short window instead of disabling it for the
+    // lifetime of the process (PostgREST can reload its schema without an APK).
+    @Volatile private var safetyRelationRetryAt = 0L
+
+    private suspend fun readVideosWithSafety(
+        params: Map<String, String>,
+        read: suspend (Map<String, String>) -> List<SocialVideo>,
+    ): List<SocialVideo> {
+        if (android.os.SystemClock.elapsedRealtime() >= safetyRelationRetryAt) {
+            try {
+                return read(params + ("select" to ((params["select"] ?: "*") + ",video_safety_labels(labels)")))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: BackendFailure) {
+                if (failure.kind != BackendFailureKind.SCHEMA) throw failure
+                safetyRelationRetryAt = android.os.SystemClock.elapsedRealtime() + 60_000L
+            }
+        }
+        return read(params)
+    }
+
     suspend fun loadVideosResult(forceRefresh: Boolean = false): PublicRefreshResult<List<SocialVideo>> {
         if (!configured) {
             error("Configuração pública do Supabase ausente no APK.")
@@ -1017,17 +1040,11 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
                 "limit" to "40",
             )
             val videos = runCatching {
-                getPublicTable<SocialVideo>(
-                    "social_videos",
-                    common + ("select" to "id,video_url,thumbnail_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"),
-                )
+                readVideosWithSafety(common + ("select" to "id,video_url,thumbnail_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at")) { getPublicTable<SocialVideo>("social_videos", it) }
             }.getOrElse {
                 if (it is CancellationException) throw it
                 if ((it as? BackendFailure)?.kind != BackendFailureKind.SCHEMA) throw it
-                getPublicTable<SocialVideo>(
-                    "social_videos",
-                    common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at"),
-                )
+                readVideosWithSafety(common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at")) { getPublicTable<SocialVideo>("social_videos", it) }
             }
             attachVideoProfiles(videos)
         }
@@ -1060,17 +1077,11 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
             "limit" to limit.coerceIn(1, 200).toString(),
         )
         return runCatching {
-            getPublicTable<SocialVideo>(
-                "social_videos",
-                common + ("select" to "id,video_url,thumbnail_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"),
-            )
+            readVideosWithSafety(common + ("select" to "id,video_url,thumbnail_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at")) { getPublicTable<SocialVideo>("social_videos", it) }
         }.getOrElse {
             if (it is CancellationException) throw it
             if ((it as? BackendFailure)?.kind != BackendFailureKind.SCHEMA) throw it
-            getPublicTable<SocialVideo>(
-                "social_videos",
-                common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at"),
-            )
+            readVideosWithSafety(common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at")) { getPublicTable<SocialVideo>("social_videos", it) }
         }
     }
 
@@ -1088,14 +1099,11 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
             if (savedIds.isEmpty()) return@runCatching emptyList()
 
             val videos = savedIds.chunked(100).flatMap { batch ->
-                getTable<SocialVideo>(
-                    "social_videos",
-                    mapOf(
+                readVideosWithSafety(mapOf(
                         "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                         "id" to "in.(${batch.joinToString(",")})",
                         "is_active" to "eq.true",
-                        "limit" to batch.size.toString(),
-                    ),
+                        "limit" to batch.size.toString()) { getTable<SocialVideo>("social_videos", it) },
                 )
             }
             val videosById = attachVideoProfiles(videos).associateBy(SocialVideo::id)
@@ -1136,10 +1144,9 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         )).map(VideoLikeRow::videoId).distinct()
         if (ids.isEmpty()) return emptyList()
         val videos = ids.chunked(50).flatMap { batch ->
-            getTable<SocialVideo>("social_videos", mapOf(
+            readVideosWithSafety(mapOf(
                 "select" to "id,user_id,video_url,thumbnail_url,description,is_active,views_count,created_at",
-                "id" to "in.(${batch.joinToString(",")})", "is_active" to "eq.true", "limit" to batch.size.toString(),
-            ))
+                "id" to "in.(${batch.joinToString(",")})", "is_active" to "eq.true", "limit" to batch.size.toString()) { getTable<SocialVideo>("social_videos", it) })
         }.filter { it.isActive }.associateBy(SocialVideo::id)
         return ids.mapNotNull(videos::get)
     }
