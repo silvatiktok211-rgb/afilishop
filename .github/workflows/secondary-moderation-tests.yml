@@ -1,0 +1,25 @@
+name: Secondary moderation isolated tests
+on:
+  pull_request:
+    paths:
+      - 'scripts/secondary-ai-worker.ts'
+      - 'src/lib/srv/*secondary*'
+      - 'tests/*secondary*.spec.ts'
+      - '.github/workflows/secondary-moderation-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm FFmpeg and run isolated tests
+        run: |
+          ffmpeg -version
+          ffprobe -version
+          node --experimental-strip-types --test tests/cloudflare-secondary-moderation.spec.ts tests/secondary-review-queue.spec.ts tests/secondary-ai-worker.spec.ts
