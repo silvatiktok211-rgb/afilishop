@@ -1390,6 +1390,7 @@ private fun VideoFeedItem(
         mutableStateOf(UUID.randomUUID().toString())
     }
     var impression by remember(video.id) { mutableStateOf<VideoPlaybackImpression?>(null) }
+    val currentViewerId by rememberUpdatedState(state.user?.id)
     var priorMeaningfulImpressions by remember(video.id) { mutableIntStateOf(0) }
 
     fun updateQualifiedView(playing: Boolean = player.isPlaying) {
@@ -1402,6 +1403,25 @@ private fun VideoFeedItem(
 
     LaunchedEffect(isActive, isAppForeground, paused) {
         updateQualifiedView()
+    }
+
+    fun submitEngagement(active: VideoPlaybackImpression, durationMs: Long, completed: Boolean, quickSkip: Boolean) {
+        // The server fixes duration on the first write of an impression.
+        val viewer = active.viewerId ?: return
+        if (viewer != currentViewerId || viewer == video.userId || !active.viewStarted ||
+            playbackError || durationMs !in 1_000L..3_600_000L) return
+        if (active.engagementDurationMs == 0L) active.engagementDurationMs = durationMs
+        viewModel.recordVideoEngagement(
+            videoId = video.id,
+            impressionId = active.id,
+            watchTimeMs = active.watchTimeMs,
+            videoDurationMs = active.engagementDurationMs,
+            completed = completed,
+            replayCount = active.replayCount,
+            quickSkip = quickSkip,
+            viewerId = viewer,
+        )
+        active.lastEngagementWatchMs = active.watchTimeMs
     }
 
     fun finishImpression() {
@@ -1441,15 +1461,7 @@ private fun VideoFeedItem(
             priorMeaningfulImpressions = (priorMeaningfulImpressions + 1).coerceAtMost(100)
         }
 
-        if (!playbackError) viewModel.recordVideoEngagement(
-            videoId = video.id,
-            impressionId = activeImpression.id,
-            watchTimeMs = activeImpression.watchTimeMs,
-            videoDurationMs = durationMs,
-            completed = completed,
-            replayCount = activeImpression.replayCount,
-            quickSkip = quickSkip,
-        )
+        submitEngagement(activeImpression, activeImpression.engagementDurationMs.takeIf { it > 0L } ?: durationMs, completed, quickSkip)
         currentOnWatchQuality(
             completionRate,
             completed,
@@ -1472,6 +1484,7 @@ private fun VideoFeedItem(
             if (impression == null) {
                 impression = VideoPlaybackImpression(
                     id = nextImpressionId,
+                    viewerId = currentViewerId,
                     replayCount = if (priorMeaningfulImpressions > 0) 1 else 0,
                     returnReplayPending = priorMeaningfulImpressions > 0,
                 )
@@ -1505,8 +1518,8 @@ private fun VideoFeedItem(
         }
     }
 
-    // Aggregate visible, real playing time locally and send one compact summary
-    // when the impression ends. No per-second network events.
+    // Checkpoint cumulative real playing time at 5 seconds, then every 15 seconds.
+    // Final submission uses the same impression. No per-second network events.
     LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum, impression?.id) {
         if (photoAlbum == null && isActive && isAppForeground && !paused) {
             var lastTick = SystemClock.elapsedRealtime()
@@ -1524,6 +1537,16 @@ private fun VideoFeedItem(
                 if (player.isPlaying) {
                     activeImpression.hadRealPlayback = true
                     activeImpression.watchTimeMs += delta
+                    val previous = activeImpression.lastEngagementWatchMs
+                    val target = if (previous < 0L) 5_000L else previous + 15_000L
+                    if (activeImpression.watchTimeMs >= target) {
+                        submitEngagement(
+                            activeImpression,
+                            activeImpression.engagementDurationMs.takeIf { it > 0L } ?: activeImpression.durationMs,
+                            activeImpression.completed,
+                            false,
+                        )
+                    }
                     currentOnLocalPlayback(activeImpression.watchTimeMs, activeImpression.durationMs)
                     val engagedTarget = activeImpression.durationMs
                         .takeIf { it > 0L }
@@ -2838,6 +2861,9 @@ private fun InfoDialog(
 
 private class VideoPlaybackImpression(
     val id: String = UUID.randomUUID().toString(),
+    val viewerId: String? = null,
+    var engagementDurationMs: Long = 0L,
+    var lastEngagementWatchMs: Long = -1L,
     var viewStarted: Boolean = false,
     var hadRealPlayback: Boolean = false,
     var engagedRecorded: Boolean = false,

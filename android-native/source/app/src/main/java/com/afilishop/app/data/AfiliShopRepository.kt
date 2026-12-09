@@ -1559,24 +1559,36 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         completed: Boolean,
         replayCount: Int,
         quickSkip: Boolean,
+        expectedViewerId: String? = session?.user?.id,
     ): Boolean {
-        if (session?.user?.id == null || videoId.isBlank() || impressionId.isBlank()) return false
-        return runCatching {
-            socialRpc<Boolean>(
-                "record_video_engagement",
-                JsonObject(
-                    mapOf(
-                        "_video_id" to JsonPrimitive(videoId),
-                        "_impression_id" to JsonPrimitive(impressionId),
-                        "_watch_time_ms" to JsonPrimitive(watchTimeMs.coerceAtLeast(0L)),
-                        "_video_duration_ms" to JsonPrimitive(videoDurationMs.coerceAtLeast(0L)),
-                        "_completed" to JsonPrimitive(completed),
-                        "_replay_count" to JsonPrimitive(replayCount.coerceAtLeast(0)),
-                        "_quick_skip" to JsonPrimitive(quickSkip),
-                    ),
-                ),
-            )
-        }.getOrDefault(false)
+        // Bind each request to the captured account's token, never a replacement
+        // account's token after a sign-out or account switch.
+        val active = session ?: return false
+        if (expectedViewerId == null || active.user?.id != expectedViewerId ||
+            videoId.isBlank() || impressionId.isBlank()) return false
+        val token = active.accessToken.takeIf(String::isNotBlank) ?: return false
+        return try {
+            val response = client.post("$supabaseUrl/rest/v1/rpc/record_video_engagement") {
+                header("apikey", anonKey)
+                bearerAuth(token)
+                header("Content-Type", "application/json")
+                setBody(JsonObject(mapOf(
+                    "_video_id" to JsonPrimitive(videoId),
+                    "_impression_id" to JsonPrimitive(impressionId),
+                    "_watch_time_ms" to JsonPrimitive(watchTimeMs.coerceAtLeast(0L)),
+                    "_video_duration_ms" to JsonPrimitive(videoDurationMs),
+                    "_completed" to JsonPrimitive(completed),
+                    "_replay_count" to JsonPrimitive(replayCount.coerceAtLeast(0)),
+                    "_quick_skip" to JsonPrimitive(quickSkip),
+                )))
+            }
+            requireBackendSuccess(response, "record_video_engagement")
+            response.body<Boolean>()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
     }
 
     suspend fun setVideoNotInterested(videoId: String, value: Boolean = true): Boolean {

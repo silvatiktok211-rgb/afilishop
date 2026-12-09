@@ -1213,6 +1213,15 @@ class AfiliShopViewModel(
         }
     }
 
+    private data class EngagementReport(
+        val viewerId: String, val videoId: String, val impressionId: String,
+        val watchTimeMs: Long, val durationMs: Long, val completed: Boolean,
+        val replayCount: Int, val quickSkip: Boolean,
+    )
+    // Main-thread confined. Keep only the newest cumulative report per impression.
+    private val pendingEngagement = linkedMapOf<Pair<String, String>, EngagementReport>()
+    private var engagementWorker: Job? = null
+
     fun recordVideoEngagement(
         videoId: String,
         impressionId: String,
@@ -1221,18 +1230,44 @@ class AfiliShopViewModel(
         completed: Boolean,
         replayCount: Int,
         quickSkip: Boolean,
+        viewerId: String? = _uiState.value.user?.id,
     ) {
-        if (videoId.isBlank() || impressionId.isBlank() || _uiState.value.user == null) return
-        viewModelScope.launch {
-            repository.recordVideoEngagement(
-                videoId = videoId,
-                impressionId = impressionId,
-                watchTimeMs = watchTimeMs,
-                videoDurationMs = videoDurationMs,
-                completed = completed,
-                replayCount = replayCount,
-                quickSkip = quickSkip,
-            )
+        if (viewerId == null || viewerId != _uiState.value.user?.id ||
+            videoId.isBlank() || impressionId.isBlank() ||
+            videoDurationMs !in 1_000L..3_600_000L) return
+        val key = viewerId to impressionId
+        val old = pendingEngagement[key]
+        if (old != null && old.watchTimeMs > watchTimeMs) return
+        pendingEngagement[key] = EngagementReport(viewerId, videoId, impressionId,
+            watchTimeMs, videoDurationMs, completed, replayCount, quickSkip)
+        while (pendingEngagement.size > 32) pendingEngagement.remove(pendingEngagement.keys.first())
+        if (engagementWorker?.isActive == true) return
+        engagementWorker = viewModelScope.launch {
+            while (pendingEngagement.isNotEmpty()) {
+                val nextKey = pendingEngagement.keys.first()
+                var sent = false
+                var last: EngagementReport? = null
+                for (attempt in 0..2) {
+                    val report = pendingEngagement[nextKey] ?: break
+                    if (report.viewerId != _uiState.value.user?.id) break
+                    last = report
+                    sent = repository.recordVideoEngagement(
+                        videoId = report.videoId,
+                        impressionId = report.impressionId,
+                        watchTimeMs = report.watchTimeMs,
+                        videoDurationMs = report.durationMs,
+                        completed = report.completed,
+                        replayCount = report.replayCount,
+                        quickSkip = report.quickSkip,
+                        expectedViewerId = report.viewerId,
+                    )
+                    if (sent) break
+                    if (attempt < 2) delay(if (attempt == 0) 1_000L else 3_000L)
+                }
+                // Do not discard a newer report queued while a request was in flight.
+                if (pendingEngagement[nextKey] === last || last == null) pendingEngagement.remove(nextKey)
+                if (!sent && last != null) android.util.Log.w("AfiliShopEngagement", "Report not acknowledged after bounded retries")
+            }
         }
     }
 
@@ -3476,6 +3511,8 @@ class AfiliShopViewModel(
     }
 
     fun signOut() {
+        engagementWorker?.cancel()
+        pendingEngagement.clear()
         ageRefreshJob?.cancel()
         explicitAgeJob?.cancel()
         accountLoadJob?.cancel()
