@@ -1113,6 +1113,17 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         )).isNotEmpty()
     }
 
+    /** PostgREST exact count under the caller's existing RLS; never count a limited page. */
+    suspend fun loadVideoRepostCount(userId: String, videoId: String): Int {
+        check(configured && session?.user?.id == userId && videoId.isNotBlank())
+        val response = authenticatedTableResponse("video_reposts", mapOf(
+            "select" to "video_id", "video_id" to "eq.$videoId", "limit" to "1",
+        ), exactCount = true)
+        val count = response.headers["Content-Range"]?.substringAfterLast('/')?.toIntOrNull()
+        check(session?.user?.id == userId)
+        return requireNotNull(count?.takeIf { it >= 0 }) { "Contagem de republicações indisponível." }
+    }
+
     suspend fun setVideoRepost(userId: String, videoId: String, enabled: Boolean): Boolean {
         check(configured && session?.user?.id == userId)
         return videoMembershipRequests.set("video_reposts", userId, videoId, enabled, requireNotNull(session).accessToken)
@@ -3681,9 +3692,10 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         return response.body()
     }
 
-    private suspend fun authenticatedTableResponse(table: String, params: Map<String, String>): HttpResponse {
+    private suspend fun authenticatedTableResponse(table: String, params: Map<String, String>, exactCount: Boolean = false): HttpResponse {
         suspend fun request(token: String?): HttpResponse = client.get("$supabaseUrl/rest/v1/$table") {
             header("apikey", anonKey)
+            if (exactCount) header("Prefer", "count=exact")
             if (!token.isNullOrBlank()) bearerAuth(token)
             else if (anonKey.startsWith("eyJ")) bearerAuth(anonKey)
             params.forEach { (key, value) -> url.parameters.append(key, value) }

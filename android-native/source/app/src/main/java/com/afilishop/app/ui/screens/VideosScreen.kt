@@ -1245,6 +1245,7 @@ private fun VideoFeedItem(
     val comments = countOverride?.commentsCount ?: video.commentsCount ?: 0
     val saves = countOverride?.savesCount ?: video.savesCount ?: 0
     val shares = countOverride?.sharesCount ?: video.sharesCount
+    val repostCount = state.videoRepostCounts[video.id]
     val views = countOverride?.viewsCount ?: video.viewsCount
     var paused by remember(video.id) { mutableStateOf(false) }
     var timelineScrubbing by remember(video.id) { mutableStateOf(false) }
@@ -1689,6 +1690,7 @@ private fun VideoFeedItem(
         VideoShareSheet(
             video = video, viewerId = state.user?.id, viewModel = viewModel,
             saved = saved, savePending = savePending, isOwner = isOwner,
+            repostCount = repostCount,
             onDismiss = { showShareSheet = false },
             onLogin = { showShareSheet = false; onRequireLogin() },
             onShared = {
@@ -2144,6 +2146,7 @@ private fun VideoFeedItem(
                         comments = comments,
                         shares = shares,
                         saves = saves,
+                        repostCount = repostCount,
                         soundTitle = soundLabel,
                         onProfile = onProfile,
                         onLike = {

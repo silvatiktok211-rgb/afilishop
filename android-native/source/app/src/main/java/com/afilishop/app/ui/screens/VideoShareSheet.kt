@@ -61,6 +61,7 @@ private val ShareSurface = Color(0xFF2B2D32)
 internal fun VideoShareSheet(
     video: SocialVideo, viewerId: String?, viewModel: AfiliShopViewModel,
     saved: Boolean, savePending: Boolean, isOwner: Boolean,
+    repostCount: Int? = null,
     onDismiss: () -> Unit, onLogin: () -> Unit, onShared: () -> Unit,
     onSave: () -> Unit, onNotInterested: () -> Unit, onReport: () -> Unit,
 ) {
@@ -263,7 +264,17 @@ internal fun VideoShareSheet(
                 ShareOption(Icons.Default.MoreHoriz, "Mais", enabled = !sending) { external() }
             }
             HorizontalDivider(color = Color.White.copy(alpha = .12f))
-            Text("Mais ações", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Mais ações", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (viewerId != null) Text(
+                    when (repostCount) {
+                        null -> "Republicações: —"
+                        1 -> "1 republicação"
+                        else -> "$repostCount republicações"
+                    },
+                    fontSize = 12.sp, color = ShareMuted,
+                )
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!isOwner) {
                     ShareOption(Icons.Default.Repeat,

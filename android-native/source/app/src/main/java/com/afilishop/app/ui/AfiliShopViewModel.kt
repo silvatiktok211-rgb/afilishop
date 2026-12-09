@@ -69,6 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -120,6 +121,7 @@ data class AfiliShopUiState(
     val pendingVideoLikeIds: Set<String> = emptySet(),
     val pendingVideoSaveIds: Set<String> = emptySet(),
     val videoCountOverrides: Map<String, VideoCountsRow> = emptyMap(),
+    val videoRepostCounts: Map<String, Int> = emptyMap(),
     val videoActionMessage: String? = null,
     val points: PointBalance? = null,
     val pointTransactions: List<PointTransaction> = emptyList(),
@@ -195,6 +197,7 @@ class AfiliShopViewModel(
     private var socialProfileLoadJob: Job? = null
     private var profileCoverRevision = 0L
     private val videoInteractions = VideoInteractionTracker()
+    private val videoRepostMutex = Mutex()
     private var activeUploadTarget: Pair<String, String>? = null
     private val _uiState = MutableStateFlow(AfiliShopUiState())
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
@@ -1270,11 +1273,35 @@ class AfiliShopViewModel(
                     }
                 }
         }
-        // Realtime is the primary path. This is only a slow reconciliation for
-        // missed events/reconnections, so it must not poll aggressively.
+        // Realtime is the primary path for the existing counters. Reposts
+        // use an exact table count, initially and during slow reconciliation.
+        refreshVideoRepostCount(videoId)
         while (true) {
             delay(60_000)
             refreshVideoCounts(videoId)
+            refreshVideoRepostCount(videoId)
+        }
+    }
+
+    private suspend fun refreshVideoRepostCount(videoId: String) {
+        val viewer = _uiState.value.user?.id ?: return
+        videoRepostMutex.withLock {
+            if (_uiState.value.user?.id == viewer) updateVideoRepostCountLocked(viewer, videoId)
+        }
+    }
+
+    private suspend fun updateVideoRepostCountLocked(viewerId: String, videoId: String) {
+        val count = try {
+            repository.loadVideoRepostCount(viewerId, videoId)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        _uiState.update { state ->
+            if (state.user?.id != viewerId) state
+            else state.copy(videoRepostCounts = if (count == null) state.videoRepostCounts - videoId
+                else state.videoRepostCounts + (videoId to count))
         }
     }
 
@@ -1288,9 +1315,13 @@ class AfiliShopViewModel(
     suspend fun setVideoRepost(viewerId: String, videoId: String, enabled: Boolean): Boolean {
         check(_uiState.value.user?.id == viewerId)
         check(ensureSocialFeatures("republicar vídeos"))
-        val confirmed = repository.setVideoRepost(viewerId, videoId, enabled)
-        check(_uiState.value.user?.id == viewerId)
-        return confirmed
+        return videoRepostMutex.withLock {
+            check(_uiState.value.user?.id == viewerId)
+            val confirmed = repository.setVideoRepost(viewerId, videoId, enabled)
+            check(_uiState.value.user?.id == viewerId)
+            updateVideoRepostCountLocked(viewerId, videoId)
+            confirmed
+        }
     }
 
     suspend fun loadProfileReposts(userId: String): List<SocialVideo> = repository.loadProfileReposts(userId)
@@ -3490,6 +3521,7 @@ class AfiliShopViewModel(
                     pendingVideoLikeIds = emptySet(),
                     pendingVideoSaveIds = emptySet(),
                     videoCountOverrides = emptyMap(),
+                    videoRepostCounts = emptyMap(),
                     videoActionMessage = null,
                     points = null,
                     pointTransactions = emptyList(),
