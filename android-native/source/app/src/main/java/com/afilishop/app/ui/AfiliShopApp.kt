@@ -167,7 +167,13 @@ fun AfiliShopApp(
         }
         onDispose {
             if (protectProfileCapture) {
-                if (Build.VERSION.SDK_INT >= 35) view.setContentSensitivity(previousSensitivity)
+                if (Build.VERSION.SDK_INT >= 35) {
+                    when (previousSensitivity) {
+                        View.CONTENT_SENSITIVITY_SENSITIVE -> view.setContentSensitivity(View.CONTENT_SENSITIVITY_SENSITIVE)
+                        View.CONTENT_SENSITIVITY_NOT_SENSITIVE -> view.setContentSensitivity(View.CONTENT_SENSITIVITY_NOT_SENSITIVE)
+                        else -> view.setContentSensitivity(View.CONTENT_SENSITIVITY_AUTO)
+                    }
+                }
                 if (Build.VERSION.SDK_INT >= 33) activity?.setRecentsScreenshotEnabled(true)
                 if (!wasSecure) window?.clearFlags(secureFlag)
             }
