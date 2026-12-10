@@ -78,6 +78,7 @@ import com.afilishop.app.ui.components.SiteSyncEffect
 import com.afilishop.app.ui.components.ProfileFrameProvider
 import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
+import com.afilishop.app.ui.screens.AdminVideoReviewScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.CommunityScreen
 import com.afilishop.app.ui.screens.CommunityAccessScreen
@@ -404,8 +405,10 @@ fun AfiliShopApp(
                 ) {
                     AfiliFloatingActions(
                         showMenu = currentRoute == "home" || state.user != null,
-                        showAdmin = state.isAdmin,
-                        onAdmin = { navController.navigate("admin") },
+                        // A administração aparece somente em Configurações.
+                        // Mantemos o menu antigo sem o atalho duplicado.
+                        showAdmin = false,
+                        onAdmin = {},
                         onPostVideo = {
                             viewModel.clearSelectedProduct()
                             pendingUploadSound = null
@@ -908,7 +911,19 @@ fun AfiliShopApp(
                     }
                 }
                 composable("admin") {
-                    AdminScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                    AdminScreen(
+                        viewModel,
+                        padding,
+                        onBack = { navController.popBackStack() },
+                        onVideoReview = { navController.navigate("admin-review") },
+                    )
+                }
+                composable("admin-review") {
+                    AdminVideoReviewScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                    )
                 }
                 composable(
                     "store/{slug}",
