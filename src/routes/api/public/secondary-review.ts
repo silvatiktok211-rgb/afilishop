@@ -9,7 +9,7 @@ export const Route = createFileRoute("/api/public/secondary-review")({
         auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
         db:{retry:false},
         global:{fetch:createGatewayFetch(url,key)},
-      }) as unknown as import("@/lib/srv/secondary-review-gateway.server").GatewayDbClient
+      }) as unknown as import("@/lib/srv/secondary-review-gateway.server").GatewayDbClient, true
     );
   } } },
 });
