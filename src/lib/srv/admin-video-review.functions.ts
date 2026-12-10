@@ -38,6 +38,7 @@ type Candidate = {
   labels?: string[];
   needsReview?: boolean;
   suggestTemporaryHide?: boolean;
+  frameObservations?: Array<{ frame: number; category: string; syntheticSuspicion: boolean | null }>;
 };
 export type AdminVideoReviewRow = {
   id: string;
