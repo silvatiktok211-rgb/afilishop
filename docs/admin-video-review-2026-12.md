@@ -35,3 +35,14 @@
 7. Após revisão explícita do proprietário, publicar/mesclar em etapa separada.
 
 **Produção e serviços externos:** nenhuma mudança de segredo, Cloudflare, AWS, bancos ou APK foi feita nesta branch.
+
+## Ajustes do Android / Configurações e privacidade (10/12)
+- `SettingsScreen.kt`: tela simplificada com Conta, Privacidade, Notificações, Preferências e Informações legais; links duplicados para comunidade/favoritos/pontos/lives removidos das configurações, sem remover as respectivas telas do aplicativo.
+- A exclusão de conta continua disponível em `Conta e segurança`; retirada a duplicidade no rodapé das configurações.
+- Push: cartão de status mais compacto quando as notificações estão ativas.
+- `AfiliShopViewModel.refreshAdminAccess`: revalida o cargo `admin` exclusivamente por `user_roles`, distinguindo erro de rede de recusa definitiva; não concede papéis no banco.
+- `AdminScreen.kt`: mostra estado de verificação com ação de tentar novamente, evitando tela administrativa em branco; fila de revisão humana com player e decisões dependentes da migração SQL.
+- `src/routes/api/mobile/admin.ts`: corrigida a consulta de `user_roles` com JWT validado, porque `auth.getUser(token)` isoladamente não autentica as próximas consultas de um cliente Supabase sem sessão. Valida também conta ativa e não banida.
+- Endpoint móvel envia dados de fila da IA e aceita decisão somente após validação do administrador e pela RPC autenticada; se a migração não estiver disponível, os controles de decisão ficam bloqueados.
+- Conta atual no DB de produção: 1 papel admin em `user_roles` para uma conta ativa (verificação de leitura; a identidade efetivamente logada no APK não é conhecida nesta auditoria).
+- **Não houve build nem teste com APK instalado**. Confirmar em ambiente de teste o login real, acesso da função mobile admin, reprodução MP4/R2, fila, cache de sessão e restrição a não-admin. Publicação depende de decisão explícita do proprietário.
