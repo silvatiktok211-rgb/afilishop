@@ -466,6 +466,24 @@ private fun VideoReviewDetails(
                     if (review.candidate?.labels.isNullOrEmpty()) {
                         Text("Sem rótulos específicos disponíveis nesta análise.", style = MaterialTheme.typography.bodySmall)
                     }
+                    review.candidate?.frameObservations.orEmpty().forEach { observation ->
+                        val scene = when (observation.category) {
+                            "none" -> "nenhum risco visual específico identificado"
+                            "sensitive_conflict" -> "possível conflito sensível"
+                            "dangerous_activity" -> "possível atividade perigosa"
+                            "mature_theme" -> "possível tema adulto"
+                            "prohibited" -> "possível conteúdo proibido"
+                            "uncertain" -> "análise inconclusiva"
+                            else -> "quadro sem resultado utilizável"
+                        }
+                        val originNote = if (observation.syntheticSuspicion == true) {
+                            " · suspeita visual de IA (não comprovada)"
+                        } else ""
+                        Text(
+                            "Quadro ${observation.frame}: $scene$originNote",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     Text(
                         "Fonte: sinais de quadros analisados. Este registro não inclui transcrição de áudio nem pontuação de confiança.",
                         style = MaterialTheme.typography.bodySmall,
