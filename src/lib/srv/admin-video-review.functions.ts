@@ -18,6 +18,10 @@ async function requireAdmin(context: any) {
   const { data, error } = await supabase.from("user_roles")
     .select("role").eq("user_id", userId).eq("role", "admin").maybeSingle();
   if (error || data?.role !== "admin") throw new Error("Acesso restrito a administradores.");
+  const { data: account, error: accountError } = await supabase.from("profiles")
+    .select("status,is_banned").eq("id", userId).maybeSingle();
+  if (accountError || !account || account.is_banned || account.status !== "active")
+    throw new Error("Conta administrativa inativa ou indisponível.");
 }
 
 function serviceClient() {
