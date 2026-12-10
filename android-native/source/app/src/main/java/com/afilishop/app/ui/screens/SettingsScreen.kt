@@ -2,24 +2,29 @@ package com.afilishop.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
@@ -27,7 +32,6 @@ import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -94,19 +98,24 @@ fun SettingsScreen(
     var loading by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
-    var showDeleteDialog by remember { mutableStateOf(false) }
     var showAppearanceDialog by remember { mutableStateOf(false) }
-    var deleteConfirmText by remember { mutableStateOf("") }
-    var deleting by remember { mutableStateOf(false) }
 
     suspend fun reloadSettings() {
         loading = true
-        settings = repository.load()
-        loading = false
+        try {
+            settings = repository.load()
+        } catch (_: Exception) {
+            message = "Algumas configurações não puderam ser carregadas. Verifique sua conexão."
+        } finally {
+            loading = false
+        }
     }
 
     LaunchedEffect(state.user?.id) {
-        if (state.user != null) reloadSettings() else loading = false
+        if (state.user != null) {
+            viewModel.refreshAdminAccess(showMessage = false)
+            reloadSettings()
+        } else loading = false
     }
     DisposableEffect(repository) { onDispose { repository.close() } }
 
@@ -164,46 +173,6 @@ fun SettingsScreen(
         )
     }
 
-    if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!deleting) showDeleteDialog = false },
-            title = { Text("Excluir conta definitivamente?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Esta ação remove sua conta e não pode ser desfeita. Digite EXCLUIR para confirmar.")
-                    OutlinedTextField(
-                        value = deleteConfirmText,
-                        onValueChange = { deleteConfirmText = it },
-                        label = { Text("Digite EXCLUIR") },
-                        singleLine = true,
-                        enabled = !deleting,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = deleteConfirmText.trim().equals("EXCLUIR", ignoreCase = true) && !deleting,
-                    onClick = {
-                        scope.launch {
-                            deleting = true
-                            repository.deleteAccount()
-                                .onSuccess {
-                                    showDeleteDialog = false
-                                    viewModel.signOut()
-                                    onSignedOut()
-                                }
-                                .onFailure { message = it.message ?: "Não foi possível excluir a conta." }
-                            deleting = false
-                        }
-                    },
-                ) { Text(if (deleting) "Excluindo…" else "Excluir conta") }
-            },
-            dismissButton = {
-                TextButton(enabled = !deleting, onClick = { showDeleteDialog = false }) { Text("Cancelar") }
-            },
-        )
-    }
-
     Scaffold(
         modifier = Modifier.padding(padding),
         topBar = {
@@ -233,9 +202,48 @@ fun SettingsScreen(
                     SettingsNavigationRow(
                         Icons.Default.Security,
                         "Conta e segurança",
-                        "Senha, acesso e exclusão da conta",
+                        "Senha e exclusão da conta",
                         onClick = onSecurity,
                     )
+                    ListItem(
+                        headlineContent = { Text("Permissões da conta") },
+                        supportingContent = { Text("Atualizar acesso diretamente do servidor") },
+                        leadingContent = { Icon(Icons.Default.AdminPanelSettings, null) },
+                        trailingContent = {
+                            TextButton(
+                                onClick = { viewModel.refreshAdminAccess() },
+                                enabled = !state.adminAccessChecking,
+                            ) {
+                                if (state.adminAccessChecking) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text("Verificar")
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            state.adminAccessMessage?.let { accessMessage ->
+                item {
+                    Text(
+                        accessMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.isAdmin) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
+            }
+            if (state.isAdmin && state.user?.id == state.accountAccessUserId) {
+                item {
+                    SettingsCard {
+                        SettingsNavigationRow(
+                            Icons.Default.AdminPanelSettings,
+                            "Painel administrativo",
+                            "Vídeos, usuários e moderação",
+                            onAdmin,
+                        )
+                    }
                 }
             }
 
@@ -244,7 +252,7 @@ fun SettingsScreen(
                 SettingsCard {
                     ListItem(
                         headlineContent = { Text("Status de atividade") },
-                        supportingContent = { Text("Permitir que outras pessoas vejam quando você está ativo") },
+                        supportingContent = { Text("Mostrar quando você está online") },
                         leadingContent = { Icon(Icons.Default.Visibility, null) },
                         trailingContent = {
                             Switch(
@@ -262,22 +270,15 @@ fun SettingsScreen(
                             )
                         },
                     )
-                    if (settings.blockedAccounts.isEmpty()) {
-                        ListItem(
-                            headlineContent = { Text("Contas bloqueadas") },
-                            supportingContent = { Text("Nenhuma conta bloqueada") },
-                            leadingContent = { Icon(Icons.Default.Block, null) },
-                        )
-                    }
                 }
             }
             if (settings.blockedAccounts.isNotEmpty()) {
-                item { Text("Contas bloqueadas", style = MaterialTheme.typography.titleSmall) }
+                item { SectionTitle("Contas bloqueadas") }
                 items(settings.blockedAccounts, key = { it.id }) { blocked ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    SettingsCard {
                         ListItem(
                             headlineContent = { Text(blocked.displayName) },
-                            supportingContent = { Text("Usuário bloqueado") },
+                            supportingContent = { Text("Conta bloqueada") },
                             leadingContent = { Icon(Icons.Default.Block, null) },
                             trailingContent = {
                                 TextButton(onClick = {
@@ -296,12 +297,18 @@ fun SettingsScreen(
                 }
             }
 
-            item { SectionTitle("Preferências") }
+            item { SectionTitle("Notificações") }
             item {
                 SettingsCard {
+                    SettingsNavigationRow(
+                        Icons.Default.Notifications,
+                        "Central de notificações",
+                        "Mensagens, curtidas e avisos",
+                        onNotifications,
+                    )
                     ListItem(
                         headlineContent = { Text("Promoções") },
-                        supportingContent = { Text("Receber novidades e campanhas da AfiliShop") },
+                        supportingContent = { Text("Ofertas e campanhas da AfiliShop") },
                         leadingContent = { Icon(Icons.Default.Notifications, null) },
                         trailingContent = {
                             Switch(
@@ -313,7 +320,7 @@ fun SettingsScreen(
                                     scope.launch {
                                         if (!repository.setNotificationPreferences(next.allowPromo, next.allowPriceAlerts)) {
                                             settings = previous
-                                            message = "Não foi possível atualizar as notificações."
+                                            message = "Não foi possível atualizar as promoções."
                                         }
                                     }
                                 },
@@ -322,7 +329,7 @@ fun SettingsScreen(
                     )
                     ListItem(
                         headlineContent = { Text("Alertas de preço") },
-                        supportingContent = { Text("Avisar quando produtos acompanhados mudarem de preço") },
+                        supportingContent = { Text("Mudanças no preço dos produtos seguidos") },
                         leadingContent = { Icon(Icons.Default.Notifications, null) },
                         trailingContent = {
                             Switch(
@@ -341,6 +348,13 @@ fun SettingsScreen(
                             )
                         },
                     )
+                }
+            }
+            item { PushRegistrationCard(compact = true) }
+
+            item { SectionTitle("Preferências") }
+            item {
+                SettingsCard {
                     SettingsNavigationRow(
                         Icons.Default.Palette,
                         "Aparência",
@@ -351,28 +365,30 @@ fun SettingsScreen(
                         },
                         onClick = { showAppearanceDialog = true },
                     )
+                    SettingsNavigationRow(
+                        Icons.Default.LiveTv,
+                        "Entrada nas lives",
+                        "Animação ou vídeo de apresentação",
+                        onLiveEntry,
+                    )
                 }
             }
 
-            item { PushRegistrationCard() }
-
-            item { SectionTitle("Legal") }
+            item { SectionTitle("Informações legais") }
             item {
                 SettingsCard {
                     SettingsNavigationRow(
                         Icons.Default.Gavel,
-                        "Termos e Diretrizes da Comunidade",
-                        "Regras da plataforma, comentários e moderação",
+                        "Diretrizes da Comunidade",
+                        "Regras de publicação e moderação",
                         onTerms,
                     )
                     SettingsNavigationRow(
                         Icons.Default.Lock,
                         "Política de Privacidade",
-                        "Dados, controles e exclusão da conta",
+                        "Uso dos dados e seus direitos",
                         onClick = {
-                            val uri = Uri.parse(
-                                "${BuildConfig.API_BASE_URL.trimEnd('/')}/privacidade",
-                            )
+                            val uri = Uri.parse("${BuildConfig.API_BASE_URL.trimEnd('/')}/privacidade")
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, uri))
                             }.onFailure {
@@ -380,56 +396,6 @@ fun SettingsScreen(
                             }
                         },
                     )
-                }
-            }
-
-            item { SectionTitle("Recursos") }
-            item {
-                SettingsCard {
-                    SettingsNavigationRow(
-                        Icons.Default.Notifications,
-                        "Notificações",
-                        "Avisos, curtidas, mensagens e novidades",
-                        onNotifications,
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.Forum,
-                        "Comunidade",
-                        "Conversas e solicitações de mensagem",
-                        onCommunity,
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.Favorite,
-                        "Favoritos",
-                        "Produtos que você salvou",
-                        onFavorites,
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.Stars,
-                        "Pontos",
-                        "Saldo, nível e histórico",
-                        onPoints,
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.LiveTv,
-                        "Entrada nas lives",
-                        "Animação ou vídeo de apresentação",
-                        onLiveEntry,
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.LiveTv,
-                        "Lives",
-                        "Entrar, transmitir e enviar presentes",
-                        onLives,
-                    )
-                    if (state.isAdmin) {
-                        SettingsNavigationRow(
-                            Icons.Default.AdminPanelSettings,
-                            "Administração",
-                            "Painel protegido da AfiliShop",
-                            onAdmin,
-                        )
-                    }
                 }
             }
 
@@ -443,17 +409,6 @@ fun SettingsScreen(
                     )
                 }
             }
-            state.authMessage?.let { value ->
-                item {
-                    Text(
-                        value,
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    )
-                }
-            }
-
             if (state.user != null) {
                 item {
                     OutlinedButton(
@@ -464,18 +419,7 @@ fun SettingsScreen(
                         Text("Sair da conta", modifier = Modifier.padding(start = 8.dp))
                     }
                 }
-                item {
-                    TextButton(
-                        onClick = {
-                            deleteConfirmText = ""
-                            showDeleteDialog = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.DeleteForever, null)
-                        Text("Excluir conta", modifier = Modifier.padding(start = 8.dp))
-                    }
-                }
+
             }
         }
     }
@@ -483,19 +427,25 @@ fun SettingsScreen(
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Row(
         modifier = Modifier.padding(horizontal = 4.dp),
-    )
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Box(
+            Modifier.width(3.dp).height(20.dp)
+                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)),
+        )
+        Text(text, style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         content = { Column { content() } },
     )
 }
