@@ -252,6 +252,9 @@ async function main(){
     const prepared=await worker.preparePilot();console.log(prepared);
     if(prepared!=="disabled")console.log(await worker.run());
   }else if(cmd==="auto"){
+    const state=await createSecondaryGateway(process.env.SECONDARY_AI_RUNNER_ENDPOINT??RUNNER_ENDPOINT,
+      process.env.SECONDARY_AI_RUNNER_SECRET??"").check();
+    if(!state.enabled){console.log("disabled");return;}
     // Serialized by Actions concurrency. Advisory only; existing quota is
     // enforced transactionally in the database for every Cloudflare frame.
     for(let i=0;i<4;i++){
