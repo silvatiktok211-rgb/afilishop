@@ -92,6 +92,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.model.AdminBanner
@@ -129,7 +130,7 @@ fun AdminScreen(
     var bannerPendingDelete by remember { mutableStateOf<AdminBanner?>(null) }
     var commercialReviewAccount by remember { mutableStateOf<CommercialAccountApplication?>(null) }
     var selectedAdminSection by rememberSaveable { mutableStateOf("Visão geral") }
-    var reviewVideo by remember(state.user?.id, selectedAdminSection) { mutableStateOf<Pair<String, String>?>(null) }
+    var reviewVideo by remember(state.user?.id, selectedAdminSection) { mutableStateOf<Triple<String, String, String>?>(null) }
 
     val adminVerified = state.user != null && state.adminAccessOwner == state.user?.id && state.isAdmin
     LaunchedEffect(state.user?.id) {
@@ -139,8 +140,8 @@ fun AdminScreen(
         if (adminVerified) viewModel.loadAdminData() else reviewVideo = null
     }
     if (adminVerified && selectedAdminSection == "Moderação") {
-        reviewVideo?.let { (caption, url) ->
-            AdminVideoReviewPreview(caption, url, onClose = { reviewVideo = null })
+        reviewVideo?.let { (id, caption, url) ->
+            AdminVideoReviewPreview(id, caption, url, viewModel, onClose = { reviewVideo = null })
         }
     }
     LaunchedEffect(state.adminBannerMessage) {
@@ -958,12 +959,12 @@ fun AdminScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
-                                "Parecer da IA: ainda não integrado ao painel. A ausência de análise não significa aprovação.",
+                                "Classificações: +18, conteúdo perigoso, violência e gerado por IA.",
                                 color = Color(0xFF9A9DA4),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             TextButton(
-                                onClick = { reviewVideo = (video.caption?.takeIf { it.isNotBlank() } ?: "Vídeo sem descrição") to video.videoUrl },
+                                onClick = { reviewVideo = Triple(video.id, video.caption?.takeIf { it.isNotBlank() } ?: "Vídeo sem descrição", video.videoUrl) },
                                 enabled = video.videoUrl.startsWith("https://", ignoreCase = true),
                             ) { Text("Assistir para revisão") }
                             OutlinedButton(
@@ -1056,10 +1057,21 @@ fun AdminScreen(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun AdminVideoReviewPreview(caption: String, url: String, onClose: () -> Unit) {
+private fun AdminVideoReviewPreview(videoId: String, caption: String, url: String, viewModel: AfiliShopViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var failure by remember(url) { mutableStateOf(false) }
+    var labels by remember(videoId, url) { mutableStateOf<Set<String>?>(null) }
+    var labelsUnavailable by remember(videoId, url) { mutableStateOf(false) }
+    LaunchedEffect(videoId, url) {
+        try {
+            labels = viewModel.adminConfirmedVideoLabels(videoId, url)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            labelsUnavailable = true
+        }
+    }
     val player = remember(url, context) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
@@ -1087,7 +1099,7 @@ private fun AdminVideoReviewPreview(caption: String, url: String, onClose: () ->
         onDismissRequest = onClose,
         title = { Text(caption, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AndroidView(
                     factory = { PlayerView(it).apply {
                         useController = true
@@ -1099,6 +1111,24 @@ private fun AdminVideoReviewPreview(caption: String, url: String, onClose: () ->
                 if (failure) {
                     Text("Não foi possível reproduzir este vídeo.", color = MaterialTheme.colorScheme.error)
                 }
+                Text("Classificações confirmadas", fontWeight = FontWeight.Bold)
+                listOf(
+                    "ai_generated" to "Gerado por IA",
+                    "age_18" to "Conteúdo +18",
+                    "dangerous_activity" to "Conteúdo perigoso",
+                    "sensitive_conflict" to "Conflito / violência",
+                ).forEach { (code, title) ->
+                    val status = when {
+                        labelsUnavailable -> "Indisponível"
+                        labels == null -> "Consultando…"
+                        labels?.contains(code) == true -> "Confirmado"
+                        else -> "Sem confirmação"
+                    }
+                    Text("$title: $status", style = MaterialTheme.typography.bodySmall,
+                        color = if (labels?.contains(code) == true) Color(0xFFFFA552) else MaterialTheme.colorScheme.onSurface)
+                }
+                Text("Ausência de rótulo não comprova que o vídeo é seguro ou autêntico. O parecer detalhado e a decisão administrativa ainda dependem do backend.",
+                    style = MaterialTheme.typography.bodySmall)
                 Text("Revisão administrativa. A reprodução não registra uma visualização no feed.",
                     style = MaterialTheme.typography.bodySmall)
             }
