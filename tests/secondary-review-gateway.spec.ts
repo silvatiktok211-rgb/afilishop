@@ -141,3 +141,16 @@ test("authenticated check reports only allowlisted diagnostic codes and never le
   const other=await handleSecondaryReview(request({op:"claim"}),env,async()=>Response.json({code:"42501"},{status:403}));
   assert.deepEqual(await other.json(),{error:"gateway_unavailable"});
 });
+
+test("runner check logs only safe status and error codes",async()=>{
+  const c=createSecondaryGateway(RUNNER_ENDPOINT,secret,async()=>Response.json({
+    error:"gateway_unavailable",db_status:401,db_code:"PGRST301",message:"private secret material"
+  },{status:503}));
+  await assert.rejects(c.check(),{message:"Gateway check failed: HTTP 503; reason=gateway_unavailable; database HTTP=401; database code=PGRST301"});
+  const bad=createSecondaryGateway(RUNNER_ENDPOINT,secret,async()=>Response.json({
+    error:"private",db_status:"private",db_code:"private"
+  },{status:503}));
+  await assert.rejects(bad.check(),{message:"Gateway check failed: HTTP 503; reason=unclassified; database HTTP=0; database code=unclassified"});
+  const net=createSecondaryGateway(RUNNER_ENDPOINT,secret,async()=>{throw Error("private network details");});
+  await assert.rejects(net.check(),{message:"Gateway check failed: HTTP 0; reason=unclassified; database HTTP=0; database code=network_or_client"});
+});
