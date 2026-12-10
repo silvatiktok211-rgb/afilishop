@@ -425,11 +425,19 @@ fun SettingsScreen(
                             "Entrar, transmitir e enviar presentes",
                             onLives,
                         )
-                        if (state.isAdmin) {
+
+                    }
+                }
+
+                if (state.isAdmin && state.user != null &&
+                    state.adminAccessOwner == state.user?.id && !state.adminCheckFailed) {
+                    item { SectionTitle("Administração") }
+                    item {
+                        SettingsCard {
                             SettingsNavigationRow(
                                 Icons.Default.AdminPanelSettings,
-                                "Administração",
-                                "Painel protegido da AfiliShop",
+                                "Painel administrativo",
+                                "Central de revisão, usuários, vídeos e ferramentas",
                                 onAdmin,
                             )
                         }
