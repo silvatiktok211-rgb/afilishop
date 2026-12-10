@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
@@ -44,7 +43,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -67,7 +65,6 @@ import com.afilishop.app.data.AccountSettingsRepository
 import com.afilishop.app.data.AccountSettingsSnapshot
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.PushRegistrationCard
-import com.afilishop.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,8 +80,6 @@ fun SettingsScreen(
     onAdmin: () -> Unit = {},
     onTerms: () -> Unit = {},
     onSignedOut: () -> Unit,
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
-    onThemeModeChange: (ThemeMode) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -94,7 +89,6 @@ fun SettingsScreen(
     var loading by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
-    var showAppearanceDialog by remember { mutableStateOf(false) }
 
     suspend fun reloadSettings() {
         loading = true
@@ -131,44 +125,6 @@ fun SettingsScreen(
         )
     }
 
-    if (showAppearanceDialog) {
-        AlertDialog(
-            onDismissRequest = { showAppearanceDialog = false },
-            title = { Text("Aparência") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ThemeMode.entries.forEach { mode ->
-                        val label = when (mode) {
-                            ThemeMode.SYSTEM -> "Usar tema do aparelho"
-                            ThemeMode.LIGHT -> "Claro"
-                            ThemeMode.DARK -> "Escuro"
-                        }
-                        ListItem(
-                            headlineContent = { Text(label) },
-                            trailingContent = {
-                                RadioButton(
-                                    selected = themeMode == mode,
-                                    onClick = null,
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onThemeModeChange(mode)
-                                    showAppearanceDialog = false
-                                },
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAppearanceDialog = false }) {
-                    Text("Fechar")
-                }
-            },
-        )
-    }
-
     Scaffold(
         modifier = Modifier.padding(padding),
         topBar = {
@@ -201,36 +157,13 @@ fun SettingsScreen(
                         "Senha e exclusão da conta",
                         onClick = onSecurity,
                     )
-                    ListItem(
-                        headlineContent = { Text("Permissões da conta") },
-                        supportingContent = { Text("Atualizar acesso diretamente do servidor") },
-                        leadingContent = { Icon(Icons.Default.AdminPanelSettings, null) },
-                        trailingContent = {
-                            TextButton(
-                                onClick = { viewModel.refreshAdminAccess() },
-                                enabled = !state.adminAccessChecking,
-                            ) {
-                                if (state.adminAccessChecking) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Text("Verificar")
-                                }
-                            }
-                        },
-                    )
+
                 }
             }
-            state.adminAccessMessage?.let { accessMessage ->
-                item {
-                    Text(
-                        accessMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.isAdmin) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                }
-            }
+            // Admin entry is visible only to the session whose admin role
+            // was checked against user_roles. The server guards every action.
             if (state.isAdmin && state.user?.id == state.accountAccessUserId) {
+                item { SectionTitle("Administração") }
                 item {
                     SettingsCard {
                         SettingsNavigationRow(
@@ -351,16 +284,6 @@ fun SettingsScreen(
             item { SectionTitle("Preferências") }
             item {
                 SettingsCard {
-                    SettingsNavigationRow(
-                        Icons.Default.Palette,
-                        "Aparência",
-                        when (themeMode) {
-                            ThemeMode.SYSTEM -> "Automático pelo aparelho"
-                            ThemeMode.LIGHT -> "Tema claro"
-                            ThemeMode.DARK -> "Tema escuro"
-                        },
-                        onClick = { showAppearanceDialog = true },
-                    )
                     SettingsNavigationRow(
                         Icons.Default.LiveTv,
                         "Entrada nas lives",
