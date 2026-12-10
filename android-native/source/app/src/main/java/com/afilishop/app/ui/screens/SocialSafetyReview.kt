@@ -23,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.afilishop.app.data.SocialSafetyViolation
-import com.afilishop.app.data.backendFailureMessage
 import com.afilishop.app.ui.AfiliShopViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -42,7 +41,7 @@ internal fun SocialSafetyReview(viewModel: AfiliShopViewModel, viewerId: String?
         busy = true
         try { events = viewModel.socialSafetyViolations(); error = null }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { error = backendFailureMessage(failure, "revisão de segurança") }
+        catch (failure: Exception) { error = adminReviewError(failure, "revisão de segurança") }
         finally { busy = false }
     }
     LaunchedEffect(viewerId) { if (viewerId != null) reload() }
@@ -94,7 +93,7 @@ internal fun SocialSafetyReview(viewModel: AfiliShopViewModel, viewerId: String?
                             selected = null
                             reload()
                         } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (failure: Exception) { error = backendFailureMessage(failure, "revisão de segurança") }
+                        catch (failure: Exception) { error = adminReviewError(failure, "revisão de segurança") }
                         finally { busy = false }
                     }
                 }) { Text("Confirmar decisão") }
