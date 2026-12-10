@@ -11,7 +11,8 @@ import { pathToFileURL } from "node:url";
 import { createSecondaryQueueDB, runOneSecondaryJob } from "../src/lib/srv/secondary-review-queue.server.ts";
 import { createSecondaryGateway, RUNNER_ENDPOINT, GatewayCheckFailure } from "../src/lib/srv/secondary-review-gateway-client.server.ts";
 import type { LeasedReviewJob } from "../src/lib/srv/secondary-review-queue.server.ts";
-import { POLICY_VERSION, inspectFrame } from "../src/lib/srv/cloudflare-secondary-moderation.server.ts";
+import { POLICY_VERSION } from "../src/lib/srv/cloudflare-secondary-moderation.server.ts";
+import { inspectClefFrame } from "../src/lib/srv/clef-visual-pilot.server.ts";
 
 const exec = promisify(execFile);
 const DB = "https://mdfmqslxlpwjczleyfjn.supabase.co";
@@ -174,7 +175,7 @@ export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
     },
     async run(){
       return runOneSecondaryJob({...db,
-        inspect:(frame,key,reserve)=>inspectFrame(frame,key,reserve,{CLOUDFLARE_ACCOUNT_ID:cfg.aiAccount,CLOUDFLARE_API_TOKEN:cfg.aiToken},fetcher),
+        inspect:(frame,key,reserve)=>inspectClefFrame(frame,key,reserve,{CLOUDFLARE_ACCOUNT_ID:cfg.aiAccount,CLOUDFLARE_API_TOKEN:cfg.aiToken},fetcher),
         extractVerifiedFrames:async job=>{
           const a=await load(job.video_id,job);
           if(a.digest!==job.asset_sha256)throw Error("asset_changed");
