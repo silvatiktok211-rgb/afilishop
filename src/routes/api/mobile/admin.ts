@@ -88,14 +88,16 @@ export const Route = createFileRoute("/api/mobile/admin")({
               .select("id,display_name")
               .in("id", ownerIds)
           : { data: [] };
+        // Check migration readiness even when there are no candidate jobs.
+        const decisionQuery = (supabaseAdmin as any)
+          .from("admin_video_review_decisions")
+          .select("job_id,decision,ai_origin_assessment,reason,reviewed_at");
         const { data: reviewDecisions, error: decisionsError } = jobRows.length
-          ? await (supabaseAdmin as any).from("admin_video_review_decisions")
-              .select("job_id,decision")
-              .in("job_id", jobRows.map(j => j.id))
-          : { data: [], error: { code: "unverified" } };
+          ? await decisionQuery.in("job_id", jobRows.map(j => j.id))
+          : await decisionQuery.limit(1);
         const byVideo = new Map((reviewVideos ?? []).map(v => [v.id, v]));
         const byOwner = new Map((reviewOwners ?? []).map(p => [p.id, p.display_name]));
-        const byDecision = new Map(((reviewDecisions ?? []) as any[]).map(v => [v.job_id, v.decision]));
+        const byDecision = new Map(((reviewDecisions ?? []) as any[]).map(v => [v.job_id, v]));
         const reviewQueue = jobRows.map(job => {
           const video = byVideo.get(job.video_id);
           return {
@@ -107,12 +109,15 @@ export const Route = createFileRoute("/api/mobile/admin")({
             description: video?.description || "",
             status: job.status,
             candidate: job.candidate,
-            decision: byDecision.get(job.id) || null,
+            decision: byDecision.get(job.id)?.decision || null,
+            reviewerAssessment: byDecision.get(job.id)?.ai_origin_assessment || null,
+            reviewerReason: byDecision.get(job.id)?.reason || null,
+            reviewedAt: byDecision.get(job.id)?.reviewed_at || null,
             isActive: video?.is_active === true,
             moderationDisabled: video?.moderation_disabled === true,
           };
         });
-        const reviewActionsReady = jobRows.length > 0 && !decisionsError;
+        const reviewActionsReady = !decisionsError;
         return Response.json({
           ok: true,
           reviewQueue,
