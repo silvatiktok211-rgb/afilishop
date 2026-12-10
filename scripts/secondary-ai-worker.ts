@@ -151,8 +151,9 @@ export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
     if(!Array.isArray(data)||data.length!==1||data[0].id!==id)throw Error("video_not_found");
     return data[0];
   }
-  async function load(id:string,job?:LeasedReviewJob){
-    const r=await row(id,job), sources=mediaSources(r), bytes:Uint8Array[]=[];
+  async function load(id:string,job?:LeasedReviewJob){return loadRow(await row(id,job));}
+  async function loadRow(r:Row){
+    const sources=mediaSources(r), bytes:Uint8Array[]=[];
     let remaining=MAX_BYTES;
     const deadline=Date.now()+180_000;
     for(const s of sources){if(Date.now()>deadline)throw Error("media_fetch_deadline");const b=await download(s,remaining,cfg,fetcher);remaining-=b.length;bytes.push(b);}
@@ -172,6 +173,17 @@ export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
         body:JSON.stringify({video_id:id,asset_sha256:a.digest,policy_version:POLICY_VERSION,evidence_revision:evidence,priority,frame_count:priority===2?5:3})
       });
       return "enqueued";
+    },
+    async preparePilot(){
+      if(!gateway)throw Error("gateway_required");
+      if(!(await gateway.check()).enabled)return "disabled";
+      const source=await gateway.pilotSource();
+      if(!source)return "no_new_pilot";
+      const a=await loadRow(source);
+      const current=await gateway.pilotSource();
+      if(!current||current.id!==source.id||current.video_url!==source.video_url||current.user_id!==source.user_id)throw Error("pilot_source_changed");
+      await gateway.pilotEnqueue(source.id,a.digest);
+      return "pilot_enqueued";
     },
     async run(){
       return runOneSecondaryJob({...db,
@@ -210,7 +222,10 @@ async function main(){
     aiToken:process.env.CLOUDFLARE_API_TOKEN??"",
   });
   const [cmd,id,evidence,priority]=process.argv.slice(2);
-  if(cmd==="run")console.log(await worker.run());
+  if(cmd==="pilot"){
+    const prepared=await worker.preparePilot();console.log(prepared);
+    if(prepared!=="disabled")console.log(await worker.run());
+  }else if(cmd==="run")console.log(await worker.run());
   else if(cmd==="enqueue"&&(priority==="1"||priority==="2"))console.log(await worker.enqueue(id,evidence,Number(priority) as 1|2));
   else throw Error("expected_run_or_enqueue");
 }
