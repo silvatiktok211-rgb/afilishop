@@ -368,6 +368,20 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         socialRpc<SocialModerationReceipt>("moderated_edit_social_text", socialTextEdit("video", id, content))
             .requireAccepted().accepted
 
+    // Read only confirmed labels for the current media URL. A missing row is not a clean verdict.
+    suspend fun adminConfirmedVideoLabels(videoId: String, sourceUrl: String): Set<String> {
+        val userId = session?.user?.id ?: error("Administrator required")
+        check(isAdmin(userId)) { "Administrator required" }
+        val rows = getTable<JsonObject>("video_safety_labels", mapOf(
+            "select" to "labels",
+            "video_id" to "eq.$videoId",
+            "source_url" to "eq.$sourceUrl",
+            "limit" to "1",
+        ))
+        val labels = rows.singleOrNull()?.get("labels") as? JsonArray ?: return emptySet()
+        return labels.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
+    }
+
     suspend fun socialSafetyViolations(): List<SocialSafetyViolation> =
         socialRpc("admin_social_text_violations", JsonObject(mapOf("_limit" to JsonPrimitive(50))))
 
