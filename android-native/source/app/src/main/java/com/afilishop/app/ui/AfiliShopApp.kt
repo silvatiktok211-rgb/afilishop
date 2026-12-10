@@ -40,6 +40,7 @@ import com.afilishop.app.ui.components.NativePushRegistrar
 import com.afilishop.app.ui.components.SiteSyncEffect
 import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
+import com.afilishop.app.ui.screens.AdminVideoReviewScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.CommunityScreen
 import com.afilishop.app.ui.screens.ConversationScreen
@@ -511,7 +512,19 @@ fun AfiliShopApp(
                 LiveScreen(viewModel, padding, onBack = { navController.popBackStack() })
             }
             composable("admin") {
-                AdminScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                AdminScreen(
+                    viewModel,
+                    padding,
+                    onBack = { navController.popBackStack() },
+                    onVideoReview = { navController.navigate("admin-review") },
+                )
+            }
+            composable("admin-review") {
+                AdminVideoReviewScreen(
+                    viewModel = viewModel,
+                    padding = padding,
+                    onBack = { navController.popBackStack() },
+                )
             }
             composable(
                 "store/{slug}",
