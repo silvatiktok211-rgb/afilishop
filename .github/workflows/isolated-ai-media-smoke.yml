@@ -33,22 +33,24 @@ jobs:
           ffmpeg -v error -f lavfi -i 'smptebars=size=320x240' -frames:v 1 -threads 1 /tmp/afilishop-smoke/color-bars.jpg
       - name: Regression tests for secondary review
         run: node --experimental-strip-types --test tests/cloudflare-secondary-moderation.spec.ts tests/secondary-review-queue.spec.ts tests/secondary-ai-worker.spec.ts tests/secondary-review-gateway.spec.ts
-      - name: Real Workers AI inference via application adapter (six calls maximum)
+      - name: Real Workers AI inference via application adapter (twelve calls maximum)
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           node --experimental-strip-types --input-type=module <<'NODE'
           import { readFile } from 'node:fs/promises';
-          import { inspectFrame, proposeDecision } from './src/lib/srv/cloudflare-secondary-moderation.server.ts';
+          import { inspectFrame, proposeDecision, needsSecondOpinion, reconcileFrameFindings } from './src/lib/srv/cloudflare-secondary-moderation.server.ts';
           const names = ['image','frame-1','frame-2','frame-3','abstract-red','color-bars'];
           const reserved = new Set();
           const reserve = async (_, day, key) => {
-            if (reserved.has(key) || reserved.size >= 6) return false;
+            if (reserved.has(key) || reserved.size >= 12) return false;
             reserved.add(key);
             return true;
           };
           const results = [];
+          const primaryResults = [];
+          let confirmations = 0;
           for (const name of names) {
             const bytes = await readFile('/tmp/afilishop-smoke/' + name + '.jpg');
             // Only synthetic media is used; capture a bounded, escaped model reply, never request headers.
@@ -72,8 +74,17 @@ jobs:
             };
             const result = await inspectFrame(bytes, 'isolated-smoke-' + name, reserve, process.env, observedFetch);
             if (result.status !== 'ok') console.log('Synthetic diagnostic ' + name + ': ' + JSON.stringify(diagnostic));
-            results.push(result);
-            console.log(name + ': ' + JSON.stringify(result));
+            primaryResults.push(result);
+            let final = result;
+            if (needsSecondOpinion(result)) {
+              confirmations++;
+              const second = await inspectFrame(bytes, 'isolated-smoke-confirm-' + name, reserve, process.env, observedFetch, 'confirmation');
+              final = reconcileFrameFindings(result, second);
+              console.log('Confirmation ' + name + ': ' + JSON.stringify(second));
+            }
+            results.push(final);
+            console.log('Primary ' + name + ': ' + JSON.stringify(result));
+            console.log(name + ': ' + JSON.stringify(final));
           }
           const video = results.slice(1,4);
           console.log('Image response valid: ' + (results[0].status === 'ok'));
@@ -83,5 +94,8 @@ jobs:
           console.log('Benign fixture accuracy: ' + correct + '/' + names.length);
           console.log('False risk labels: ' + results.filter(x => x.status === 'ok' && x.finding.category !== 'none' && x.finding.category !== 'uncertain').length);
           console.log('Uncertain or unavailable: ' + results.filter(x => x.status !== 'ok' || x.finding.category === 'uncertain').length);
+          console.log('Primary false risk labels: ' + primaryResults.filter(x => x.status === 'ok' && x.finding.category !== 'none' && x.finding.category !== 'uncertain').length);
+          console.log('Confirmation calls: ' + confirmations);
+          console.log('Total reserved calls: ' + reserved.size);
           if (correct !== names.length) process.exitCode = 1;
           NODE
