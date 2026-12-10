@@ -28,7 +28,7 @@ test("actual Supabase SDK makes one bounded read with legacy or opaque key",asyn
       assert.equal(headers.get("authorization"),key.startsWith("sb_secret_")?null:"Bearer "+key);
       return Response.json([]);
     });
-    assert.deepEqual(await response.json(),{ok:true,enabled:false});
+    assert.deepEqual(await response.json(),{ok:true,enabled:false,scope:"disabled"});
     assert.equal(calls,1);
   }
 });
