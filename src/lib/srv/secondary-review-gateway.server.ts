@@ -5,7 +5,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SECRET = /^[a-f0-9]{64}$/;
 type Env = { SECONDARY_AI_RUNNER_SECRET?: string; SECONDARY_AI_GATEWAY_ENABLED?: string; SUPABASE_URL?: string; SUPABASE_SERVICE_ROLE_KEY?: string };
 type Obj = Record<string, unknown>;
-type DbResult = { data: unknown; error: { code?: string } | null; status: number };
+type DbResult = { data: unknown; error: { code?: string; message?: string } | null; status: number };
 type DbQuery = PromiseLike<DbResult> & {
   eq(column: string, value: string | boolean): DbQuery;
   gt(column: string, value: string): DbQuery;
@@ -21,18 +21,40 @@ export type GatewayDbFactory = (url: string, key: string) => GatewayDbClient;
 // The official SDK is used by the route. Restrict its transport to the original
 // database and never forward credentials through a redirect. Opaque secret keys
 // belong in apikey, not in a bearer JWT header.
-export function createGatewayFetch(url: string, key: string, fetcher: typeof fetch = fetch): typeof fetch {
+const TRANSPORT_CODES = new Set(["transport_destination","transport_redirect","transport_timeout","transport_invocation","transport_request_context","transport_dns","transport_tls","transport_network","transport_unknown"]);
+function classifyTransport(error:unknown):string {
+  const e=error instanceof Error?error:null;
+  const message=e?.message??"";
+  if(e?.name==="AbortError"||e?.name==="TimeoutError"||/\b(?:timeout|timed out|aborted)\b/i.test(message))return "transport_timeout";
+  if(/illegal invocation|incorrect this reference/i.test(message))return "transport_invocation";
+  if(/different request|outside a request|global scope/i.test(message))return "transport_request_context";
+  if(/\b(?:DNS|ENOTFOUND|EAI_AGAIN)\b/i.test(message))return "transport_dns";
+  if(/\b(?:TLS|SSL|certificate)\b/i.test(message))return "transport_tls";
+  if(/\b(?:network|fetch failed|ECONNRESET|ECONNREFUSED|connection refused)\b/i.test(message))return "transport_network";
+  return "transport_unknown";
+}
+const transportFailure=(code:string)=>Response.json({code,message:"Database transport failure"},{status:502,headers:{"Cache-Control":"no-store"}});
+export function createGatewayFetch(url: string, key: string, fetcher: typeof fetch = (input,init)=>globalThis.fetch(input,init)): typeof fetch {
   if (url !== DB) throw Error("invalid_database_origin");
   return async (input, init) => {
-    const target = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-    if (target.origin !== DB || target.username || target.password || target.hash ||
-        !target.pathname.startsWith("/rest/v1/")) throw Error("invalid_database_destination");
-    const headers = new Headers(input instanceof Request ? input.headers : undefined);
-    new Headers(init?.headers).forEach((v,k) => headers.set(k,v));
-    headers.set("apikey",key);
-    if (key.startsWith("sb_secret_")) headers.delete("authorization");
-    else headers.set("authorization","Bearer "+key);
-    return fetcher(input,{...init,headers,redirect:"error",signal:init?.signal ?? AbortSignal.timeout(10000)});
+    // Cloudflare runtime methods must retain their global invocation context.
+    // Normalize URL objects to strings, and never follow a credentialed redirect.
+    try {
+      const target = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (target.origin !== DB || target.username || target.password || target.hash ||
+          !target.pathname.startsWith("/rest/v1/")) return transportFailure("transport_destination");
+      const headers = new Headers(input instanceof Request ? input.headers : undefined);
+      new Headers(init?.headers).forEach((v,k) => headers.set(k,v));
+      headers.set("apikey",key);
+      if (key.startsWith("sb_secret_")) headers.delete("authorization");
+      else headers.set("authorization","Bearer "+key);
+      const r=await fetcher(input instanceof Request?input:target.href,{...init,headers,redirect:"manual",signal:init?.signal ?? AbortSignal.timeout(10000)});
+      if(r.status>=300&&r.status<400){
+        await r.body?.cancel().catch(()=>{});
+        return transportFailure("transport_redirect");
+      }
+      return r;
+    }catch(error){return transportFailure(classifyTransport(error));}
   };
 }
 
@@ -42,8 +64,10 @@ class DbFailure extends Error {
   readonly code: string;
   constructor(result: DbResult) {
     super("db_unavailable");
-    this.status=Number.isInteger(result.status)&&result.status>=100&&result.status<=599?result.status:0;
-    this.code=SAFE_DB_CODES.has(result.error?.code??"")?result.error!.code!:"unclassified";
+    const code=result.error?.code??"";
+    const isTransport=TRANSPORT_CODES.has(code)||result.status===0;
+    this.status=!isTransport&&Number.isInteger(result.status)&&result.status>=100&&result.status<=599?result.status:0;
+    this.code=TRANSPORT_CODES.has(code)?code:result.status===0?classifyTransport(new Error(result.error?.message??"")):SAFE_DB_CODES.has(code)?code:"unclassified";
   }
 }
 async function readResult(query: PromiseLike<DbResult>): Promise<unknown> {
