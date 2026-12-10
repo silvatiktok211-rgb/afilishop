@@ -8,7 +8,12 @@ async function authorize(request: Request) {
   const supabase = createClient(
     process.env.SUPABASE_URL!,
     process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false } },
+    {
+      auth: { persistSession: false, autoRefreshToken: false },
+      // getUser(token) verifies a JWT but does NOT log that token into this
+      // Supabase client. Every subsequent RLS query must explicitly use it.
+      global: { headers: { Authorization: `Bearer ${accessToken}` } },
+    },
   );
   const { data: userData, error } = await supabase.auth.getUser(accessToken);
   if (error || !userData.user) return null;
