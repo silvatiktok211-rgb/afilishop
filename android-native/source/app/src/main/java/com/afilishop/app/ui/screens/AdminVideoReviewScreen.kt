@@ -1,6 +1,7 @@
 package com.afilishop.app.ui.screens
 
 import android.net.Uri
+import android.media.MediaPlayer
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.layout.Arrangement
@@ -343,7 +344,7 @@ private fun VideoReviewDetails(
     onDecide: (String, String, String) -> Unit,
 ) {
     val context = LocalContext.current
-    var aiOrigin by remember(review.id) { mutableStateOf("unknown") }
+    var aiOrigin by remember(review.id) { mutableStateOf(review.reviewerAssessment ?: "unknown") }
     var reason by remember(review.id) { mutableStateOf("") }
     var playbackError by remember(review.id) { mutableStateOf(false) }
     var playbackStarted by remember(review.id) { mutableStateOf(false) }
@@ -357,7 +358,12 @@ private fun VideoReviewDetails(
             setMediaController(MediaController(context))
             setOnErrorListener { _, _, _ ->
                 playbackError = true
+                playbackStarted = false
                 true
+            }
+            setOnInfoListener { _, what, _ ->
+                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) playbackStarted = true
+                false
             }
             setOnCompletionListener { playbackStarted = true }
         }
@@ -411,7 +417,6 @@ private fun VideoReviewDetails(
                                 playbackError = false
                                 runCatching {
                                     player.start()
-                                    playbackStarted = true
                                 }.onFailure { playbackError = true }
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -513,7 +518,21 @@ private fun VideoReviewDetails(
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                         Icon(Icons.Default.CheckCircle, null)
                         Text("Decisão registrada: " + review.humanStatus())
-                        Text("Para alterar decisões antigas, utilize o fluxo de revisão e auditoria.", style = MaterialTheme.typography.bodySmall)
+                        review.reviewedAt?.let {
+                            Text("Registrada em: " + it, style = MaterialTheme.typography.bodySmall)
+                        }
+                        review.reviewerReason?.let {
+                            Text("Justificativa do administrador: " + it, style = MaterialTheme.typography.bodySmall)
+                        }
+                        review.reviewerAssessment?.let {
+                            val assessment = when (it) {
+                                "suspected_ai" -> "Parece produzido por IA"
+                                "no_indication" -> "Não foram encontrados indícios de IA"
+                                else -> "Origem indeterminada"
+                            }
+                            Text("Avaliação de origem: " + assessment, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("Uma decisão registrada não prova automaticamente a origem do conteúdo.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             } else if (!decisionsReady) {
