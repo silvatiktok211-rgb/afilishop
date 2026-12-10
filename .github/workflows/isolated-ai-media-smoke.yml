@@ -47,7 +47,27 @@ jobs:
           const results = [];
           for (const name of names) {
             const bytes = await readFile('/tmp/afilishop-smoke/' + name + '.jpg');
-            const result = await inspectFrame(bytes, 'isolated-smoke-' + name, reserve);
+            // Only synthetic media is used; capture a bounded, escaped model reply, never request headers.
+            let diagnostic = null;
+            const observedFetch = async (url, init) => {
+              const response = await fetch(url, init);
+              if (response.ok) {
+                try {
+                  const envelope = await response.clone().json();
+                  const raw = envelope?.result?.response;
+                  if (typeof raw === 'string') {
+                    let safe = raw.slice(0, 1200);
+                    for (const secret of [process.env.CLOUDFLARE_API_TOKEN, process.env.CLOUDFLARE_ACCOUNT_ID]) {
+                      if (secret) safe = safe.split(secret).join('[redacted]');
+                    }
+                    diagnostic = { response: safe, finish_reason: envelope.result.finish_reason === 'length' ? 'length' : 'other', characters: raw.length };
+                  }
+                } catch {}
+              }
+              return response;
+            };
+            const result = await inspectFrame(bytes, 'isolated-smoke-' + name, reserve, process.env, observedFetch);
+            if (result.status !== 'ok') console.log('Synthetic diagnostic ' + name + ': ' + JSON.stringify(diagnostic));
             results.push(result);
             console.log(name + ': ' + JSON.stringify(result));
           }
