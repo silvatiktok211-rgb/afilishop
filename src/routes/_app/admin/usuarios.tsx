@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState, Suspense } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   AlertCircle,
   Radio,
+  RefreshCw,
 } from "lucide-react";
 import {
   listUsersWithRoles,
@@ -22,6 +23,8 @@ import {
   setUserLivePermission,
 } from "@/lib/server-functions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useAuth } from "@/hooks/useAuth";
 import { VerificationBadge, type VerificationType } from "@/components/VerificationBadge";
 
 export const Route = createFileRoute("/_app/admin/usuarios")({
@@ -47,6 +50,7 @@ type Row = {
 };
 
 function AdminUsersPage() {
+  const { user: signedInUser, isAdmin } = useAuth();
   const list = useServerFn(listUsersWithRoles);
   const updateRole = useServerFn(setUserRole);
   const updateStatus = useServerFn(setUserStatus);
@@ -56,6 +60,10 @@ function AdminUsersPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(0);
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const mountedRef = useRef(true);
 
   const load = useCallback(async () => {
@@ -108,16 +116,21 @@ function AdminUsersPage() {
   }, [load]);
 
   const changeRole = async (userId: string, role: "admin" | "editor" | "user") => {
+    if (userId === signedInUser?.id) return toast.error("Não altere seu próprio cargo por esta tela.");
+    setBusyUserId(userId);
     try {
       await updateRole({ data: { userId, role } });
       toast.success("Permissão atualizada");
       load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha");
-    }
+    } finally { setBusyUserId(null); }
   };
 
   const changeStatus = async (userId: string, status: "active" | "suspended" | "banned") => {
+    if (userId === signedInUser?.id && status !== "active") return toast.error("Você não pode suspender sua própria conta.");
+    if (status === "banned" && !window.confirm("Confirmar banimento deste usuário?")) return;
+    setBusyUserId(userId);
     try {
       await updateStatus({ data: { userId, status } });
       toast.success(
@@ -130,28 +143,38 @@ function AdminUsersPage() {
       load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha");
-    }
+    } finally { setBusyUserId(null); }
   };
 
   const changeVerification = async (userId: string, type: VerificationType) => {
+    setBusyUserId(userId);
     try {
       await updateVerification({ data: { userId, type } });
       toast.success("Verificação atualizada");
       load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha");
-    }
+    } finally { setBusyUserId(null); }
   };
 
   const toggleLive = async (userId: string, allow: boolean) => {
+    setBusyUserId(userId);
     try {
       await updateLivePermission({ data: { userId, allow } });
       toast.success(allow ? "Live liberada para este usuário" : "Permissão de live removida");
       load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha");
-    }
+    } finally { setBusyUserId(null); }
   };
+
+  const filteredUsers = useMemo(() => (rows ?? []).filter(u => {
+    const term = search.trim().toLocaleLowerCase("pt-BR");
+    return (statusFilter === "all" || u.status === statusFilter) &&
+      (!term || [u.display_name || "", u.email, u.id, u.phone || ""].some(value => value.toLocaleLowerCase("pt-BR").includes(term)));
+  }), [rows, search, statusFilter]);
+  const pageSize = 20;
+  const visibleUsers = filteredUsers.slice(page * pageSize, (page + 1) * pageSize);
 
   const statusBadge = (s: string) => {
     if (s === "suspended")
@@ -191,7 +214,18 @@ function AdminUsersPage() {
           </p>
         </div>
       </div>
-      {loading ? (
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Input className="min-w-0 flex-1 sm:max-w-sm" value={search} aria-label="Buscar usuários" placeholder="Buscar por nome, e-mail ou ID" onChange={e => { setSearch(e.target.value); setPage(0); }} />
+        <select aria-label="Filtrar status de usuários" className="rounded-lg border bg-background px-3 py-2 text-sm" value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setPage(0); }}>
+          <option value="all">Todos os status</option>
+          <option value="active">Ativos</option>
+          <option value="suspended">Suspensos</option>
+          <option value="banned">Banidos</option>
+        </select>
+        <Button size="icon" variant="outline" aria-label="Atualizar usuários" onClick={() => void load()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /></Button>
+        <span className="w-full text-xs text-muted-foreground">{filteredUsers.length} usuários encontrados de {rows?.length ?? 0}</span>
+      </div>
+      {!isAdmin ? <p className="rounded-xl border p-5 text-sm text-muted-foreground">Gerenciamento de usuários restrito a administradores.</p> : loading ? (
         <div className="flex flex-col items-center justify-center py-12 space-y-3">
           <div className="h-8 w-8 border-4 border-primary border-t-transparent animate-spin rounded-full" />
           <p className="text-sm text-muted-foreground font-medium animate-pulse">
@@ -207,7 +241,7 @@ function AdminUsersPage() {
             Tentar Novamente
           </Button>
         </div>
-      ) : !rows || rows.length === 0 ? (
+      ) : visibleUsers.length === 0 ? (
         <div className="text-center py-20 bg-secondary/20 rounded-3xl border-2 border-dashed border-border">
           <UserIcon className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
           <p className="text-sm font-bold text-muted-foreground">Nenhum usuário encontrado</p>
@@ -215,7 +249,7 @@ function AdminUsersPage() {
         </div>
       ) : (
         <div className="space-y-2">
-          {rows.map((u) => {
+          {visibleUsers.map((u) => {
             const role: "admin" | "editor" | "user" = u.roles.includes("admin")
               ? "admin"
               : u.roles.includes("editor")
@@ -245,6 +279,7 @@ function AdminUsersPage() {
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <select
                     value={role}
+                    disabled={busyUserId === u.id || u.id === signedInUser?.id}
                     onChange={(e) =>
                       changeRole(u.id, e.target.value as "admin" | "editor" | "user")
                     }
@@ -259,6 +294,7 @@ function AdminUsersPage() {
                     <Award className="h-3 w-3 text-muted-foreground" />
                     <select
                       value={u.verification_type}
+                      disabled={busyUserId === u.id}
                       onChange={(e) => changeVerification(u.id, e.target.value as VerificationType)}
                       className="bg-transparent border-none p-0 focus:ring-0 outline-none"
                     >
@@ -273,6 +309,7 @@ function AdminUsersPage() {
                       size="sm"
                       variant="outline"
                       className="rounded-full h-8 text-xs"
+                      disabled={busyUserId === u.id}
                       onClick={() => changeStatus(u.id, "active")}
                     >
                       Reativar
@@ -283,7 +320,8 @@ function AdminUsersPage() {
                         size="sm"
                         variant="outline"
                         className="rounded-full h-8 text-xs"
-                        onClick={() => changeStatus(u.id, "suspended")}
+                        disabled={busyUserId === u.id || u.id === signedInUser?.id}
+                      onClick={() => changeStatus(u.id, "suspended")}
                       >
                         Suspender
                       </Button>
@@ -291,7 +329,8 @@ function AdminUsersPage() {
                         size="sm"
                         variant="outline"
                         className="rounded-full h-8 text-xs text-destructive border-destructive/40"
-                        onClick={() => changeStatus(u.id, "banned")}
+                        disabled={busyUserId === u.id || u.id === signedInUser?.id}
+                      onClick={() => changeStatus(u.id, "banned")}
                       >
                         Banir
                       </Button>
@@ -301,6 +340,7 @@ function AdminUsersPage() {
                     size="sm"
                     variant="outline"
                     className={`rounded-full h-8 text-xs ${u.live_permission ? "bg-amber-500/15 text-amber-600 border-amber-500/40" : ""}`}
+                    disabled={busyUserId === u.id}
                     onClick={() => toggleLive(u.id, !u.live_permission)}
                   >
                     <Radio className="h-3 w-3 mr-1" />
@@ -310,6 +350,7 @@ function AdminUsersPage() {
                     size="sm"
                     variant="outline"
                     className="rounded-full h-8 text-xs text-white bg-destructive hover:bg-destructive/90 border-destructive"
+                    disabled={busyUserId === u.id || u.id === signedInUser?.id}
                     onClick={async () => {
                       if (!window.confirm(`Excluir DEFINITIVAMENTE a conta de ${u.display_name || u.email}? Esta ação é irreversível.`)) return;
                       const { supabase } = await import("@/integrations/supabase/client");
@@ -325,6 +366,10 @@ function AdminUsersPage() {
               </div>
             );
           })}
+          <div className="flex items-center justify-between gap-2 pt-3 text-xs text-muted-foreground">
+            <span>Página {page + 1} de {Math.max(1, Math.ceil(filteredUsers.length / pageSize))}</span>
+            <div className="flex gap-2"><Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>Anterior</Button><Button size="sm" variant="outline" disabled={(page + 1) * pageSize >= filteredUsers.length} onClick={() => setPage(p => p + 1)}>Próxima</Button></div>
+          </div>
         </div>
       )}
     </div>
