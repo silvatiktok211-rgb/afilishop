@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planSecondaryReview, inspectFrame, proposeDecision, parseFrameFinding, MODEL } from "../src/lib/srv/cloudflare-secondary-moderation.server.ts";
+import { planSecondaryReview, inspectFrame, proposeDecision, parseFrameFinding, MODEL, needsSecondOpinion, reconcileFrameFindings } from "../src/lib/srv/cloudflare-secondary-moderation.server.ts";
 const normal = { primary: "approved" as const, credibleReports: 0, credibleSevereReport: false,
   confirmedRecentViolations: false, contextualRisk: false, syntheticOriginSuspected: false,
   auditSample: false, reviewedSameVersion: false, newMaterialEvidence: false };
@@ -92,4 +92,32 @@ test("observed single-line response preserves risk and suspicion; malformed vari
   for (const invalid of ["Category: unknown Synthetic Suspicion: true", raw+" Category: none", "Category: none Synthetic Suspicion: maybe", raw+" Synthetic Suspicion: false", "Category: none Synthetic Suspicion: false but prohibited", "Category: none Synthetic Suspicion:"]) {
     assert.equal(parseFrameFinding(invalid),null,invalid);
   }
+});
+
+test("second opinion keeps disagreement advisory and preserves confirmed risks", () => {
+  const benign = {status:"ok",finding:{category:"none",synthetic_suspicion:false}} as const;
+  const risk = {status:"ok",finding:{category:"sensitive_conflict",synthetic_suspicion:false}} as const;
+  const severe = {status:"ok",finding:{category:"prohibited",synthetic_suspicion:false}} as const;
+  const unavailable = {status:"unavailable",reason:"http_429"} as const;
+  const suspected = {status:"ok",finding:{category:"none",synthetic_suspicion:true}} as const;
+  assert.equal(needsSecondOpinion(benign),false);
+  assert.equal(needsSecondOpinion(risk),true);
+  assert.equal(needsSecondOpinion(suspected),true);
+  for (const second of [benign, unavailable, severe]) {
+    const d=proposeDecision([reconcileFrameFindings(risk,second)],false);
+    assert.deepEqual(d.labels,[]); assert.equal(d.needsReview,true); assert.equal(d.notifyCreatorAfterConfirmation,false);
+  }
+  assert.equal(proposeDecision([reconcileFrameFindings(severe,benign)],false).needsReview,true);
+  assert.deepEqual(proposeDecision([reconcileFrameFindings(risk,risk)],false).labels,["sensitive_conflict"]);
+  assert.equal(proposeDecision([reconcileFrameFindings(severe,severe)],false).suggestTemporaryHide,true);
+  assert.equal(proposeDecision([reconcileFrameFindings(suspected,benign)],false).needsReview,true);
+});
+test("confirmation uses separate prompt and requires its own budget reservation",async()=>{
+  const out=await inspectFrame(frame,"asset:confirm",async(_,__,key)=>{assert.equal(key,"asset:confirm");return true;},env,async(_,init)=>{
+    assert.match(JSON.parse(String(init?.body)).prompt,/Independently examine/);
+    return Response.json({success:true,result:{response:"Category: none Synthetic Suspicion: false"}});
+  },"confirmation");
+  assert.equal(out.status,"ok");
+  const denied=await inspectFrame(frame,"asset:confirm",async()=>false,env,async()=>{throw Error("must not call");},"confirmation");
+  assert.deepEqual(denied,{status:"unavailable",reason:"budget_or_duplicate"});
 });
