@@ -1133,10 +1133,11 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
                 val id = viewModel.adminSaveVideoReviewDraft(videoId, url, requested, hold, justification)
                 reloadLabels()
                 saved = !labelsUnavailable && storedDraft?.id == id &&
-                    storedDraft?.labels?.toSet() == requested && storedDraft?.note == justification
+                    storedDraft?.labels?.toSet() == requested && storedDraft?.note == justification &&
+                    (hold || storedDraft?.viewerNotice == true)
                 resultMessage = when {
                     saved && hold -> "Revisão manual salva. Publicação desativada pelo servidor."
-                    saved -> "Revisão manual salva no servidor. Rótulos públicos não alterados."
+                    saved -> "Revisão salva. Avisos da moderação disponibilizados para o feed."
                     else -> "Servidor recebeu a revisão, mas a releitura não confirmou este registro. Atualize antes de tentar novamente."
                 }
             } catch (cancelled: CancellationException) {
@@ -1206,7 +1207,7 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
                     }
                 }
                 Text("Classificação manual", fontWeight = FontWeight.Bold)
-                Text("Selecione os rótulos conforme as evidências. Esta revisão é privada; não publica rótulos nem confirma a origem do vídeo.",
+                Text("Selecione os rótulos conforme as evidências. Ao salvar, os avisos não etários ficam disponíveis no feed; a justificativa permanece privada. Suspeita de IA não é comprovação de origem.",
                     style = MaterialTheme.typography.bodySmall)
                 storedDraft?.let { Text("Última revisão manual: " + it.createdAt, style = MaterialTheme.typography.bodySmall) }
                 choices.forEach { (code, title) ->
@@ -1246,7 +1247,7 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
                 Button(enabled = canSave, onClick = {
                     if ("age_18" in draft) pendingDecision = "adult_hold" else submit(false)
                 }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "Salvando…" else if ("age_18" in draft) "Salvar +18 e desativar" else "Salvar classificação")
+                    Text(if (busy) "Salvando…" else if ("age_18" in draft) "Salvar +18 e desativar" else "Salvar e exibir avisos")
                 }
                 OutlinedButton(enabled = false, onClick = {}, modifier = Modifier.fillMaxWidth()) {
                     Text("Aprovar publicação")
@@ -1256,7 +1257,7 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
                 }
                 resultMessage?.let { Text(it, color = if (saved) Color(0xFF65D49B) else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.bodySmall) }
-                Text("A aprovação e os rótulos públicos dependem da integração segura do servidor. Marcar +18 mantém o vídeo desativado até existir reprodução restrita.",
+                Text("A aprovação definitiva depende da integração segura do servidor. Marcar +18 mantém o vídeo desativado até existir reprodução restrita.",
                     style = MaterialTheme.typography.bodySmall)
                 Text("Revisão administrativa. A reprodução não registra uma visualização no feed.",
                     style = MaterialTheme.typography.bodySmall)
