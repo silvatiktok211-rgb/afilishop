@@ -6,17 +6,9 @@ Parameters:
     Type: String
   OutputBucketName:
     Type: String
-  QueueArn:
-    Type: String
   BedrockModelId:
     Type: String
     Default: amazon.nova-micro-v1:0
-  EnableProcessing:
-    Type: String
-    AllowedValues: ['true', 'false']
-    Default: 'false'
-Conditions:
-  Enabled: !Equals [!Ref EnableProcessing, 'true']
 Resources:
   StartTranscription:
     Type: AWS::Serverless::Function
@@ -39,8 +31,6 @@ Resources:
             - Effect: Allow
               Action: ['transcribe:StartTranscriptionJob']
               Resource: '*'
-      Events:
-        {# DRAFT: no SQS event is provisioned by default; wire queue only after cost review #}
   FinishClassification:
     Type: AWS::Serverless::Function
     Properties:
