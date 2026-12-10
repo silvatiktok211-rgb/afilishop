@@ -13,9 +13,14 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: "check-env | test | check-gateway | run"
+        description: "Read-only gateway diagnostic"
         required: true
-        default: check-env
+        type: choice
+        options:
+          - check-gateway
+          - check-env
+          - test
+        default: check-gateway
 
 permissions:
   contents: read
@@ -56,17 +61,66 @@ jobs:
           done
           echo "SECONDARY_AI_WORKER_ENABLED: ${SECONDARY_AI_WORKER_ENABLED:-unset}"
           exit $missing
-      - name: Read-only gateway connectivity check
+      - name: Read-only gateway diagnostic (no secrets in logs)
         if: github.event_name == 'workflow_dispatch' && inputs.command == 'check-gateway'
         env:
           SECONDARY_AI_RUNNER_SECRET: ${{ secrets.SECONDARY_AI_RUNNER_SECRET }}
-        run: node --experimental-strip-types scripts/secondary-ai-worker.ts check-gateway
-      - name: Process one queued job
-        if: github.event_name == 'workflow_dispatch' && inputs.command == 'run'
-        env:
-          SECONDARY_AI_RUNNER_SECRET: ${{ secrets.SECONDARY_AI_RUNNER_SECRET }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          SECONDARY_AI_R2_STORAGE_ORIGIN: ${{ secrets.SECONDARY_AI_R2_STORAGE_ORIGIN }}
-          SECONDARY_AI_WORKER_ENABLED: ${{ vars.SECONDARY_AI_WORKER_ENABLED }}
-        run: node --experimental-strip-types scripts/secondary-ai-worker.ts run
+        run: |
+          node --input-type=module <<'NODE'
+          const secret = process.env.SECONDARY_AI_RUNNER_SECRET ?? "";
+          if (!/^[a-f0-9]{64}$/.test(secret)) {
+            console.log("Runner secret format: invalid; expected 64 lowercase hex characters");
+            process.exit(1);
+          }
+          console.log("Runner secret format: valid");
+          const endpoint = "https://afilishop.lovable.app/api/public/secondary-review";
+          const allowedErrors = new Set(["not_configured","unauthorized","invalid_body","invalid_payload","gateway_unavailable","gateway_disabled","method"]);
+          async function check(auth) {
+            const name = auth ? "Authenticated" : "Unauthenticated";
+            try {
+              const r = await fetch(endpoint, {
+                method: "POST", redirect: "manual", signal: AbortSignal.timeout(15000),
+                headers: {"Content-Type":"application/json", ...(auth ? {"x-secondary-review-secret":secret} : {})},
+                body: JSON.stringify({op:"check"})
+              });
+              console.log(name + " HTTP status: " + r.status);
+              if (r.status >= 300 && r.status < 400) {
+                console.log(name + " redirect blocked");
+                await r.body?.cancel();
+                return false;
+              }
+              const reader = r.body?.getReader();
+              let size = 0;
+              const chunks = [];
+              if (reader) {
+                try {
+                  while (true) {
+                    const {done,value} = await reader.read();
+                    if (done) break;
+                    size += value.length;
+                    if (size > 4096) {
+                      console.log(name + " response exceeds diagnostic limit");
+                      return false;
+                    }
+                    chunks.push(value);
+                  }
+                } finally { await reader.cancel().catch(()=>{}); }
+              }
+              let result;
+              try { result = JSON.parse(Buffer.concat(chunks,size).toString("utf8")); }
+              catch { console.log(name + " response: not JSON"); return false; }
+              if (allowedErrors.has(result?.error)) console.log(name + " error: " + result.error);
+              if (auth && r.ok && result?.ok === true && typeof result.enabled === "boolean") {
+                console.log("Database reachable; processing enabled: " + result.enabled);
+                return result.enabled === false;
+              }
+              return !auth && r.status === 401 && result?.error === "unauthorized";
+            } catch {
+              console.log(name + " network/read failure (details withheld)");
+              return false;
+            }
+          }
+          const denied = await check(false);
+          const connected = await check(true);
+          if (!denied || !connected) process.exitCode = 1;
+          NODE
