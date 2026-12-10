@@ -59,6 +59,10 @@ export function parseFrameFinding(response: string): FrameFinding | null {
   // Accept blank lines and a bounded, explicit provider disclaimer after both fields.
   // Unknown trailing content or competing verdicts remain unavailable.
   const plain = raw.replace(/\*\*/g, "").replace(/\x60/g, "");
+  // Provider sometimes returns both fields on one line. Accept only an exact,
+  // complete pair with no extra prose, repeated fields or unknown category.
+  const singleLine = /^category[ \t]*:[ \t]*([a-z_]+)[ \t]+synthetic[ _]suspicion[ \t]*:[ \t]*(true|false)[ \t]*\.?[ \t]*$/i.exec(plain);
+  if (singleLine) return valid(singleLine[1].toLowerCase(), singleLine[2]);
   const headers = plain.match(/^[ \t]*(?:[-*][ \t]*)?categor(?:y|ies)[ \t]*:/gim) ?? [];
   const syntheticHeaders = plain.match(/^[ \t]*(?:[-*][ \t]*)?synthetic[ _]suspicion[ \t]*:/gim) ?? [];
   if (headers.length !== 1 || syntheticHeaders.length !== 1) return null;
