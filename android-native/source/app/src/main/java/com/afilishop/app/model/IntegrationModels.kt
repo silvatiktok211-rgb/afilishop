@@ -366,12 +366,36 @@ data class AdminBanner(
 )
 
 @Serializable
+data class AdminReviewCandidate(
+    val labels: List<String> = emptyList(),
+    val needsReview: Boolean = false,
+    val suggestTemporaryHide: Boolean = false,
+)
+
+@Serializable
+data class AdminReviewItem(
+    val id: String,
+    val videoId: String,
+    val videoUrl: String? = null,
+    val thumbnailUrl: String? = null,
+    val authorName: String = "Usuário",
+    val description: String = "",
+    val status: String = "pending",
+    val candidate: AdminReviewCandidate? = null,
+    val decision: String? = null,
+    val isActive: Boolean = false,
+    val moderationDisabled: Boolean = false,
+)
+
+@Serializable
 data class AdminResponse(
     val ok: Boolean = false,
     val error: String? = null,
     val stats: AdminStats? = null,
     val users: List<AdminUser> = emptyList(),
-    val banners: List<AdminBanner> = emptyList()
+    val banners: List<AdminBanner> = emptyList(),
+    val reviewQueue: List<AdminReviewItem> = emptyList(),
+    val reviewActionsReady: Boolean = false,
 )
 
 @Serializable
@@ -386,7 +410,11 @@ data class AdminActionRequest(
     val mediaUrl: String? = null,
     val linkUrl: String? = null,
     val isActive: Boolean? = null,
-    val sortOrder: Int? = null
+    val sortOrder: Int? = null,
+    val reviewJobId: String? = null,
+    val reviewDecision: String? = null,
+    val aiOriginAssessment: String? = null,
+    val reason: String? = null,
 )
 
 @Serializable
