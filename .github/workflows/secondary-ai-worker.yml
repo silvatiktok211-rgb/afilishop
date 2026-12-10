@@ -160,5 +160,22 @@ jobs:
           }
           const user=await verify("User token","/user/tokens/verify");
           const owned=await verify("Account token","/accounts/"+account+"/tokens/verify");
-          if(!user&&!owned)process.exitCode=1;
+          if(!user&&!owned){process.exitCode=1;}else{
+            async function probe(label,path){
+              try{
+                const r=await fetch(root+path,{headers,redirect:"error",signal:AbortSignal.timeout(12000)});
+                const data=await r.json();
+                console.log(label+" HTTP: "+r.status);
+                const codes=(Array.isArray(data.errors)?data.errors:[]).map(x=>x.code).filter(x=>Number.isInteger(x)&&x>=0&&x<=999999);
+                if(codes.length)console.log(label+" error codes: "+codes.join(","));
+                return {ok:r.ok&&data.success===true,result:data.result};
+              }catch{console.log(label+" network or response error");return {ok:false};}
+            }
+            const a=await probe("Account metadata","/accounts/"+account);
+            console.log("Account metadata readable: "+a.ok);
+            const m=await probe("Workers AI catalog","/accounts/"+account+"/ai/models/search?search=llama-3.2-11b-vision-instruct");
+            console.log("Workers AI catalog authorized: "+m.ok);
+            console.log("Requested vision model listed: "+(m.ok&&Array.isArray(m.result)&&m.result.some(x=>x.name==="@cf/meta/llama-3.2-11b-vision-instruct")));
+            if(!m.ok)process.exitCode=1;
+          }
           NODE
