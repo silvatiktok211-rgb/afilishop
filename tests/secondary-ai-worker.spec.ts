@@ -39,7 +39,18 @@ test("real FFmpeg decodes stored photo, one reservation, advisory only",async()=
     if(url.startsWith(db+"/rest/v1/social_videos?"))return Response.json([row]);
     if(url.endsWith("/claim_secondary_ai_review_job"))return Response.json([{id:video,video_id:video,asset_sha256:assetDigest([jpeg]),policy_version:"secondary-v1",evidence_revision:evidence,frame_count:3,lease_id:lease}]);
     if(url.endsWith("/reserve_secondary_ai_job_frame")){calls.push("reserve");return Response.json("reserved");}
-    if(url.includes("api.cloudflare.com/")){calls.push("infer");return Response.json({success:true,result:{response:"Category: none\nSynthetic Suspicion: True"}});}
+    if(url.includes("api.cloudflare.com/")){
+      calls.push("infer");
+      assert.ok(url.endsWith("/@cf/cloudflare/clef-omni"));
+      const payload=JSON.parse(String(init?.body));
+      assert.equal(payload.images.length,1);
+      assert.equal(payload.audio,undefined);
+      assert.equal(payload.videos,undefined);
+      return Response.json({success:true,result:{answers:{
+        category:{type:"choice",choice:"none",confidence:0.8,probabilities:{none:0.9,sensitive_conflict:0.01,dangerous_activity:0.01,mature_theme:0.01,prohibited:0.01,uncertain:0.06}},
+        exposure:{type:"noul",noul:0.01},protection:{type:"noul",noul:0.01},synthetic:{type:"noul",noul:0.9}
+      },usage:{input_tokens:850}}});
+    }
     if(url.endsWith("/finish_secondary_ai_review_job")){
       calls.push("finish");
       const body=JSON.parse(String(init?.body));
