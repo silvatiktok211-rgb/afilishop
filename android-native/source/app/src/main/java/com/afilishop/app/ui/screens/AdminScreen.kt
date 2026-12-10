@@ -166,15 +166,40 @@ fun AdminScreen(
             )
         },
     ) { inner ->
-        if (state.restoringSession || (state.user != null && state.accountAccessUserId != state.user?.id)) {
-            LaunchedEffect(state.user?.id) { viewModel.loadAccountData(force = true) }
+        if (state.restoringSession) {
+            Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
             return@Scaffold
         }
-        if (!state.isAdmin) {
-            Text(
-                "Acesso restrito à conta administradora autorizada.",
-                Modifier.padding(inner).padding(20.dp),
-            )
+
+        // Recheck the real role in the backend; do not depend on stale local state
+        // or promote anyone based on their profile or the device configuration.
+        if (state.user != null && state.accountAccessUserId != state.user?.id) {
+            LaunchedEffect(state.user?.id) { viewModel.refreshAdminAccess(showMessage = false) }
+        }
+        if (!state.isAdmin || state.user?.id != state.accountAccessUserId) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(inner).padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(Icons.Default.AdminPanelSettings, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
+                Text("Acesso administrativo", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (state.adminAccessChecking) "Conferindo seu cargo no servidor..."
+                    else "O painel só abre para a conta cadastrada como administradora da AfiliShop. Confira se está conectado ao mesmo login usado no site.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.adminAccessChecking) {
+                    CircularProgressIndicator()
+                } else {
+                    OutlinedButton(onClick = { viewModel.refreshAdminAccess() }) {
+                        Text("Verificar acesso novamente")
+                    }
+                }
+                state.adminAccessMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
             return@Scaffold
         }
 
