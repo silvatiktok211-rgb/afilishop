@@ -96,7 +96,18 @@ test("worker via gateway decodes actual JPEG, reserves and saves advisory result
     }
     assert.equal(headers.get("x-secondary-review-secret"),null);assert.equal(headers.get("apikey"),null);
     if(String(url)===row.video_url)return new Response(jpeg);
-    if(String(url).startsWith("https://api.cloudflare.com/"))return Response.json({success:true,result:{response:"Category: none\nSynthetic Suspicion: False"}});
+    if(String(url).startsWith("https://api.cloudflare.com/")){
+      assert.ok(String(url).endsWith("/@cf/cloudflare/clef-omni"));
+      assert.equal(headers.get("authorization"),"Bearer fake-ai");
+      const payload=JSON.parse(String(init?.body));
+      assert.equal(payload.images.length,1);
+      assert.equal(payload.audio,undefined);
+      assert.equal(payload.videos,undefined);
+      return Response.json({success:true,result:{answers:{
+        category:{type:"choice",choice:"none",confidence:0.8,probabilities:{none:0.9,sensitive_conflict:0.01,dangerous_activity:0.01,mature_theme:0.01,prohibited:0.01,uncertain:0.06}},
+        exposure:{type:"noul",noul:0.01},protection:{type:"noul",noul:0.01},synthetic:{type:"noul",noul:0.05}
+      },usage:{input_tokens:850}}});
+    }
     throw Error("unexpected_url");
   });
   await assert.rejects(worker.enqueue(vid,owner,1));
