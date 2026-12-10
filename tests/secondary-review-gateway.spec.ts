@@ -184,3 +184,33 @@ test("Workers transport blocks redirects and classifies exceptions without expos
   const c=createSecondaryGateway(RUNNER_ENDPOINT,secret,async()=>Response.json({error:"gateway_unavailable",db_status:0,db_code:"transport_invocation"},{status:503}));
   await assert.rejects(c.check(),{message:"Gateway check failed: HTTP 503; reason=gateway_unavailable; database HTTP=0; database code=transport_invocation"});
 });
+
+test("database activation is authenticated, fail-closed, and limits producer to configured source",async()=>{
+  const configured={enabled:true,pilot_video_id:vid,pilot_owner_id:owner};
+  const invoke=(p:unknown,value:unknown,secretValue=secret)=>handleGateway(request(p,secretValue),env,mockDb(async url=>{
+    const u=new URL(String(url));
+    if(u.pathname.endsWith("/site_settings")){assert.equal(u.searchParams.get("key"),"eq.secondary_visual_review_control");return Response.json([{value}]);}
+    if(u.pathname.endsWith("/secondary_ai_review_jobs"))return Response.json([]);
+    if(u.pathname.endsWith("/social_videos")){assert.equal(u.searchParams.get("id"),"eq."+vid);assert.equal(u.searchParams.get("user_id"),"eq."+owner);return Response.json([row]);}
+    throw Error("unexpected_database_call");
+  }),true);
+  assert.equal((await invoke({op:"pilot_source"},configured,"b".repeat(64))).status,401);
+  assert.equal((await invoke({op:"pilot_source"},{...configured,enabled:false})).status,503);
+  assert.deepEqual(await (await invoke({op:"pilot_source"},configured)).json(),row);
+  assert.equal((await invoke({op:"pilot_enqueue",video_id:jobId,asset_sha256:"a".repeat(64)},configured)).status,400);
+});
+test("trusted pilot downloads exact stored bytes and enqueues only once",async()=>{
+  const jpeg=execFileSync("ffmpeg",["-v","error","-f","lavfi","-i","color=c=blue:s=32x32","-frames:v","1","-c:v","mjpeg","-threads","1","-f","image2pipe","pipe:1"]);
+  let writes=0;
+  const w=createWorker({runnerSecret:secret,runnerEndpoint:RUNNER_ENDPOINT,storageOrigin:"https://"+"b".repeat(32)+".r2.cloudflarestorage.com",aiAccount:"a".repeat(32),aiToken:"fake"},async(url,init)=>{
+    if(String(url)===row.video_url){assert.equal(new Headers(init?.headers).get("x-secondary-review-secret"),null);return new Response(jpeg);}
+    assert.equal(url,RUNNER_ENDPOINT);
+    const p=JSON.parse(String(init?.body));
+    if(p.op==="check")return Response.json({ok:true,enabled:true});
+    if(p.op==="pilot_source")return Response.json(writes?null:row);
+    if(p.op==="pilot_enqueue"){assert.equal(p.video_id,vid);assert.equal(p.asset_sha256,assetDigest([jpeg]));writes++;return Response.json(true);}
+    throw Error("unexpected_call");
+  });
+  assert.equal(await w.preparePilot(),"pilot_enqueued");
+  assert.equal(await w.preparePilot(),"no_new_pilot");assert.equal(writes,1);
+});
