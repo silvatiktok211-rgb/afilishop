@@ -297,6 +297,7 @@ data class AdminVideoReviewDraft(
     val labels: List<String>,
     val note: String,
     @SerialName("created_at") val createdAt: String,
+    @SerialName("viewer_notice") val viewerNotice: Boolean = false,
 )
 
 @Serializable
@@ -430,6 +431,21 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
             .filter { it.videoId == videoId && it.status == "candidate" }
     }
 
+    // Public viewer notices contain only label codes, never internal review evidence.
+    suspend fun viewerVideoWarnings(videoId: String, sourceUrl: String): Set<String> {
+        val response = client.post("$supabaseUrl/rest/v1/rpc/video_viewer_warnings") {
+            header("apikey", anonKey)
+            if (anonKey.startsWith("eyJ")) bearerAuth(anonKey)
+            header("Content-Type", "application/json")
+            setBody(JsonObject(mapOf(
+                "_video_id" to JsonPrimitive(videoId),
+                "_source_url" to JsonPrimitive(sourceUrl),
+            )))
+        }
+        requireBackendSuccess(response, "video_viewer_warnings")
+        return response.body<List<String>>().toSet()
+    }
+
     suspend fun adminSaveVideoReviewDraft(videoId: String, sourceUrl: String,
         labels: Set<String>, hold: Boolean, note: String): String {
         val active = session ?: restoreSession()
@@ -439,7 +455,7 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         require(labels.all { it in allowed })
         require(note.trim().length in 5..1000)
         require(hold || "age_18" !in labels) { "Adult review requires a hold" }
-        val rpc = if (hold) "admin_hold_video_review" else "admin_save_video_review_draft"
+        val rpc = if (hold) "admin_hold_video_review" else "admin_save_video_viewer_review"
         val id = socialRpc<JsonPrimitive>(rpc, JsonObject(mapOf(
             "_video_id" to JsonPrimitive(videoId),
             "_source_url" to JsonPrimitive(sourceUrl),
