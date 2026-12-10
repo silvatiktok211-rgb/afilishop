@@ -17,13 +17,15 @@ async function authorize(request: Request) {
   );
   const { data: userData, error } = await supabase.auth.getUser(accessToken);
   if (error || !userData.user) return null;
-  const { data: role } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userData.user.id)
-    .eq("role", "admin")
-    .maybeSingle();
-  return role?.role === "admin" ? { supabase, userId: userData.user.id } : null;
+  const [{ data: role, error: roleError }, { data: profile, error: profileError }] = await Promise.all([
+    supabase.from("user_roles")
+      .select("role").eq("user_id", userData.user.id).eq("role", "admin").maybeSingle(),
+    supabase.from("profiles")
+      .select("status,is_banned").eq("id", userData.user.id).maybeSingle(),
+  ]);
+  if (roleError || profileError || role?.role !== "admin" ||
+      !profile || profile.status !== "active" || profile.is_banned === true) return null;
+  return { supabase, userId: userData.user.id };
 }
 
 type AdminPayload = {
