@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -92,11 +93,14 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.afilishop.app.data.BackendFailure
+import com.afilishop.app.data.backendFailureMessage
 import com.afilishop.app.model.AdminBanner
 import com.afilishop.app.model.AdminMonetizationSetting
 import com.afilishop.app.model.CommercialAccountApplication
@@ -1065,6 +1069,7 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
     var failure by remember(url) { mutableStateOf(false) }
     var labels by remember(videoId, url) { mutableStateOf<Set<String>?>(null) }
     var labelsUnavailable by remember(videoId, url) { mutableStateOf(false) }
+    var labelsError by remember(videoId, url) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val choices = listOf(
         "ai_generated" to "Gerado por IA",
@@ -1082,14 +1087,16 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
     suspend fun reloadLabels() {
         labels = null
         labelsUnavailable = false
+        labelsError = null
         try {
             val confirmed = viewModel.adminConfirmedVideoLabels(videoId, url)
             labels = confirmed
             draft = confirmed.intersect(knownCodes)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             labelsUnavailable = true
+            labelsError = adminReviewError(error, "classificações")
         }
     }
     LaunchedEffect(videoId, url) { reloadLabels() }
@@ -1115,8 +1122,8 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
                 note = ""
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                resultMessage = "Não foi possível confirmar a decisão no servidor. Nenhuma alteração será exibida como salva. Atualize a revisão antes de tentar novamente."
+            } catch (error: Exception) {
+                resultMessage = adminReviewError(error, "decisão de moderação") + " Nenhuma alteração foi confirmada como salva."
             } finally {
                 busy = false
             }
@@ -1153,9 +1160,11 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
                 AndroidView(
                     factory = { PlayerView(it).apply {
                         useController = true
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setKeepContentOnPlayerReset(true)
                         this.player = player
                     } },
-                    modifier = Modifier.fillMaxWidth().aspectRatio(9f / 16f).heightIn(max = 320.dp),
+                    modifier = Modifier.fillMaxWidth().height(300.dp).background(Color.Black),
                     update = { it.player = player },
                 )
                 if (failure) {
@@ -1184,7 +1193,7 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
                     }
                 }
                 if (labelsUnavailable) {
-                    Text("Não foi possível consultar as classificações.", color = MaterialTheme.colorScheme.error)
+                    Text(labelsError ?: "Não foi possível consultar as classificações.", color = MaterialTheme.colorScheme.error)
                 }
                 TextButton(enabled = !busy && (labels != null || labelsUnavailable), onClick = {
                     busy = true
@@ -1223,6 +1232,14 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
             confirmButton = { TextButton(onClick = { pendingDecision = null; submit(decision) }) { Text("Confirmar") } },
             dismissButton = { TextButton(onClick = { pendingDecision = null }) { Text("Cancelar") } })
     }
+}
+
+internal fun adminReviewError(error: Throwable, resource: String): String {
+    val message = backendFailureMessage(error, resource)
+    val backend = error as? BackendFailure ?: return message
+    val code = backend.code?.takeIf { it.matches(Regex("[A-Z0-9]{5,10}")) }
+    val detail = listOfNotNull(backend.status?.let { "HTTP $it" }, code).joinToString(" / ")
+    return if (detail.isBlank()) message else "$message (Diagnóstico: $detail)"
 }
 
 @Composable
