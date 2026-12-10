@@ -40,6 +40,10 @@ type AdminPayload = {
   linkUrl?: string;
   isActive?: boolean;
   sortOrder?: number;
+  reviewJobId?: string;
+  reviewDecision?: "approved" | "rejected" | "needs_more_info";
+  aiOriginAssessment?: "suspected_ai" | "no_indication" | "unknown";
+  reason?: string;
 };
 
 const optionalText = (value: string | undefined) => {
@@ -63,8 +67,56 @@ export const Route = createFileRoute("/api/mobile/admin")({
           supabaseAdmin.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null),
           supabaseAdmin.from("lives").select("id", { count: "exact", head: true }).eq("is_live", true),
         ]);
+        // Advisory AI candidates are visible ONLY after server-validated admin auth.
+        // A missing migration must not prevent the remaining admin dashboard from loading.
+        const { data: reviewJobs, error: reviewQueueError } = await supabaseAdmin
+          .from("secondary_ai_review_jobs")
+          .select("id,video_id,status,candidate,created_at")
+          .in("status", ["candidate", "pending", "processing", "manual_review"])
+          .order("created_at", { ascending: false })
+          .limit(40);
+        const jobRows = reviewQueueError ? [] : (reviewJobs ?? []);
+        const videoIds = Array.from(new Set(jobRows.map(row => row.video_id)));
+        const { data: reviewVideos } = videoIds.length
+          ? await supabaseAdmin.from("social_videos")
+              .select("id,user_id,video_url,thumbnail_url,description,is_active,moderation_disabled")
+              .in("id", videoIds)
+          : { data: [] };
+        const ownerIds = Array.from(new Set((reviewVideos ?? []).map(v => v.user_id)));
+        const { data: reviewOwners } = ownerIds.length
+          ? await supabaseAdmin.from("profiles")
+              .select("id,display_name")
+              .in("id", ownerIds)
+          : { data: [] };
+        const { data: reviewDecisions, error: decisionsError } = jobRows.length
+          ? await (supabaseAdmin as any).from("admin_video_review_decisions")
+              .select("job_id,decision")
+              .in("job_id", jobRows.map(j => j.id))
+          : { data: [], error: { code: "unverified" } };
+        const byVideo = new Map((reviewVideos ?? []).map(v => [v.id, v]));
+        const byOwner = new Map((reviewOwners ?? []).map(p => [p.id, p.display_name]));
+        const byDecision = new Map(((reviewDecisions ?? []) as any[]).map(v => [v.job_id, v.decision]));
+        const reviewQueue = jobRows.map(job => {
+          const video = byVideo.get(job.video_id);
+          return {
+            id: job.id,
+            videoId: job.video_id,
+            videoUrl: video?.video_url || null,
+            thumbnailUrl: video?.thumbnail_url || null,
+            authorName: byOwner.get(video?.user_id || "") || "Usuário",
+            description: video?.description || "",
+            status: job.status,
+            candidate: job.candidate,
+            decision: byDecision.get(job.id) || null,
+            isActive: video?.is_active === true,
+            moderationDisabled: video?.moderation_disabled === true,
+          };
+        });
+        const reviewActionsReady = jobRows.length > 0 && !decisionsError;
         return Response.json({
           ok: true,
+          reviewQueue,
+          reviewActionsReady,
           stats: {
             products: products.count || 0,
             videos: videos.count || 0,
@@ -93,6 +145,23 @@ export const Route = createFileRoute("/api/mobile/admin")({
               .update({ is_active: false })
               .eq("id", payload.id);
             if (error) throw error;
+          } else if (payload.action === "review_video" && payload.reviewJobId) {
+            if (!/^[0-9a-f-]{36}$/i.test(payload.reviewJobId) ||
+                !["approved", "rejected", "needs_more_info"].includes(payload.reviewDecision || "") ||
+                !["unknown", "suspected_ai", "no_indication"].includes(payload.aiOriginAssessment || "") ||
+                !payload.reason || payload.reason.trim().length < 3 || payload.reason.trim().length > 500) {
+              return Response.json({ ok: false, error: "invalid_review" }, { status: 400 });
+            }
+            // Run under the verified user's JWT, never the service role:
+            // the database RPC checks auth.uid() and commits decision + audit atomically.
+            const { error: reviewError } = await (auth.supabase as any)
+              .rpc("admin_decide_secondary_video", {
+                _job_id: payload.reviewJobId,
+                _decision: payload.reviewDecision,
+                _ai_origin_assessment: payload.aiOriginAssessment,
+                _reason: payload.reason.trim(),
+              });
+            if (reviewError) throw reviewError;
           } else if (payload.action === "set_role" && payload.userId && payload.role) {
             const role =
               payload.role === "admin" || payload.role === "user" || payload.role === "editor"
