@@ -46,3 +46,11 @@
 - Endpoint móvel envia dados de fila da IA e aceita decisão somente após validação do administrador e pela RPC autenticada; se a migração não estiver disponível, os controles de decisão ficam bloqueados.
 - Conta atual no DB de produção: 1 papel admin em `user_roles` para uma conta ativa (verificação de leitura; a identidade efetivamente logada no APK não é conhecida nesta auditoria).
 - **Não houve build nem teste com APK instalado**. Confirmar em ambiente de teste o login real, acesso da função mobile admin, reprodução MP4/R2, fila, cache de sessão e restrição a não-admin. Publicação depende de decisão explícita do proprietário.
+
+## Ajuste de UX solicitado: painel único e tema desativado
+- Em `SettingsScreen.kt`, removida completamente a opção **Aparência/Tema** e seu diálogo. O mecanismo de tema existente fora de Configurações não foi alterado nem reativado.
+- Removida a linha avulsa `Permissões da conta` para evitar um segundo acesso/controle administrativo visível. A revalidação automática do cargo no backend ao abrir Configurações foi preservada.
+- Um único item **Painel administrativo**, dentro da seção **Administração**, só aparece se `isAdmin` e o ID da conta logada coincidir com `accountAccessUserId` já verificado. Usuários comuns não veem a seção.
+- Removido o atalho adicional **Admin** do menu de ações flutuantes. A tela administrativa e as APIs continuam verificando o cargo no servidor; a ausência do botão não substitui essa proteção.
+- Mantido o layout compacto em cartões escuros com detalhes laranja, sem mexer nas funções existentes de notificações, segurança e lives.
+- Verificação estática das chamadas `SettingsScreen`, `AfiliFloatingActions` e dos pares de chaves: sem erros encontrados. **Não foi realizada compilação de APK nem teste no dispositivo**.
