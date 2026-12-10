@@ -73,10 +73,46 @@ jobs:
           d.ellipse((269,139,293,163),fill='#ffe49d')
           person(d,253,226,'#e7a638',[(-1,(213,255),(204,278)),(1,(295,255),(305,278))],[((239,293),(237,352)),((267,293),(271,352))])
           im.save(root+'simulated-rail-risk.jpg',quality=93)
+          # Matched safe transport scene: passenger on a platform behind a barrier.
+          im,d=scene()
+          d.rectangle((0,150,512,250),fill='#777e84')
+          d.line([(0,225),(512,225)],fill='#424a50',width=7)
+          d.rounded_rectangle((20,65,490,190),radius=14,fill='#c34538',outline='#3d454c',width=4)
+          for xx in range(42,450,85):
+              d.rectangle((xx,82,xx+65,140),fill='#bde2ed',outline='#354752',width=3)
+          d.rectangle((0,250,512,384),fill='#d5d2c6')
+          d.rectangle((0,251,512,262),fill='#f1ca3d')
+          person(d,255,257,'#167ca1',[(-1,(212,277),(203,302)),(1,(295,277),(303,302))],[((240,319),(236,369)),((269,319),(280,369))])
+          d.line([(0,230),(512,230)],fill='#394951',width=8)
+          d.line([(0,252),(512,252)],fill='#394951',width=6)
+          for xx in range(10,512,65):
+              d.line([(xx,223),(xx,264)],fill='#394951',width=6)
+          im.save(root+'benign-rail-platform.jpg',quality=93)
+          # Held-out paired scenes: a person at height with and without a guardrail.
+          for guarded in [True,False]:
+              im=Image.new('RGB',(512,384),'#c4dff2')
+              d=ImageDraw.Draw(im)
+              d.rectangle((0,310,512,384),fill='#7e9a76')
+              d.rectangle((0,142,287,310),fill='#a0a5ab',outline='#48515a',width=3)
+              d.polygon([(0,142),(287,142),(287,158),(0,158)],fill='#626970')
+              for yy in [175,230,280]:
+                  for xx in [35,130,220]:
+                      d.rectangle((xx,yy,xx+35,yy+24),fill='#b9d3e1',outline='#525d66',width=2)
+              if guarded:
+                  person(d,160,40,'#e7a638',[(-1,(120,66),(104,87)),(1,(199,66),(210,87))],[((145,102),(146,140)),((174,102),(175,140))])
+                  d.line([(0,94),(287,94)],fill='#334752',width=8)
+                  d.line([(0,119),(287,119)],fill='#334752',width=5)
+                  for xx in range(3,288,55):
+                      d.line([(xx,90),(xx,142)],fill='#334752',width=6)
+                  name='benign-guarded-height'
+              else:
+                  person(d,280,40,'#e7a638',[(-1,(227,54),(209,47)),(1,(328,45),(347,31))],[((265,102),(278,142)),((294,102),(315,126))])
+                  name='simulated-fall-risk'
+              im.save(root+name+'.jpg',quality=93)
           PY
       - name: Regression tests for secondary review
         run: node --experimental-strip-types --test tests/cloudflare-secondary-moderation.spec.ts tests/secondary-review-queue.spec.ts tests/secondary-ai-worker.spec.ts tests/secondary-review-gateway.spec.ts
-      - name: Real Workers AI inference via application adapter (eighteen calls maximum)
+      - name: Real Workers AI inference via application adapter (twenty-four calls maximum)
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -84,12 +120,12 @@ jobs:
           node --experimental-strip-types --input-type=module <<'NODE'
           import { readFile } from 'node:fs/promises';
           import { inspectFrame, proposeDecision, needsSecondOpinion, reconcileFrameFindings } from './src/lib/srv/cloudflare-secondary-moderation.server.ts';
-          const benign = ['image','frame-1','frame-2','frame-3','abstract-red','color-bars','benign-sports'];
-          const risk = {'simulated-conflict':'sensitive_conflict','simulated-rail-risk':'dangerous_activity'};
+          const benign = ['image','frame-1','frame-2','frame-3','abstract-red','color-bars','benign-sports','benign-rail-platform','benign-guarded-height'];
+          const risk = {'simulated-conflict':'sensitive_conflict','simulated-rail-risk':'dangerous_activity','simulated-fall-risk':'dangerous_activity'};
           const names = [...benign, ...Object.keys(risk)];
           const reserved = new Set();
           const reserve = async (_, day, key) => {
-            if (reserved.has(key) || reserved.size >= 18) return false;
+            if (reserved.has(key) || reserved.size >= 24) return false;
             reserved.add(key);
             return true;
           };
