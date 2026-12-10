@@ -82,7 +82,7 @@ private fun reviewLabel(code: String): String = when (code) {
 private fun AdminReviewItem.humanStatus(): String = when (decision) {
     "approved" -> "Revisão aprovada"
     "rejected" -> "Vídeo restringido"
-    "needs_more_info" -> "Necessita investigação"
+    "needs_more_info" -> "Investigação solicitada"
     else -> when (status) {
         REVIEW_CANDIDATE -> "Aguardando sua decisão"
         "pending" -> "Na fila de análise"
@@ -186,18 +186,18 @@ fun AdminVideoReviewScreen(
         }
         val visibleRows = rows.filter { review ->
             val statusOk = when (selection) {
-                "pending" -> review.decision == null && review.status == REVIEW_CANDIDATE
-                "priority" -> review.decision == null && review.isPriority()
+                "pending" -> review.decision in listOf(null, "needs_more_info") && review.status == REVIEW_CANDIDATE
+                "priority" -> review.decision in listOf(null, "needs_more_info") && review.isPriority()
                 "artificial" -> review.candidate?.labels.orEmpty().contains("ai_generated")
-                "reviewed" -> review.decision != null
+                "reviewed" -> review.decision == "approved" || review.decision == "rejected"
                 else -> true
             }
             val needle = search.trim().lowercase()
             statusOk && (needle.isBlank() || listOf(review.authorName, review.description, review.videoId)
                 .any { it.lowercase().contains(needle) })
         }
-        val pending = rows.count { it.status == REVIEW_CANDIDATE && it.decision == null }
-        val priority = rows.count { it.decision == null && it.isPriority() }
+        val pending = rows.count { it.status == REVIEW_CANDIDATE && it.decision in listOf(null, "needs_more_info") }
+        val priority = rows.count { it.decision in listOf(null, "needs_more_info") && it.isPriority() }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(inner),
@@ -493,7 +493,7 @@ private fun VideoReviewDetails(
                 ).forEach { (key, label) ->
                     FilterChip(
                         selected = aiOrigin == key,
-                        onClick = { if (!submitting && review.decision == null) aiOrigin = key },
+                        onClick = { if (!submitting && review.decision in listOf(null, "needs_more_info")) aiOrigin = key },
                         label = { Text(label) },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -509,11 +509,11 @@ private fun VideoReviewDetails(
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2,
                 maxLines = 5,
-                enabled = review.decision == null && !submitting,
+                enabled = review.decision in listOf(null, "needs_more_info") && !submitting,
             )
         }
         item {
-            if (review.decision != null) {
+            if (review.decision == "approved" || review.decision == "rejected") {
                 Card {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                         Icon(Icons.Default.CheckCircle, null)
@@ -544,6 +544,15 @@ private fun VideoReviewDetails(
             } else {
                 val ready = !submitting && review.status == REVIEW_CANDIDATE && reason.trim().length >= 3
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    if (review.decision == "needs_more_info") {
+                        Text(
+                            "Investigação solicitada anteriormente. Você pode concluir agora com aprovação ou restrição.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        review.reviewerReason?.let {
+                            Text("Motivo anterior: " + it, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     Button(
                         onClick = { onDecide("approved", aiOrigin, reason.trim()) },
                         enabled = ready && playbackStarted && !playbackError &&
@@ -554,7 +563,7 @@ private fun VideoReviewDetails(
                     }
                     OutlinedButton(
                         onClick = { onDecide("needs_more_info", aiOrigin, reason.trim()) },
-                        enabled = ready,
+                        enabled = ready && review.decision == null,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Solicitar investigação") }
                     OutlinedButton(
