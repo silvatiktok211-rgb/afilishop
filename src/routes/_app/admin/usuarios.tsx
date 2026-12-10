@@ -109,11 +109,12 @@ function AdminUsersPage() {
 
   useEffect(() => {
     mountedRef.current = true;
-    load();
+    if (isAdmin) void load();
+    else setLoading(false);
     return () => {
       mountedRef.current = false;
     };
-  }, [load]);
+  }, [load, isAdmin]);
 
   const changeRole = async (userId: string, role: "admin" | "editor" | "user") => {
     if (userId === signedInUser?.id) return toast.error("Não altere seu próprio cargo por esta tela.");
@@ -265,7 +266,7 @@ function AdminUsersPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="line-clamp-1 text-sm font-medium">
-                        {u.display_name || u.email}
+                        {u.display_name || u.email || "Usuário sem nome"}
                       </p>
                       <VerificationBadge type={u.verification_type} />
                     </div>
