@@ -338,12 +338,37 @@ class VideoFeedRepository(context: Context) {
 
         val hydrated = attachCachedProducts(source)
         return if (isGeneralFeed && safeOffset == 0) {
-            val normal = blendPromotedVideos(hydrated, limit)
+            val organic = attachViewerWarnings(hydrated)
+            val normal = blendPromotedVideos(organic, limit)
             firstPageOrganicOffset = normal.count { it.promotionCampaignId.isNullOrBlank() }
             appendViralCandidates(normal)
+        } else if (isGeneralFeed) {
+            attachViewerWarnings(hydrated.take(limit.coerceIn(1, 100)))
         } else {
             hydrated.take(limit.coerceIn(1, 100))
         }
+    }
+
+    // One bounded batch per page; no per-item request storm.
+    private suspend fun attachViewerWarnings(videos: List<SocialVideo>): List<SocialVideo> {
+        if (videos.isEmpty()) return videos
+        return try {
+            val response = client.post("$supabaseUrl/rest/v1/rpc/video_viewer_warning_batch") {
+                header("apikey", anonKey)
+                if (anonKey.startsWith("eyJ")) bearerAuth(anonKey)
+                contentType(ContentType.Application.Json)
+                setBody(JsonObject(mapOf("_videos" to JsonArray(videos.take(100).map { video ->
+                    JsonObject(mapOf("id" to JsonPrimitive(video.id), "source_url" to JsonPrimitive(video.videoUrl)))
+                }))))
+            }
+            if (response.status.value !in 200..299) return videos
+            val codes = response.body<Map<String, List<String>>>()
+            videos.map { video ->
+                val warnings = codes[video.id]?.toSet()
+                video.copy(viewerWarningCodes = warnings)
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { videos }
     }
 
     /** One bounded authenticated batch; the original feed remains available on failure. */
@@ -371,12 +396,14 @@ class VideoFeedRepository(context: Context) {
             if (hints.isEmpty()) return normal
             val existing = normal.mapTo(hashSetOf()) { it.id }
             val missing = hints.keys.filterNot(existing::contains).take(8)
-            val extra = if (missing.isEmpty()) emptyList() else attachCachedProducts(attachRemoteRelations(
-                searchVisibleVideos(viewer, mapOf("id" to "in.(${missing.joinToString(",")})"), missing.size)))
+            val extra = if (missing.isEmpty()) emptyList() else attachViewerWarnings(attachCachedProducts(attachRemoteRelations(
+                searchVisibleVideos(viewer, mapOf("id" to "in.(${missing.joinToString(",")})"), missing.size))))
+                .filter { it.viewerWarningCodes != null && !hasReducedRecommendationReach(it.viewerWarningCodes) }
             if (searchSession.read()?.user?.id != viewer) return normal
             (normal + extra).distinctBy { it.id }.map { video ->
                 val hint = hints[video.id]
-                if (hint == null || video.promotionCampaignId != null) video
+                if (hint == null || video.promotionCampaignId != null || video.viewerWarningCodes == null ||
+                    hasReducedRecommendationReach(video.viewerWarningCodes)) video.copy(viralScore = 0.0, viralStage = 0, viralUntilMs = 0L)
                 else video.copy(viralScore = hint.score, viralStage = hint.stage,
                     viralUntilMs = java.time.OffsetDateTime.parse(hint.computedAt).toInstant().toEpochMilli() + 1_800_000L)
             }
@@ -465,11 +492,13 @@ class VideoFeedRepository(context: Context) {
         val missingById = if (missingIds.isEmpty()) {
             emptyMap()
         } else {
-            fetchVideosByIds(missingIds).associateBy(SocialVideo::id)
+            attachViewerWarnings(fetchVideosByIds(missingIds)).associateBy(SocialVideo::id)
         }
         val sponsored = sponsoredItems
             .mapNotNull { item ->
-                (existing[item.videoId] ?: missingById[item.videoId])?.copy(
+                (existing[item.videoId] ?: missingById[item.videoId])?.takeIf {
+                    it.viewerWarningCodes != null && !hasReducedRecommendationReach(it.viewerWarningCodes)
+                }?.copy(
                     isFeatured = true,
                     promotionCampaignId = item.campaignId,
                     promotionObjective = item.objective,
