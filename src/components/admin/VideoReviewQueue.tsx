@@ -50,6 +50,8 @@ export function VideoReviewQueue() {
   const [origin, setOrigin] = useState<"unknown" | "suspected_ai" | "no_indication">("unknown");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
+  const [videoPlayed, setVideoPlayed] = useState(false);
+  const [videoError, setVideoError] = useState(false);
 
   const load = useCallback(async (initial = false) => {
     if (!isAdmin) return;
@@ -76,11 +78,11 @@ export function VideoReviewQueue() {
   }, [authLoading, isAdmin, load]);
 
   const selected = rows.find(r => r.id === selectedId) ?? null;
-  const pendingCount = rows.filter(r => !r.decision && r.status === "candidate").length;
+  const pendingCount = rows.filter(r => (!r.decision || r.decision === "needs_more_info") && r.status === "candidate").length;
   const visible = useMemo(() => rows.filter(row => {
-    if (filter === "pending" && (row.decision || row.status !== "candidate")) return false;
-    if (filter === "reviewed" && !row.decision) return false;
-    if (filter === "critical" && (row.decision || !row.candidate?.suggestTemporaryHide)) return false;
+    if (filter === "pending" && (row.decision && row.decision !== "needs_more_info" || row.status !== "candidate")) return false;
+    if (filter === "reviewed" && (!row.decision || row.decision === "needs_more_info")) return false;
+    if (filter === "critical" && (row.decision && row.decision !== "needs_more_info" || !row.candidate?.suggestTemporaryHide)) return false;
     if (filter === "ai" && !row.candidate?.labels?.includes("ai_generated")) return false;
     const needle = search.trim().toLocaleLowerCase("pt-BR");
     return !needle || [row.description, row.ownerName, row.videoId].some(t => t.toLocaleLowerCase("pt-BR").includes(needle));
@@ -89,11 +91,18 @@ export function VideoReviewQueue() {
   const open = (row: AdminVideoReviewRow) => {
     setOrigin(row.aiOriginAssessment ?? "unknown");
     setReason("");
+    setVideoPlayed(false);
+    setVideoError(false);
     setSelectedId(row.id);
   };
 
   const decide = async (decision: "approved" | "rejected" | "needs_more_info") => {
-    if (!selected || saving || !decisionsReady || selected.decision || selected.status !== "candidate") return;
+    if (!selected || saving || !decisionsReady || (selected.decision && selected.decision !== "needs_more_info") || selected.status !== "candidate") return;
+    if (decision === "needs_more_info" && selected.decision === "needs_more_info") return;
+    if (decision === "approved" && (!videoPlayed || videoError)) {
+      toast.error("Reproduza o vídeo antes de aprovar.");
+      return;
+    }
     if (reason.trim().length < 3) {
       toast.error("Descreva o motivo da decisão (mínimo 3 caracteres).");
       return;
@@ -134,7 +143,7 @@ export function VideoReviewQueue() {
             {pendingCount} análises candidatas aguardando sua avaliação. Alertas da IA são sugestões, não decisões.
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            {rows.filter(r => !r.decision && r.candidate?.suggestTemporaryHide).length} com alerta grave de ocultação preventiva.
+            {rows.filter(r => (!r.decision || r.decision === "needs_more_info") && r.candidate?.suggestTemporaryHide).length} com alerta grave de ocultação preventiva.
           </p>
         </div>
         <Button type="button" size="sm" variant="outline" onClick={() => void load()} disabled={refreshing}>
@@ -173,7 +182,7 @@ export function VideoReviewQueue() {
                 <span className="truncate text-xs font-semibold">{row.ownerName}</span>
                 <p className="line-clamp-2 text-sm">{row.description || "Sem descrição"}</p>
                 <p className="text-xs text-muted-foreground">{row.decision ? outcomeLabel[row.decision] : statusLabel[row.status] || row.status}</p>
-                {row.candidate?.suggestTemporaryHide && !row.decision && <p className="text-xs font-semibold text-destructive">ALERTA GRAVE · prioridade</p>}
+                {row.candidate?.suggestTemporaryHide && (!row.decision || row.decision === "needs_more_info") && <p className="text-xs font-semibold text-destructive">ALERTA GRAVE · prioridade</p>}
                 {(row.candidate?.labels?.length ?? 0) > 0 && (
                   <p className="text-xs text-amber-700 dark:text-amber-300 line-clamp-2">
                     {(row.candidate?.labels ?? []).map(l => signalLabel[l] || l).join(" · ")}
@@ -198,7 +207,8 @@ export function VideoReviewQueue() {
             <div className="space-y-4">
               {selected.videoUrl ? (
                 <video key={selected.videoId} src={selected.videoUrl} poster={selected.thumbnailUrl || undefined}
-                  controls playsInline preload="metadata" className="mx-auto max-h-[44vh] w-full rounded-xl bg-black object-contain" />
+                  controls playsInline preload="metadata" onPlay={() => setVideoPlayed(true)} onError={() => { setVideoError(true); setVideoPlayed(false); }}
+                  className="mx-auto max-h-[44vh] w-full rounded-xl bg-black object-contain" />
               ) : (
                 <p className="rounded-lg border p-4 text-sm text-muted-foreground">O arquivo do vídeo não está disponível para reprodução.</p>
               )}
@@ -222,8 +232,11 @@ export function VideoReviewQueue() {
                 ) : <p className="text-xs text-muted-foreground">Nenhum rótulo específico foi disponibilizado nessa análise.</p>}
                 <p className="text-xs text-muted-foreground">Este resultado resume sinais de quadros. Não inclui transcrição do áudio, explicação detalhada ou porcentagem de confiança.</p>
               </div>
-              {!selected.decision && selected.status === "candidate" && decisionsReady && (
+              {(!selected.decision || selected.decision === "needs_more_info") && selected.status === "candidate" && decisionsReady && (
                 <div className="space-y-3">
+                  {selected.decision === "needs_more_info" && (
+                    <p className="rounded-lg border p-3 text-sm">Investigação solicitada anteriormente. Você pode concluir agora a análise deste vídeo. {selected.reviewerReason && <span>Motivo anterior: {selected.reviewerReason}</span>}</p>
+                  )}
                   <div className="space-y-1">
                     <Label htmlFor="origin-assessment">Avaliação da origem (não é verificação de procedência)</Label>
                     <select id="origin-assessment" value={origin} onChange={e => setOrigin(e.target.value as typeof origin)} className="w-full rounded-lg border bg-background px-3 py-2 text-sm">
@@ -237,10 +250,10 @@ export function VideoReviewQueue() {
                     <Textarea id="review-reason" value={reason} onChange={e => setReason(e.target.value)} maxLength={500} placeholder="O que você observou no vídeo?" rows={3} />
                   </div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    <Button type="button" disabled={saving || reason.trim().length < 3 || !selected.videoUrl || !selected.isActive || selected.moderationDisabled} onClick={() => void decide("approved")}>
+                    <Button type="button" disabled={saving || reason.trim().length < 3 || !selected.videoUrl || !videoPlayed || videoError || !selected.isActive || selected.moderationDisabled} onClick={() => void decide("approved")}>
                       <CheckCircle2 className="mr-1 h-4 w-4" /> Aprovar revisão
                     </Button>
-                    <Button type="button" variant="outline" disabled={saving || reason.trim().length < 3} onClick={() => void decide("needs_more_info")}>
+                    <Button type="button" variant="outline" disabled={saving || reason.trim().length < 3 || selected.decision === "needs_more_info"} onClick={() => void decide("needs_more_info")}>
                       <CircleHelp className="mr-1 h-4 w-4" /> Investigar
                     </Button>
                     <Button type="button" variant="destructive" disabled={saving || reason.trim().length < 3} onClick={() => void decide("rejected")}>
@@ -250,7 +263,7 @@ export function VideoReviewQueue() {
                   <p className="text-xs text-muted-foreground">Aprovar não reativa vídeos bloqueados por outras regras. Restringir oculta a publicação e registra auditoria.</p>
                 </div>
               )}
-              {selected.decision && (
+              {selected.decision && selected.decision !== "needs_more_info" && (
                 <div className="space-y-1 rounded-lg border p-3 text-sm">
                   <p className="font-semibold">{outcomeLabel[selected.decision] || selected.decision}</p>
                   <p className="text-xs text-muted-foreground">Revisão concluída em {selected.reviewedAt ? new Date(selected.reviewedAt).toLocaleString("pt-BR") : "data não informada"}.</p>
