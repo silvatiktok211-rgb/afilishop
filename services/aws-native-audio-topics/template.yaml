@@ -1,0 +1,65 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: "AfiliShop prototype: AWS-native Transcribe + Nova Micro, not production-enabled"
+Parameters:
+  InputBucketName:
+    Type: String
+  OutputBucketName:
+    Type: String
+  BedrockModelId:
+    Type: String
+    Default: amazon.nova-micro-v1:0
+Resources:
+  StartTranscription:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      Handler: starter.handler
+      CodeUri: .
+      MemorySize: 256
+      Timeout: 30
+      Environment:
+        Variables:
+          INPUT_BUCKET: !Ref InputBucketName
+          OUTPUT_BUCKET: !Ref OutputBucketName
+          INPUT_PREFIX: incoming/
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: ['s3:GetObject']
+              Resource: !Sub 'arn:aws:s3:::${InputBucketName}/incoming/*'
+            - Effect: Allow
+              Action: ['transcribe:StartTranscriptionJob']
+              Resource: '*'
+  FinishClassification:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      Handler: finisher.handler
+      CodeUri: .
+      MemorySize: 256
+      Timeout: 40
+      Environment:
+        Variables:
+          TRANSCRIPT_BUCKET: !Ref OutputBucketName
+          RESULT_BUCKET: !Ref OutputBucketName
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: ['s3:GetObject', 's3:ListBucket']
+              Resource:
+                - !Sub 'arn:aws:s3:::${OutputBucketName}'
+                - !Sub 'arn:aws:s3:::${OutputBucketName}/transcripts/*'
+                - !Sub 'arn:aws:s3:::${OutputBucketName}/results/*'
+            - Effect: Allow
+              Action: ['s3:PutObject']
+              Resource: !Sub 'arn:aws:s3:::${OutputBucketName}/results/*'
+            - Effect: Allow
+              Action: ['transcribe:GetTranscriptionJob']
+              Resource: '*'
+            - Effect: Allow
+              Action: ['bedrock:InvokeModel']
+              Resource: '*'
+# To enable: attach SQS trigger to StartTranscription and an S3 event for transcripts/
+# to FinishClassification in controlled rollout. The stack defaults to no triggers.
