@@ -29,6 +29,8 @@ jobs:
             read -r time index <<< "$pair"
             ffmpeg -v error -ss "$time" -i /tmp/afilishop-smoke/video.mp4 -frames:v 1 -threads 1 /tmp/afilishop-smoke/frame-"$index".jpg
           done
+      - name: Regression tests for secondary review
+        run: node --experimental-strip-types --test tests/cloudflare-secondary-moderation.spec.ts tests/secondary-review-queue.spec.ts tests/secondary-ai-worker.spec.ts tests/secondary-review-gateway.spec.ts
       - name: Real Workers AI inference via application adapter (four calls maximum)
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
