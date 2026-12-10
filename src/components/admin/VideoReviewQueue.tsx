@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, CircleHelp, Eye, Loader2, Play, RefreshCw, ShieldAlert, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -36,6 +36,8 @@ export function VideoReviewQueue() {
   const { isAdmin, loading: authLoading } = useAuth();
   const loadQueue = useServerFn(getAdminVideoReviewQueue);
   const sendDecision = useServerFn(decideAdminVideoReview);
+  const loadQueueRef = useRef(loadQueue);
+  loadQueueRef.current = loadQueue;
   const [rows, setRows] = useState<AdminVideoReviewRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -54,7 +56,7 @@ export function VideoReviewQueue() {
     if (initial) setLoading(true);
     else setRefreshing(true);
     try {
-      const response = await loadQueue();
+      const response = await loadQueueRef.current();
       setRows(response.rows);
       setDecisionsReady(response.decisionsReady);
       setTruncated(response.truncated);
@@ -65,7 +67,7 @@ export function VideoReviewQueue() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isAdmin, loadQueue]);
+  }, [isAdmin]);
 
   useEffect(() => {
     if (authLoading) return;
