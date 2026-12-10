@@ -1,7 +1,7 @@
 // Dedicated gateway client. Never forwards its secret to media or inference hosts.
 import type { LeasedReviewJob, QueueIO } from "./secondary-review-queue.server.ts";
 export const RUNNER_ENDPOINT = "https://afilishop.lovable.app/api/public/secondary-review";
-const SAFE_CODES=new Set(["42501","42P01","42703","28P01","57014","PGRST000","PGRST001","PGRST002","PGRST003","PGRST103","PGRST106","PGRST116","PGRST125","PGRST200","PGRST202","PGRST204","PGRST205","PGRST301","PGRST302","PGRST303","PGRST304","unclassified","network_or_client"]);
+const SAFE_CODES=new Set(["42501","42P01","42703","28P01","57014","PGRST000","PGRST001","PGRST002","PGRST003","PGRST103","PGRST106","PGRST116","PGRST125","PGRST200","PGRST202","PGRST204","PGRST205","PGRST301","PGRST302","PGRST303","PGRST304","unclassified","network_or_client","transport_destination","transport_redirect","transport_timeout","transport_invocation","transport_request_context","transport_dns","transport_tls","transport_network","transport_unknown"]);
 const SAFE_ERRORS=new Set(["not_configured","unauthorized","invalid_body","invalid_payload","gateway_unavailable","gateway_disabled","method"]);
 export class GatewayCheckFailure extends Error {
   constructor(status:number,detail:unknown=null){
