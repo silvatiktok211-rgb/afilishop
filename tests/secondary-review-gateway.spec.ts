@@ -288,3 +288,25 @@ test("pilot settings fail closed against global discovery and enqueue",async()=>
   const denied=await run({op:"all_enqueue",video_id:vid,video_url:row.video_url,asset_sha256:"a".repeat(64)});
   assert.equal(denied.status,400);
 });
+
+test("scheduled global producer hashes stored image bytes and enqueues once",async()=>{
+  const jpeg=execFileSync("ffmpeg",["-v","error","-f","lavfi","-i","color=c=blue:s=32x32","-frames:v","1","-c:v","mjpeg","-threads","1","-f","image2pipe","pipe:1"]);
+  let writes=0;
+  const w=createWorker({runnerSecret:secret,runnerEndpoint:RUNNER_ENDPOINT,storageOrigin:"https://"+"b".repeat(32)+".r2.cloudflarestorage.com",aiAccount:"a".repeat(32),aiToken:"fake"},async(url,init)=>{
+    if(String(url)===row.video_url)return new Response(jpeg);
+    if(String(url)!==RUNNER_ENDPOINT)throw Error("unexpected destination");
+    const op=JSON.parse(String(init?.body));
+    if(op.op==="check")return Response.json({ok:true,enabled:true,scope:"all"});
+    if(op.op==="all_source")return Response.json({sources:[row],has_more:false});
+    if(op.op==="all_enqueue"){
+      writes++;
+      assert.equal(op.video_id,vid);
+      assert.equal(op.video_url,row.video_url);
+      assert.equal(op.asset_sha256,assetDigest([jpeg]));
+      return Response.json(true);
+    }
+    throw Error("unexpected gateway operation");
+  });
+  assert.equal(await w.prepareAll(),"all_enqueued");
+  assert.equal(writes,1);
+});
