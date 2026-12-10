@@ -78,3 +78,5 @@ jobs:
           path: android-native/source/app/build/reports/
           if-no-files-found: ignore
           retention-days: 7
+
+# Owner-authorized preview rebuild; backend moderation remains server-side.
