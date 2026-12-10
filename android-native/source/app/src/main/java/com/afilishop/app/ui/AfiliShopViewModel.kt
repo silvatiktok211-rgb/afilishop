@@ -1972,6 +1972,16 @@ class AfiliShopViewModel(
         return repository.adminConfirmedVideoLabels(videoId, sourceUrl)
     }
 
+    suspend fun adminSaveVideoReview(videoId: String, sourceUrl: String, expectedLabels: Set<String>,
+        labels: Set<String>, decision: String, note: String): Boolean {
+        val current = _uiState.value
+        check(current.isAdmin && current.user != null && current.adminAccessOwner == current.user?.id) {
+            "Administrator required"
+        }
+        return repository.adminSaveVideoReview(videoId, sourceUrl, expectedLabels, labels, decision, note)
+            .also { if (it) loadAdminData() }
+    }
+
     suspend fun socialSafetyViolations() = repository.socialSafetyViolations()
 
     suspend fun reviewSocialSafety(id: String, decision: String, note: String): Boolean =
