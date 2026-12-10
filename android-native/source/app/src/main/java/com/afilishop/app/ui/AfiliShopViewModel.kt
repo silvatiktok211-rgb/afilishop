@@ -106,6 +106,8 @@ data class AfiliShopUiState(
     val isUploading: Boolean = false,
     val billingMessage: String? = null,
     val isAdmin: Boolean = false,
+    val adminAccessChecking: Boolean = false,
+    val adminAccessMessage: String? = null,
     val effectiveTier: Int = 0,
     val accountAccessUserId: String? = null,
     val restoringSession: Boolean = true,
@@ -1039,6 +1041,33 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    /**
+     * Revalidates the signed-in account's admin role directly against user_roles.
+     * Transient network failures are NOT interpreted as an explicit revocation.
+     * Every privileged operation is still authorized by the server independently.
+     */
+    fun refreshAdminAccess(showMessage: Boolean = true) {
+        val userId = _uiState.value.user?.id ?: return
+        if (_uiState.value.adminAccessChecking) return
+        _uiState.update { it.copy(adminAccessChecking = true, adminAccessMessage = null) }
+        viewModelScope.launch {
+            val verified = repository.checkAdminAccess(userId)
+            _uiState.update { current ->
+                if (current.user?.id != userId) current
+                else current.copy(
+                    isAdmin = verified ?: current.isAdmin,
+                    adminAccessChecking = false,
+                    adminAccessMessage = if (!showMessage) null else when (verified) {
+                        true -> "Acesso administrativo confirmado pelo servidor."
+                        false -> "Esta conta não possui o cargo de administrador. Confira se entrou com o mesmo login do painel."
+                        null -> "Não foi possível verificar o acesso. Confira a conexão e tente novamente."
+                    },
+                    accountAccessUserId = if (verified == true) userId else current.accountAccessUserId,
+                )
+            }
+        }
+    }
+
     fun loadAdminData() {
         if (!_uiState.value.isAdmin) return
         viewModelScope.launch {
@@ -1592,6 +1621,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     liveMessage = null,
                     activeLive = null,
                     adminData = null,
+                    adminAccessChecking = false,
+                    adminAccessMessage = null,
                     adminBannerMediaUrl = null,
                     adminBannerMediaType = "image",
                     isAdminBannerUploading = false,
