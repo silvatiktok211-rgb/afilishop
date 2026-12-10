@@ -68,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,6 +94,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.model.AdminBanner
@@ -1063,13 +1065,56 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
     var failure by remember(url) { mutableStateOf(false) }
     var labels by remember(videoId, url) { mutableStateOf<Set<String>?>(null) }
     var labelsUnavailable by remember(videoId, url) { mutableStateOf(false) }
-    LaunchedEffect(videoId, url) {
+    val scope = rememberCoroutineScope()
+    val choices = listOf(
+        "ai_generated" to "Gerado por IA",
+        "age_18" to "Conteúdo +18",
+        "dangerous_activity" to "Conteúdo perigoso",
+        "sensitive_conflict" to "Conflito / violência",
+    )
+    val knownCodes = choices.map { it.first }.toSet()
+    var draft by remember(videoId, url) { mutableStateOf(emptySet<String>()) }
+    var note by remember(videoId, url) { mutableStateOf("") }
+    var busy by remember(videoId, url) { mutableStateOf(false) }
+    var resultMessage by remember(videoId, url) { mutableStateOf<String?>(null) }
+    var saved by remember(videoId, url) { mutableStateOf(false) }
+    var pendingDecision by remember(videoId, url) { mutableStateOf<String?>(null) }
+    suspend fun reloadLabels() {
+        labels = null
+        labelsUnavailable = false
         try {
-            labels = viewModel.adminConfirmedVideoLabels(videoId, url)
+            val confirmed = viewModel.adminConfirmedVideoLabels(videoId, url)
+            labels = confirmed
+            draft = confirmed.intersect(knownCodes)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             labelsUnavailable = true
+        }
+    }
+    LaunchedEffect(videoId, url) { reloadLabels() }
+    val canSave = !busy && labels != null && !labelsUnavailable && note.trim().length >= 5
+    fun submit(decision: String) {
+        val expected = labels ?: return
+        if (!canSave) return
+        busy = true
+        saved = false
+        resultMessage = null
+        scope.launch {
+            try {
+                check(viewModel.adminSaveVideoReview(videoId, url, expected, draft, decision, note))
+                reloadLabels()
+                saved = !labelsUnavailable && labels != null && labels?.intersect(knownCodes) == draft
+                resultMessage = if (labelsUnavailable) "Servidor aceitou a decisão; não foi possível recarregar os rótulos."
+                    else "Decisão registrada pelo servidor."
+                note = ""
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                resultMessage = "Não foi possível confirmar a decisão no servidor. Nenhuma alteração será exibida como salva. Atualize a revisão antes de tentar novamente."
+            } finally {
+                busy = false
+            }
         }
     }
     val player = remember(url, context) {
@@ -1096,7 +1141,7 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
         }
     }
     AlertDialog(
-        onDismissRequest = onClose,
+        onDismissRequest = { if (!busy) onClose() },
         title = { Text(caption, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1111,30 +1156,62 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
                 if (failure) {
                     Text("Não foi possível reproduzir este vídeo.", color = MaterialTheme.colorScheme.error)
                 }
-                Text("Classificações confirmadas", fontWeight = FontWeight.Bold)
-                listOf(
-                    "ai_generated" to "Gerado por IA",
-                    "age_18" to "Conteúdo +18",
-                    "dangerous_activity" to "Conteúdo perigoso",
-                    "sensitive_conflict" to "Conflito / violência",
-                ).forEach { (code, title) ->
-                    val status = when {
-                        labelsUnavailable -> "Indisponível"
-                        labels == null -> "Consultando…"
-                        labels?.contains(code) == true -> "Confirmado"
-                        else -> "Sem confirmação"
+                Text("Classificação manual", fontWeight = FontWeight.Bold)
+                Text("Revise o vídeo e altere os rótulos conforme as evidências. Ausência de rótulo não comprova segurança ou autenticidade.",
+                    style = MaterialTheme.typography.bodySmall)
+                choices.forEach { (code, title) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(title, fontWeight = FontWeight.Medium)
+                            Text(when {
+                                labelsUnavailable -> "Indisponível"
+                                labels == null -> "Consultando…"
+                                labels?.contains(code) == true -> "Rótulo confirmado no servidor"
+                                else -> "Sem confirmação no servidor"
+                            }, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = code in draft, enabled = !busy && labels != null && !labelsUnavailable,
+                            onCheckedChange = { checked ->
+                                draft = if (checked) draft + code else draft - code
+                                saved = false
+                                resultMessage = null
+                            })
                     }
-                    Text("$title: $status", style = MaterialTheme.typography.bodySmall,
-                        color = if (labels?.contains(code) == true) Color(0xFFFFA552) else MaterialTheme.colorScheme.onSurface)
                 }
-                Text("Ausência de rótulo não comprova que o vídeo é seguro ou autêntico. O parecer detalhado e a decisão administrativa ainda dependem do backend.",
+                if (labelsUnavailable) {
+                    Text("Não foi possível consultar as classificações.", color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(enabled = !busy, onClick = { scope.launch { reloadLabels(); saved = false; resultMessage = null } }) {
+                    Text("Atualizar classificações")
+                }
+                OutlinedTextField(value = note, onValueChange = { note = it.take(1000) },
+                    enabled = !busy, label = { Text("Justificativa da revisão") }, modifier = Modifier.fillMaxWidth())
+                Button(enabled = canSave, onClick = { submit("classify") }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "Salvando…" else "Salvar classificação")
+                }
+                OutlinedButton(enabled = canSave, onClick = { pendingDecision = "approve" }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Aprovar publicação")
+                }
+                OutlinedButton(enabled = canSave, onClick = { pendingDecision = "deactivate" }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Desativar publicação", color = MaterialTheme.colorScheme.error)
+                }
+                resultMessage?.let { Text(it, color = if (saved) Color(0xFF65D49B) else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodySmall) }
+                Text("A aprovação depende das verificações de segurança, idade e situação do vídeo no servidor.",
                     style = MaterialTheme.typography.bodySmall)
                 Text("Revisão administrativa. A reprodução não registra uma visualização no feed.",
                     style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Fechar") } },
+        confirmButton = { TextButton(enabled = !busy, onClick = onClose) { Text("Fechar") } },
     )
+    pendingDecision?.let { decision ->
+        AlertDialog(onDismissRequest = { pendingDecision = null },
+            title = { Text(if (decision == "approve") "Aprovar publicação?" else "Desativar publicação?") },
+            text = { Text("A decisão e os rótulos serão enviados ao servidor com a justificativa informada.") },
+            confirmButton = { TextButton(onClick = { pendingDecision = null; submit(decision) }) { Text("Confirmar") } },
+            dismissButton = { TextButton(onClick = { pendingDecision = null }) { Text("Cancelar") } })
+    }
 }
 
 @Composable
