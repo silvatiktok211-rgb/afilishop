@@ -81,3 +81,15 @@ test("accepts the new compact format and retains advisory result", async () => {
   });
   assert.deepEqual(result,{status:"ok",finding:{category:"none",synthetic_suspicion:false}});
 });
+
+test("observed single-line response preserves risk and suspicion; malformed variants stay unavailable", () => {
+  const raw = "Category: sensitive_conflict Synthetic Suspicion: true";
+  const finding = parseFrameFinding(raw);
+  assert.deepEqual(finding,{category:"sensitive_conflict",synthetic_suspicion:true});
+  const d = proposeDecision([{status:"ok",finding:finding!}],false);
+  assert.deepEqual(d.labels,["sensitive_conflict"]);
+  assert.equal(d.needsReview,true);
+  for (const invalid of ["Category: unknown Synthetic Suspicion: true", raw+" Category: none", "Category: none Synthetic Suspicion: maybe", raw+" Synthetic Suspicion: false", "Category: none Synthetic Suspicion: false but prohibited", "Category: none Synthetic Suspicion:"]) {
+    assert.equal(parseFrameFinding(invalid),null,invalid);
+  }
+});
