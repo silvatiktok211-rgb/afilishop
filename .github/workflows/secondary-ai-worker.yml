@@ -1,0 +1,59 @@
+name: Secondary AI review (pilot, manual)
+
+# Manual only: no schedule until the end-to-end pilot is approved.
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "check-env | test | run"
+        required: true
+        default: check-env
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secondary-ai-worker
+  cancel-in-progress: false
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install FFmpeg and FFprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+      - name: Unit tests (27)
+        run: node --experimental-strip-types --test tests/cloudflare-secondary-moderation.spec.ts tests/secondary-review-queue.spec.ts tests/secondary-ai-worker.spec.ts
+      - name: Check secrets are present (values never printed)
+        if: inputs.command != 'test'
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SECONDARY_AI_R2_STORAGE_ORIGIN: ${{ secrets.SECONDARY_AI_R2_STORAGE_ORIGIN }}
+          SECONDARY_AI_WORKER_ENABLED: ${{ vars.SECONDARY_AI_WORKER_ENABLED }}
+        run: |
+          missing=0
+          for v in SUPABASE_SERVICE_ROLE_KEY CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN SECONDARY_AI_R2_STORAGE_ORIGIN; do
+            if [ -n "${!v}" ]; then echo "$v: set"; else echo "$v: MISSING"; missing=1; fi
+          done
+          echo "SECONDARY_AI_WORKER_ENABLED: ${SECONDARY_AI_WORKER_ENABLED:-unset}"
+          exit $missing
+      - name: Process one queued job
+        if: inputs.command == 'run'
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SECONDARY_AI_R2_STORAGE_ORIGIN: ${{ secrets.SECONDARY_AI_R2_STORAGE_ORIGIN }}
+          SECONDARY_AI_WORKER_ENABLED: ${{ vars.SECONDARY_AI_WORKER_ENABLED }}
+        run: node --experimental-strip-types scripts/secondary-ai-worker.ts run
