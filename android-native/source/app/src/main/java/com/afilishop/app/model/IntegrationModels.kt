@@ -366,10 +366,18 @@ data class AdminBanner(
 )
 
 @Serializable
+data class AdminFrameObservation(
+    val frame: Int = 0,
+    val category: String = "unavailable",
+    val syntheticSuspicion: Boolean? = null,
+)
+
+@Serializable
 data class AdminReviewCandidate(
     val labels: List<String> = emptyList(),
     val needsReview: Boolean = false,
     val suggestTemporaryHide: Boolean = false,
+    val frameObservations: List<AdminFrameObservation> = emptyList(),
 )
 
 @Serializable
