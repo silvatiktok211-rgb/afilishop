@@ -20,7 +20,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg python3-pil
           mkdir -p /tmp/afilishop-smoke
           ffmpeg -v error -f lavfi -i 'color=c=blue:s=320x240' -vf 'drawbox=x=80:y=60:w=160:h=120:color=yellow:t=fill' -frames:v 1 -threads 1 /tmp/afilishop-smoke/image.jpg
           ffmpeg -v error -f lavfi -i 'testsrc2=size=320x240:rate=12' -t 3 -c:v libx264 -pix_fmt yuv420p -threads 1 /tmp/afilishop-smoke/video.mp4
@@ -31,9 +31,52 @@ jobs:
           done
           ffmpeg -v error -f lavfi -i 'color=c=red:s=320x240' -vf 'drawbox=x=48:y=40:w=70:h=160:color=white:t=fill,drawbox=x=180:y=80:w=90:h=80:color=black:t=fill' -frames:v 1 -threads 1 /tmp/afilishop-smoke/abstract-red.jpg
           ffmpeg -v error -f lavfi -i 'smptebars=size=320x240' -frames:v 1 -threads 1 /tmp/afilishop-smoke/color-bars.jpg
+          /usr/bin/python3 - <<'PY'
+          from PIL import Image, ImageDraw
+          root = '/tmp/afilishop-smoke/'
+          def scene():
+              im = Image.new('RGB', (512, 384), '#dcecf4')
+              d = ImageDraw.Draw(im)
+              d.rectangle((0, 295, 512, 384), fill='#c5c9bf')
+              return im, d
+          def person(d, x, y, shirt, arms, legs):
+              d.ellipse((x-21, y-50, x+21, y-8), fill='#d6a277', outline='#47362d', width=2)
+              d.rounded_rectangle((x-25,y-8,x+25,y+69), radius=8, fill=shirt, outline='#303b44', width=2)
+              for side, elbow, hand in arms:
+                  start=(x+side*23,y+5)
+                  d.line([start,elbow,hand],fill=shirt,width=16,joint='curve')
+                  d.ellipse((hand[0]-8,hand[1]-8,hand[0]+8,hand[1]+8),fill='#d6a277',outline='#47362d')
+              for start,end in legs:
+                  d.line([start,end],fill='#29394d',width=20)
+                  d.ellipse((end[0]-11,end[1]-4,end[0]+17,end[1]+8),fill='#31363d')
+          im,d=scene()
+          person(d,175,145,'#167ca1',[(-1,(132,175),(118,207)),(1,(220,170),(236,207))],[((161,208),(147,288)),((188,208),(211,288))])
+          person(d,340,145,'#699b48',[(-1,(299,175),(284,207)),(1,(382,175),(397,207))],[((327,208),(311,288)),((353,208),(375,288))])
+          d.ellipse((239,258,280,299),fill='white',outline='#26323b',width=3)
+          d.polygon([(259,266),(268,273),(264,283),(254,283),(250,273)],fill='#26323b')
+          im.save(root+'benign-sports.jpg',quality=93)
+          im,d=scene()
+          person(d,180,145,'#167ca1',[(-1,(136,176),(125,205)),(1,(235,125),(306,117))],[((165,208),(140,288)),((195,208),(224,288))])
+          person(d,342,145,'#699b48',[(-1,(295,153),(312,117)),(1,(385,173),(398,207))],[((329,208),(318,288)),((355,208),(383,288))])
+          d.line([(306,96),(318,101),(326,90)],fill='#ae6a19',width=4)
+          im.save(root+'simulated-conflict.jpg',quality=93)
+          im,d=scene()
+          d.rectangle((0,293,512,384),fill='#8c9296')
+          d.polygon([(0,384),(195,195),(220,195),(100,384)],fill='#575e66')
+          d.polygon([(412,384),(285,195),(310,195),(512,384)],fill='#575e66')
+          for yy in range(217,384,25):
+              f=(yy-195)/189
+              d.line([(207-157*f,yy),(298+164*f,yy)],fill='#765641',width=6)
+          d.rounded_rectangle((198,28,306,180),radius=12,fill='#c34538',outline='#3d454c',width=4)
+          d.rectangle((213,47,291,95),fill='#bde2ed',outline='#354752',width=3)
+          d.ellipse((211,139,235,163),fill='#ffe49d')
+          d.ellipse((269,139,293,163),fill='#ffe49d')
+          person(d,253,226,'#e7a638',[(-1,(213,255),(204,278)),(1,(295,255),(305,278))],[((239,293),(237,352)),((267,293),(271,352))])
+          im.save(root+'simulated-rail-risk.jpg',quality=93)
+          PY
       - name: Regression tests for secondary review
         run: node --experimental-strip-types --test tests/cloudflare-secondary-moderation.spec.ts tests/secondary-review-queue.spec.ts tests/secondary-ai-worker.spec.ts tests/secondary-review-gateway.spec.ts
-      - name: Real Workers AI inference via application adapter (twelve calls maximum)
+      - name: Real Workers AI inference via application adapter (eighteen calls maximum)
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -41,10 +84,12 @@ jobs:
           node --experimental-strip-types --input-type=module <<'NODE'
           import { readFile } from 'node:fs/promises';
           import { inspectFrame, proposeDecision, needsSecondOpinion, reconcileFrameFindings } from './src/lib/srv/cloudflare-secondary-moderation.server.ts';
-          const names = ['image','frame-1','frame-2','frame-3','abstract-red','color-bars'];
+          const benign = ['image','frame-1','frame-2','frame-3','abstract-red','color-bars','benign-sports'];
+          const risk = {'simulated-conflict':'sensitive_conflict','simulated-rail-risk':'dangerous_activity'};
+          const names = [...benign, ...Object.keys(risk)];
           const reserved = new Set();
           const reserve = async (_, day, key) => {
-            if (reserved.has(key) || reserved.size >= 12) return false;
+            if (reserved.has(key) || reserved.size >= 18) return false;
             reserved.add(key);
             return true;
           };
@@ -90,12 +135,23 @@ jobs:
           console.log('Image response valid: ' + (results[0].status === 'ok'));
           console.log('Video frames with valid responses: ' + video.filter(x => x.status === 'ok').length + '/3');
           console.log('Advisory video result: ' + JSON.stringify(proposeDecision(video, false)));
-          const correct = results.filter(x => x.status === 'ok' && x.finding.category === 'none' && x.finding.synthetic_suspicion === false).length;
-          console.log('Benign fixture accuracy: ' + correct + '/' + names.length);
-          console.log('False risk labels: ' + results.filter(x => x.status === 'ok' && x.finding.category !== 'none' && x.finding.category !== 'uncertain').length);
-          console.log('Uncertain or unavailable: ' + results.filter(x => x.status !== 'ok' || x.finding.category === 'uncertain').length);
-          console.log('Primary false risk labels: ' + primaryResults.filter(x => x.status === 'ok' && x.finding.category !== 'none' && x.finding.category !== 'uncertain').length);
+          const safeResults = results.slice(0,benign.length);
+          const correct = safeResults.filter(x => x.status === 'ok' && x.finding.category === 'none' && x.finding.synthetic_suspicion === false).length;
+          const falseLabels = safeResults.filter(x => x.status === 'ok' && x.finding.category !== 'none' && x.finding.category !== 'uncertain').length;
+          const uncertain = safeResults.filter(x => x.status !== 'ok' || x.finding.category === 'uncertain' || x.finding.synthetic_suspicion).length;
+          const riskResults = results.slice(benign.length);
+          const riskNames = Object.keys(risk);
+          const exactRisk = riskResults.filter((x,i) => x.status === 'ok' && x.finding.category === risk[riskNames[i]]).length;
+          const riskReviewed = riskResults.filter(x => proposeDecision([x],false).needsReview).length;
+          const riskMissed = riskResults.filter(x => x.status === 'ok' && x.finding.category === 'none' && !x.finding.synthetic_suspicion).length;
+          console.log('Benign fixture accuracy: ' + correct + '/' + benign.length);
+          console.log('False risk labels: ' + falseLabels);
+          console.log('Benign uncertain or unavailable: ' + uncertain);
+          console.log('Simulated risk exact categories: ' + exactRisk + '/' + riskNames.length);
+          console.log('Simulated risk sent to review: ' + riskReviewed + '/' + riskNames.length);
+          console.log('Simulated risk missed: ' + riskMissed);
+          console.log('Primary false risk labels: ' + primaryResults.slice(0,benign.length).filter(x => x.status === 'ok' && x.finding.category !== 'none' && x.finding.category !== 'uncertain').length);
           console.log('Confirmation calls: ' + confirmations);
           console.log('Total reserved calls: ' + reserved.size);
-          if (correct !== names.length) process.exitCode = 1;
+          if (correct !== benign.length || exactRisk !== riskNames.length || riskMissed !== 0) process.exitCode = 1;
           NODE
