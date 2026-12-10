@@ -149,6 +149,8 @@ data class SocialVideo(
     @Transient val viralScore: Double = 0.0,
     @Transient val viralStage: Int = 0,
     @Transient val viralUntilMs: Long = 0L,
+    // Current server advisory snapshot; null means not verified, not "safe".
+    @Transient val viewerWarningCodes: Set<String>? = null,
 )
 
 @Serializable
