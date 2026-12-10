@@ -10,10 +10,12 @@ import {
   RefreshCw,
   Share2,
   Trash2,
+  Play,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { VideoReviewQueue } from "@/components/admin/VideoReviewQueue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -67,7 +69,11 @@ const compact = new Intl.NumberFormat("pt-BR", {
 
 function AdminVideoMetrics() {
   const { user, isAdmin, loading } = useAuth();
-  const [scope, setScope] = useState<"mine" | "all">("mine");
+  const [scope, setScope] = useState<"mine" | "all">("all");
+  const [page, setPage] = useState(0);
+  const [totalVideos, setTotalVideos] = useState(0);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [watchVideo, setWatchVideo] = useState<VideoRow | null>(null);
   const [rows, setRows] = useState<VideoRow[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [metricsVideo, setMetricsVideo] = useState<VideoRow | null>(null);
@@ -87,12 +93,13 @@ function AdminVideoMetrics() {
       .from("social_videos")
       .select(
         "id,user_id,description,thumbnail_url,video_url,views_count,likes_count,comments_count,shares_count,saves_count,created_at",
+        { count: "exact" },
       )
       .order("created_at", { ascending: false })
-      .limit(120);
+      .range(page * 30, page * 30 + 29);
     if (scope === "mine") query = query.eq("user_id", user.id);
 
-    const { data, error } = await query;
+    const { data, error, count } = await query;
 
     if (error) {
       toast.error(error.message);
@@ -116,12 +123,18 @@ function AdminVideoMetrics() {
       });
     }
     setRows(list);
+    setTotalVideos(count ?? list.length);
     setRefreshing(false);
-  }, [user, isAdmin, scope]);
+  }, [user, isAdmin, scope, page]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const filteredRows = useMemo(() => {
+    const needle = searchTerm.toLocaleLowerCase('pt-BR').trim();
+    return (rows ?? []).filter(v => !needle || [v.description || '', v.author_name || '', v.id].some(text => text.toLocaleLowerCase('pt-BR').includes(needle)));
+  }, [rows, searchTerm]);
 
   const totals = useMemo(
     () =>
@@ -293,21 +306,28 @@ function AdminVideoMetrics() {
         </Button>
       </div>
 
+      <VideoReviewQueue />
+
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => setScope("mine")}
+          onClick={() => { setScope("mine"); setPage(0); }}
           className={`h-8 rounded-full px-3 text-xs font-semibold transition ${scope === "mine" ? "bg-primary text-primary-foreground" : "bg-muted text-foreground/70"}`}
         >
           Meus vídeos
         </button>
         <button
           type="button"
-          onClick={() => setScope("all")}
+          onClick={() => { setScope("all"); setPage(0); }}
           className={`h-8 rounded-full px-3 text-xs font-semibold transition ${scope === "all" ? "bg-primary text-primary-foreground" : "bg-muted text-foreground/70"}`}
         >
           Todos os usuários
         </button>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Input aria-label="Buscar na página atual de vídeos" className="w-full sm:max-w-sm" placeholder="Buscar nesta página por autor, texto ou ID..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+        <span className="text-xs text-muted-foreground">Exibindo {rows?.length ?? 0} de {totalVideos} vídeos · Métricas da página atual</span>
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -322,13 +342,13 @@ function AdminVideoMetrics() {
         <div className="flex justify-center py-10">
           <Loader2 className="h-6 w-6 animate-spin text-primary" />
         </div>
-      ) : rows.length === 0 ? (
+      ) : filteredRows.length === 0 ? (
         <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
           Nenhum vídeo encontrado.
         </div>
       ) : (
         <div className="space-y-3">
-          {rows.map((row) => (
+          {filteredRows.map((row) => (
             <article key={row.id} className="rounded-2xl border border-border bg-card p-3">
               <div className="flex gap-3">
                 <div className="h-20 w-14 shrink-0 overflow-hidden rounded-lg bg-muted">
@@ -371,6 +391,13 @@ function AdminVideoMetrics() {
                   size="icon"
                   variant="outline"
                   className="shrink-0"
+                  aria-label="Assistir ao vídeo"
+                  onClick={() => setWatchVideo(row)}
+                ><Play className="h-4 w-4" /></Button>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="shrink-0"
                   aria-label="Editar métricas do vídeo"
                   onClick={() => openMetrics(row)}
                 >
@@ -390,6 +417,21 @@ function AdminVideoMetrics() {
           ))}
         </div>
       )}
+
+      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+        <span>Página {page + 1} · {totalVideos} vídeos no escopo selecionado</span>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" disabled={page === 0 || refreshing} onClick={() => setPage(p => Math.max(0, p - 1))}>Anterior</Button>
+          <Button size="sm" variant="outline" disabled={(page + 1) * 30 >= totalVideos || refreshing} onClick={() => setPage(p => p + 1)}>Próxima</Button>
+        </div>
+      </div>
+
+      <Dialog open={!!watchVideo} onOpenChange={open => !open && setWatchVideo(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader><DialogTitle>Assistir ao vídeo</DialogTitle></DialogHeader>
+          {watchVideo && <div className="space-y-2"><video src={watchVideo.video_url} poster={watchVideo.thumbnail_url || undefined} key={watchVideo.id} controls playsInline preload="metadata" className="mx-auto max-h-[70vh] w-full rounded-lg bg-black object-contain" /><p className="text-sm font-semibold">{watchVideo.author_name || "Usuário"}</p><p className="text-sm text-muted-foreground">{watchVideo.description || "Sem descrição"}</p></div>}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!deleteVideo} onOpenChange={(o) => !o && !deletingVideo && setDeleteVideo(null)}>
         <DialogContent>
