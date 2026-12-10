@@ -2,7 +2,7 @@ name: Clef worker integration (no AI usage)
 on:
   push:
     branches: [test/workers-ai-live-media-20261210]
-    paths: ['.github/workflows/isolated-clef-integration.yml']
+    paths: ['.github/workflows/isolated-clef-integration.yml', 'tests/secondary-review-gateway.spec.ts', 'tests/clef-visual-pilot.spec.ts', 'src/lib/srv/clef-visual-pilot.server.ts', 'scripts/secondary-ai-worker.ts']
 permissions:
   contents: read
 jobs:
