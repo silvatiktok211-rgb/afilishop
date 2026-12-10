@@ -54,3 +54,13 @@
 - Removido o atalho adicional **Admin** do menu de ações flutuantes. A tela administrativa e as APIs continuam verificando o cargo no servidor; a ausência do botão não substitui essa proteção.
 - Mantido o layout compacto em cartões escuros com detalhes laranja, sem mexer nas funções existentes de notificações, segurança e lives.
 - Verificação estática das chamadas `SettingsScreen`, `AfiliFloatingActions` e dos pares de chaves: sem erros encontrados. **Não foi realizada compilação de APK nem teste no dispositivo**.
+
+## Central dedicada de revisão de vídeos — prioridade máxima
+- **Android:** rota nativa `admin-review`, arquivo `AdminVideoReviewScreen.kt`. O painel `AdminScreen` agora tem uma única chamada `Abrir Central de Revisão`; o player e as decisões saíram do painel geral.
+- **Web:** página exclusiva `/admin/revisao-videos`, com link próprio no painel. Removida a fila incorporada em `videos-metricas`. Tipos registrados em `src/routeTree.gen.ts` (gerado novamente pelo TanStack Router no build).
+- Fluxo: painel → fila (Pendentes, Alertas, IA, Decididos, Todos) → vídeo completo → resultado **real** da IA → avaliação humana de possível IA → justificativa → decisão. Botões finais são bloqueados se a migração do banco ainda não estiver instalada.
+- **Alertas graves:** `candidate.suggestTemporaryHide` recebe destaque de prioridade; `candidate.labels` descreve os sinais efetivamente disponíveis (`sensitive_conflict`, `dangerous_activity`, `age_18`, `ai_generated`). Não exibir porcentagem de certeza, diagnóstico textual inventado ou alegar análise de áudio por este pipeline.
+- Reprodução Android com `VideoView`/MediaController e controle de ciclo de vida. A aprovação só fica habilitada após evento de vídeo efetivamente renderizado; a reprodução deve ser validada com URLs R2 reais. Restrições requerem confirmação adicional.
+- `needs_more_info` agora é uma etapa intermediária, que permite retomar a mesma revisão e concluir com `approved` ou `rejected`. Cada transição grava uma nova entrada no histórico `moderation_audit` e o registro `admin_video_review_decisions` mantém o estado mais recente.
+- Endpoint mobile inclui informações anteriores da revisão (justificativa, data e avaliação de origem), separando sempre a suspeita humana de prova verificada de procedência.
+- **Pendente:** migrar e testar em homologação, verificar limites/decisões com conta admin e não-admin, testar R2 real no aparelho e verificação de tipos/compilação. A branch permanece NÃO PUBLICADA.
