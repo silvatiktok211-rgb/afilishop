@@ -44,7 +44,7 @@ import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.delay
 
 @Composable
-fun PushRegistrationCard() {
+fun PushRegistrationCard(compact: Boolean = false) {
     val context = LocalContext.current
     var refreshKey by remember { mutableIntStateOf(0) }
     var activating by remember { mutableStateOf(false) }
@@ -114,7 +114,7 @@ fun PushRegistrationCard() {
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(if (compact) 16.dp else 22.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (registered && permissionGranted) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.58f)
@@ -124,26 +124,28 @@ fun PushRegistrationCard() {
         ),
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(if (compact) 12.dp else 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(if (compact) 34.dp else 44.dp)
                     .background(MaterialTheme.colorScheme.primary, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimary)
             }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 3.dp),
-                )
+                Text(title, style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (!(compact && registered && permissionGranted)) {
+                    Text(
+                        description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
                 if (!registered || !permissionGranted) {
                     val action: () -> Unit = {
                         if (Build.VERSION.SDK_INT >= 33 && !permissionGranted) {
