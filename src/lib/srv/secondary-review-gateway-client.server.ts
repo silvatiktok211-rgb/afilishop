@@ -1,12 +1,39 @@
 // Dedicated gateway client. Never forwards its secret to media or inference hosts.
 import type { LeasedReviewJob, QueueIO } from "./secondary-review-queue.server.ts";
 export const RUNNER_ENDPOINT = "https://afilishop.lovable.app/api/public/secondary-review";
+const SAFE_CODES=new Set(["42501","42P01","42703","28P01","57014","PGRST000","PGRST001","PGRST002","PGRST003","PGRST103","PGRST106","PGRST116","PGRST125","PGRST200","PGRST202","PGRST204","PGRST205","PGRST301","PGRST302","PGRST303","PGRST304","unclassified","network_or_client"]);
+const SAFE_ERRORS=new Set(["not_configured","unauthorized","invalid_body","invalid_payload","gateway_unavailable","gateway_disabled","method"]);
+export class GatewayCheckFailure extends Error {
+  constructor(status:number,detail:unknown=null){
+    const d=detail&&typeof detail==="object"?detail as Record<string,unknown>:{};
+    const validStatus=(n:unknown)=>typeof n==="number"&&Number.isInteger(n)&&n>=100&&n<=599?n:0;
+    const reason=typeof d.error==="string"&&SAFE_ERRORS.has(d.error)?d.error:"unclassified";
+    const dbCode=typeof d.db_code==="string"&&SAFE_CODES.has(d.db_code)?d.db_code:"unclassified";
+    super("Gateway check failed: HTTP "+validStatus(status)+"; reason="+reason+"; database HTTP="+validStatus(d.db_status)+"; database code="+dbCode);
+  }
+}
+async function diagnosticBody(r:Response):Promise<unknown>{
+  const reader=r.body?.getReader();
+  if(!reader)return null;
+  let size=0;
+  const chunks:Uint8Array[]=[];
+  try{
+    for(;;){
+      const {done,value}=await reader.read();if(done)break;
+      size+=value.length;if(size>4096)return null;chunks.push(value);
+    }
+    return JSON.parse(Buffer.concat(chunks,size).toString("utf8"));
+  }catch{return null;}finally{await reader.cancel().catch(()=>{});}
+}
 export function createSecondaryGateway(endpoint:string,secret:string,fetcher:typeof fetch=fetch){
   if(endpoint!==RUNNER_ENDPOINT||!/^[a-f0-9]{64}$/.test(secret))throw Error("invalid_gateway_config");
   async function call(payload:Record<string,unknown>){
     const r=await fetcher(endpoint,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),
       headers:{"Content-Type":"application/json","x-secondary-review-secret":secret},body:JSON.stringify(payload)});
-    if(!r.ok)throw Error("gateway_request_failed");
+    if(!r.ok){
+      if(payload.op==="check")throw new GatewayCheckFailure(r.status,await diagnosticBody(r));
+      throw Error("gateway_request_failed");
+    }
     return r.json();
   }
   const lease=(j:LeasedReviewJob)=>({job_id:j.id,lease_id:j.lease_id});
@@ -32,9 +59,14 @@ export function createSecondaryGateway(endpoint:string,secret:string,fetcher:typ
       return r;
     },
     async check(){
-      const r=await call({op:"check"});
-      if(r?.ok!==true||typeof r.enabled!=="boolean")throw Error("invalid_check");
-      return {enabled:r.enabled as boolean};
+      try{
+        const r=await call({op:"check"});
+        if(r?.ok!==true||typeof r.enabled!=="boolean")throw new GatewayCheckFailure(200);
+        return {enabled:r.enabled as boolean};
+      }catch(error){
+        if(error instanceof GatewayCheckFailure)throw error;
+        throw new GatewayCheckFailure(0,{db_code:"network_or_client"});
+      }
     }
   };
 }

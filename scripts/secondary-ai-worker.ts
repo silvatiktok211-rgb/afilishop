@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createSecondaryQueueDB, runOneSecondaryJob } from "../src/lib/srv/secondary-review-queue.server.ts";
-import { createSecondaryGateway, RUNNER_ENDPOINT } from "../src/lib/srv/secondary-review-gateway-client.server.ts";
+import { createSecondaryGateway, RUNNER_ENDPOINT, GatewayCheckFailure } from "../src/lib/srv/secondary-review-gateway-client.server.ts";
 import type { LeasedReviewJob } from "../src/lib/srv/secondary-review-queue.server.ts";
 import { POLICY_VERSION, inspectFrame } from "../src/lib/srv/cloudflare-secondary-moderation.server.ts";
 
@@ -214,4 +214,4 @@ async function main(){
   else throw Error("expected_run_or_enqueue");
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
-  main().catch(()=>{console.error("Secondary review failed; check private worker configuration and logs.");process.exitCode=1;});
+  main().catch(error=>{console.error(error instanceof GatewayCheckFailure?error.message:"Secondary review failed; check private worker configuration and logs.");process.exitCode=1;});

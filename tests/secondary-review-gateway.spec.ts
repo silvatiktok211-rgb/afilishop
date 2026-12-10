@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleSecondaryReview } from "../src/lib/srv/secondary-review-gateway.server.ts";
+import { handleSecondaryReview as handleGateway, createGatewayFetch } from "../src/lib/srv/secondary-review-gateway.server.ts";
+import type { GatewayDbFactory, GatewayDbClient } from "../src/lib/srv/secondary-review-gateway.server.ts";
 import { createSecondaryGateway, RUNNER_ENDPOINT } from "../src/lib/srv/secondary-review-gateway-client.server.ts";
 import { createWorker, assetDigest } from "../scripts/secondary-ai-worker.ts";
 import { execFileSync } from "node:child_process";
@@ -10,6 +11,33 @@ const db="https://mdfmqslxlpwjczleyfjn.supabase.co";
 const env={SECONDARY_AI_RUNNER_SECRET:secret,SECONDARY_AI_GATEWAY_ENABLED:"true",SUPABASE_URL:db,SUPABASE_SERVICE_ROLE_KEY:"fake-db"};
 const request=(p:unknown,s=secret)=>new Request(RUNNER_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json","x-secondary-review-secret":s},body:JSON.stringify(p)});
 const never:typeof fetch=async()=>{throw Error("unexpected_database_access")};
+// Simulate the SDK's query builder without installing frontend dependencies in
+// the isolated Node/FFmpeg workflow. The production route uses supabase-js.
+const mockDb=(fetcher:typeof fetch):GatewayDbFactory=>(url,key)=>{
+  function query(path:string,args?:Record<string,unknown>){
+    const params=new URLSearchParams();
+    let signal:AbortSignal|undefined;
+    const q={
+      select(column:string){params.set("select",column);return q;},
+      eq(column:string,value:string|boolean){params.set(column,"eq."+value);return q;},
+      gt(column:string,value:string){params.set(column,"gt."+value);return q;},
+      limit(n:number){params.set("limit",String(n));return q;},
+      abortSignal(s:AbortSignal){signal=s;return q;},
+      then(resolve:(value:unknown)=>unknown,reject:(reason:unknown)=>unknown){
+        return (async()=>{
+          const r=await fetcher(url+"/rest/v1/"+path+(params.size?"?"+params:""),{
+            method:args?"POST":"GET",signal,headers:{apikey:key},...(args?{body:JSON.stringify(args)}:{})
+          });
+          const value=await r.json();
+          return {status:r.status,data:r.ok?value:null,error:r.ok?null:value};
+        })().then(resolve,reject);
+      }
+    };return q;
+  }
+  return {from:(table:string)=>query(table),rpc:(name:string,args:Record<string,unknown>)=>query("rpc/"+name,args)} as unknown as GatewayDbClient;
+};
+const handleSecondaryReview=(r:Request,e:typeof env|Partial<typeof env>,f:typeof fetch)=>handleGateway(r,e,mockDb(f));
+
 const row={id:vid,user_id:owner,video_url:"https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos/"+owner+"/p.jpg",is_active:true,moderation_disabled:false};
 test("missing config, invalid secret and disabled gateway deny processing",async()=>{
   assert.equal((await handleSecondaryReview(request({op:"claim"}),{},never)).status,503);
@@ -26,7 +54,7 @@ test("strict allowlist, bounded payload, rejects arbitrary video IDs and forged 
 });
 test("read-only check works while disabled, no claim",async()=>{
   const r=await handleSecondaryReview(request({op:"check"}),{...env,SECONDARY_AI_GATEWAY_ENABLED:"false"},async(url,init)=>{
-    assert.equal(String(url),db+"/rest/v1/secondary_ai_review_jobs?select=id&limit=0");
+    assert.equal(String(url),db+"/rest/v1/secondary_ai_review_jobs?select=id&limit=1");
     assert.equal(init?.method,"GET");return Response.json([]);
   });
   assert.deepEqual(await r.json(),{ok:true,enabled:false});
@@ -73,4 +101,56 @@ test("worker via gateway decodes actual JPEG, reserves and saves advisory result
   });
   await assert.rejects(worker.enqueue(vid,owner,1));
   assert.equal(await worker.run(),"candidate");assert.deepEqual(calls,["claim","get_video","get_video","reserve","finish"]);
+});
+
+test("SDK transport keeps opaque keys out of bearer JWT header and rejects other hosts",async()=>{
+  const opaque="sb_secret_test_only",legacy="test.legacy.jwt";
+  let calls=0;
+  const mock:typeof fetch=async(url,init)=>{
+    calls++;
+    assert.equal(String(url),db+"/rest/v1/secondary_ai_review_jobs?select=id&limit=1");
+    assert.equal(init?.redirect,"error");
+    assert.ok(init?.signal);
+    const h=new Headers(init?.headers);
+    assert.equal(h.get("apikey"),calls===1?opaque:legacy);
+    assert.equal(h.get("authorization"),calls===1?null:"Bearer "+legacy);
+    return Response.json([]);
+  };
+  const endpoint=db+"/rest/v1/secondary_ai_review_jobs?select=id&limit=1";
+  const modern=createGatewayFetch(db,opaque,mock);
+  await modern(endpoint,{headers:{authorization:"Bearer "+opaque}});
+  await createGatewayFetch(db,legacy,mock)(endpoint);
+  await assert.rejects(modern("https://example.org/rest/v1/secondary_ai_review_jobs"));
+  await assert.rejects(modern(db+"/auth/v1/token"));
+  assert.equal(calls,2);
+});
+test("authenticated check reports only allowlisted diagnostic codes and never leaks rows",async()=>{
+  const disabled={...env,SECONDARY_AI_GATEWAY_ENABLED:"false"};
+  const a=await handleSecondaryReview(request({op:"check"}),disabled,async()=>Response.json([{id:jobId}]));
+  assert.deepEqual(await a.json(),{ok:true,enabled:false});
+  const b=await handleSecondaryReview(request({op:"check"}),disabled,async()=>Response.json({code:"PGRST301",message:"sensitive upstream message",details:"private"},{status:401}));
+  assert.equal(b.status,503);
+  assert.deepEqual(await b.json(),{error:"gateway_unavailable",db_status:401,db_code:"PGRST301"});
+  const c=await handleSecondaryReview(request({op:"check"}),disabled,async()=>Response.json({code:"secret-not-allowed",message:"private"},{status:500}));
+  assert.deepEqual(await c.json(),{error:"gateway_unavailable",db_status:500,db_code:"unclassified"});
+  const d=await handleSecondaryReview(request({op:"check"}),disabled,async()=>{throw Error("private failure")});
+  assert.deepEqual(await d.json(),{error:"gateway_unavailable",db_status:0,db_code:"network_or_client"});
+  const unauthorized=await handleSecondaryReview(request({op:"check"},"b".repeat(64)),disabled,never);
+  assert.equal(unauthorized.status,401);
+  assert.deepEqual(await unauthorized.json(),{error:"unauthorized"});
+  const other=await handleSecondaryReview(request({op:"claim"}),env,async()=>Response.json({code:"42501"},{status:403}));
+  assert.deepEqual(await other.json(),{error:"gateway_unavailable"});
+});
+
+test("runner check logs only safe status and error codes",async()=>{
+  const c=createSecondaryGateway(RUNNER_ENDPOINT,secret,async()=>Response.json({
+    error:"gateway_unavailable",db_status:401,db_code:"PGRST301",message:"private secret material"
+  },{status:503}));
+  await assert.rejects(c.check(),{message:"Gateway check failed: HTTP 503; reason=gateway_unavailable; database HTTP=401; database code=PGRST301"});
+  const bad=createSecondaryGateway(RUNNER_ENDPOINT,secret,async()=>Response.json({
+    error:"private",db_status:"private",db_code:"private"
+  },{status:503}));
+  await assert.rejects(bad.check(),{message:"Gateway check failed: HTTP 503; reason=unclassified; database HTTP=0; database code=unclassified"});
+  const net=createSecondaryGateway(RUNNER_ENDPOINT,secret,async()=>{throw Error("private network details");});
+  await assert.rejects(net.check(),{message:"Gateway check failed: HTTP 0; reason=unclassified; database HTTP=0; database code=network_or_client"});
 });

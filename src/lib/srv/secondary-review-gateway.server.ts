@@ -5,6 +5,52 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SECRET = /^[a-f0-9]{64}$/;
 type Env = { SECONDARY_AI_RUNNER_SECRET?: string; SECONDARY_AI_GATEWAY_ENABLED?: string; SUPABASE_URL?: string; SUPABASE_SERVICE_ROLE_KEY?: string };
 type Obj = Record<string, unknown>;
+type DbResult = { data: unknown; error: { code?: string } | null; status: number };
+type DbQuery = PromiseLike<DbResult> & {
+  eq(column: string, value: string | boolean): DbQuery;
+  gt(column: string, value: string): DbQuery;
+  limit(count: number): DbQuery;
+  abortSignal(signal: AbortSignal): DbQuery;
+};
+export type GatewayDbClient = {
+  from(table: "secondary_ai_review_jobs" | "social_videos"): { select(columns: string): DbQuery };
+  rpc(name: "claim_secondary_ai_review_job" | "reserve_secondary_ai_job_frame" | "finish_secondary_ai_review_job", args: Obj): { abortSignal(signal: AbortSignal): PromiseLike<DbResult> };
+};
+export type GatewayDbFactory = (url: string, key: string) => GatewayDbClient;
+
+// The official SDK is used by the route. Restrict its transport to the original
+// database and never forward credentials through a redirect. Opaque secret keys
+// belong in apikey, not in a bearer JWT header.
+export function createGatewayFetch(url: string, key: string, fetcher: typeof fetch = fetch): typeof fetch {
+  if (url !== DB) throw Error("invalid_database_origin");
+  return async (input, init) => {
+    const target = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    if (target.origin !== DB || target.username || target.password || target.hash ||
+        !target.pathname.startsWith("/rest/v1/")) throw Error("invalid_database_destination");
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    new Headers(init?.headers).forEach((v,k) => headers.set(k,v));
+    headers.set("apikey",key);
+    if (key.startsWith("sb_secret_")) headers.delete("authorization");
+    else headers.set("authorization","Bearer "+key);
+    return fetcher(input,{...init,headers,redirect:"error",signal:init?.signal ?? AbortSignal.timeout(10000)});
+  };
+}
+
+const SAFE_DB_CODES = new Set(["42501","42P01","42703","28P01","57014","PGRST000","PGRST001","PGRST002","PGRST003","PGRST103","PGRST106","PGRST116","PGRST125","PGRST200","PGRST202","PGRST204","PGRST205","PGRST301","PGRST302","PGRST303","PGRST304"]);
+class DbFailure extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(result: DbResult) {
+    super("db_unavailable");
+    this.status=Number.isInteger(result.status)&&result.status>=100&&result.status<=599?result.status:0;
+    this.code=SAFE_DB_CODES.has(result.error?.code??"")?result.error!.code!:"unclassified";
+  }
+}
+async function readResult(query: PromiseLike<DbResult>): Promise<unknown> {
+  const result=await query;
+  if(result.error||result.status<200||result.status>=300)throw new DbFailure(result);
+  return result.data;
+}
 const obj = (v:unknown):v is Obj => !!v && typeof v==="object" && !Array.isArray(v);
 const id = (v:unknown):v is string => typeof v==="string" && UUID.test(v);
 const exact = (v:Obj, keys:string[]) => Object.keys(v).length===keys.length && keys.every(k=>Object.hasOwn(v,k));
@@ -27,7 +73,7 @@ async function body(request:Request):Promise<unknown>{
   finally {await reader.cancel().catch(()=>{});}
   return JSON.parse(Buffer.concat(chunks,size).toString("utf8"));
 }
-export async function handleSecondaryReview(request:Request,env:Env=process.env,fetcher:typeof fetch=fetch):Promise<Response>{
+export async function handleSecondaryReview(request:Request,env:Env,makeDb:GatewayDbFactory):Promise<Response>{
   if(request.method!=="POST")return response(405,{error:"method"});
   const secret=env.SECONDARY_AI_RUNNER_SECRET;
   if(!secret||!SECRET.test(secret))return response(503,{error:"not_configured"});
@@ -38,21 +84,23 @@ export async function handleSecondaryReview(request:Request,env:Env=process.env,
   if(env.SUPABASE_URL?.replace(/\/$/,"")!==DB||!env.SUPABASE_SERVICE_ROLE_KEY)return response(503,{error:"not_configured"});
   const key=env.SUPABASE_SERVICE_ROLE_KEY;
   const enabled=env.SECONDARY_AI_GATEWAY_ENABLED==="true";
-  async function rest(path:string,args?:Obj):Promise<unknown>{
-    const r=await fetcher(DB+"/rest/v1/"+path,{method:args?"POST":"GET",redirect:"error",signal:AbortSignal.timeout(10000),
-      headers:{apikey:key!,Authorization:"Bearer "+key,"Content-Type":"application/json"},...(args?{body:JSON.stringify(args)}:{})});
-    if(!r.ok)throw Error("db_unavailable");
-    return r.json();
-  }
+  let db: GatewayDbClient | undefined;
+  const client=()=>db??=makeDb(DB,key);
+  const timeout=()=>AbortSignal.timeout(10000);
+  const rpc=(name: Parameters<GatewayDbClient["rpc"]>[0],args:Obj)=>
+    readResult(client().rpc(name,args).abortSignal(timeout()));
+  const isCheck=p.op==="check"&&exact(p,["op"]);
   try {
     // Authenticated read-only connectivity probe; never claims a job.
-    if(p.op==="check"&&exact(p,["op"])){
-      await rest("secondary_ai_review_jobs?select=id&limit=0");
+    if(isCheck){
+      // Read at most one ID, discard it, and never claim or modify any job.
+      const rows=await readResult(client().from("secondary_ai_review_jobs").select("id").limit(1).abortSignal(timeout()));
+      if(!Array.isArray(rows))throw Error("invalid_check_response");
       return response(200,{ok:true,enabled});
     }
     if(!enabled)return response(503,{error:"gateway_disabled"});
     if(p.op==="claim"&&exact(p,["op"])){
-      const rows=await rest("rpc/claim_secondary_ai_review_job",{});
+      const rows=await rpc("claim_secondary_ai_review_job",{});
       if(!Array.isArray(rows)||rows.length>1)throw Error("invalid_claim");
       if(!rows.length)return response(200,null);
       const j=rows[0];
@@ -66,26 +114,25 @@ export async function handleSecondaryReview(request:Request,env:Env=process.env,
     const args={p_id:p.job_id,p_lease:p.lease_id};
     if(p.op==="reserve"&&exact(p,["op","job_id","lease_id","index"])&&
       typeof p.index==="number"&&Number.isInteger(p.index)&&p.index>=0&&p.index<5){
-      const r=await rest("rpc/reserve_secondary_ai_job_frame",{...args,p_index:p.index});
+      const r=await rpc("reserve_secondary_ai_job_frame",{...args,p_index:p.index});
       if(!["reserved","quota","duplicate","stale","invalid"].includes(r as string))throw Error("invalid_reservation");
       return response(200,r);
     }
     if(p.op==="finish"&&exact(p,["op","job_id","lease_id","outcome","candidate"])&&
       ["candidate","manual_review","retry_before_inference","defer_budget"].includes(p.outcome as string)&&
       (p.outcome==="candidate"?validCandidate(p.candidate):p.candidate===null)){
-      const r=await rest("rpc/finish_secondary_ai_review_job",{...args,p_outcome:p.outcome,p_candidate:p.candidate});
+      const r=await rpc("finish_secondary_ai_review_job",{...args,p_outcome:p.outcome,p_candidate:p.candidate});
       if(typeof r!=="boolean")throw Error("invalid_finish");
       return response(200,r);
     }
     if(p.op==="get_video"&&exact(p,["op","job_id","lease_id"])){
       // No caller-supplied video ID. Only the active, unexpired, matching lease may read its video.
-      const q=new URLSearchParams({select:"video_id",id:"eq."+p.job_id,lease_id:"eq."+p.lease_id,status:"eq.processing",
-        policy_version:"eq.secondary-v1",lease_until:"gt."+new Date().toISOString(),limit:"1"});
-      const jobs=await rest("secondary_ai_review_jobs?"+q);
+      const jobs=await readResult(client().from("secondary_ai_review_jobs").select("video_id")
+        .eq("id",p.job_id).eq("lease_id",p.lease_id).eq("status","processing")
+        .eq("policy_version","secondary-v1").gt("lease_until",new Date().toISOString()).limit(1).abortSignal(timeout()));
       if(!Array.isArray(jobs)||jobs.length!==1||!id(jobs[0]?.video_id))return response(409,{error:"stale"});
-      const v=new URLSearchParams({select:"id,user_id,video_url,is_active,moderation_disabled",id:"eq."+jobs[0].video_id,
-        is_active:"eq.true",moderation_disabled:"eq.false",limit:"1"});
-      const rows=await rest("social_videos?"+v);
+      const rows=await readResult(client().from("social_videos").select("id,user_id,video_url,is_active,moderation_disabled")
+        .eq("id",jobs[0].video_id).eq("is_active",true).eq("moderation_disabled",false).limit(1).abortSignal(timeout()));
       if(!Array.isArray(rows)||rows.length!==1)return response(404,{error:"unavailable"});
       const r=rows[0];
       if(!obj(r)||r.id!==jobs[0].video_id||!id(r.user_id)||typeof r.video_url!=="string"||
@@ -93,5 +140,10 @@ export async function handleSecondaryReview(request:Request,env:Env=process.env,
       return response(200,{id:r.id,user_id:r.user_id,video_url:r.video_url,is_active:true,moderation_disabled:false});
     }
     return response(400,{error:"invalid_operation"});
-  }catch{return response(503,{error:"gateway_unavailable"});}
+  }catch(error){
+    // Only an authenticated read-only probe receives safe, enumerated diagnostics.
+    // Never expose upstream message, hint, details, URL, header, or payload.
+    if(isCheck)return response(503,{error:"gateway_unavailable",db_status:error instanceof DbFailure?error.status:0,db_code:error instanceof DbFailure?error.code:"network_or_client"});
+    return response(503,{error:"gateway_unavailable"});
+  }
 }
