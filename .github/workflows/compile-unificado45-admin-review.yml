@@ -1,0 +1,119 @@
+name: AfiliShop UNIFICADO code45 - APK teste
+
+on:
+  push:
+    branches:
+      - build/unificado-code45-admin-review-20261210
+    paths:
+      - ".github/workflows/compile-unificado45-admin-review.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: afilishop-unificado45-review
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - name: Checkout UNIFICADO code45
+        uses: actions/checkout@v4
+
+      - name: Confirmar versao e central de revisao
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "build/unificado-code45-admin-review-20261210"
+          grep -Eq 'versionCode[[:space:]]+45\b' android-native/source/app/build.gradle
+          grep -q 'versionName "1.4.24"' android-native/source/app/build.gradle
+          grep -q 'composable("admin-review")' android-native/source/app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          test -f android-native/source/app/src/main/java/com/afilishop/app/ui/screens/AdminVideoReviewScreen.kt
+          echo "Fonte Unificado versionCode 45 confirmada"
+
+      - name: Configurar backend publico do mesmo site
+        shell: bash
+        run: |
+          set -euo pipefail
+          get_env() {
+            local val
+            val="$(sed -n "s/^$1=//p" .env | head -n 1 | tr -d '\r')"
+            val="${val#\"}"; val="${val%\"}"
+            val="${val#\'}"; val="${val%\'}"
+            printf '%s' "$val"
+          }
+          supabase_url="$(get_env SUPABASE_URL)"
+          [ -n "$supabase_url" ] || supabase_url="$(get_env VITE_SUPABASE_URL)"
+          supabase_key="$(get_env SUPABASE_ANON_KEY)"
+          [ -n "$supabase_key" ] || supabase_key="$(get_env SUPABASE_PUBLISHABLE_KEY)"
+          [ -n "$supabase_key" ] || supabase_key="$(get_env VITE_SUPABASE_PUBLISHABLE_KEY)"
+          test -n "$supabase_url" && test -n "$supabase_key"
+          {
+            echo "SUPABASE_URL=$supabase_url"
+            echo "SUPABASE_ANON_KEY=$supabase_key"
+            echo "API_BASE_URL=https://afilishop.lovable.app"
+          } >> "$GITHUB_ENV"
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: android-native/source/**/*.gradle*
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Usar assinatura estavel do preview se existir
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/afilishop-preview.p12"
+          if gh release view android-preview-signing-key >/dev/null 2>&1 && gh release download android-preview-signing-key --pattern afilishop-preview.p12 --output "$key" --clobber >/dev/null 2>&1; then
+            test -s "$key"
+            echo "AFILISHOP_PREVIEW_KEYSTORE_PATH=$key" >> "$GITHUB_ENV"
+            echo "Assinatura de testes preservada"
+          else
+            echo "Sem assinatura estavel; usando debug signing"
+          fi
+
+      - name: Compilar UNIFICADO code 45
+        working-directory: android-native/source
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon assemblePreview --stacktrace
+
+      - name: Validar package code45 e preparar APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find android-native/source/app/build/outputs/apk/preview -type f -name '*.apk' | head -n 1)"
+          test -n "$apk" && test -s "$apk"
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          "$aapt" dump badging "$apk" | grep -F "package: name='com.afilishop.app.debug' versionCode='45' versionName='1.4.24-preview'"
+          cp "$apk" AfiliShop-Unificado-1.4.24-Codigo45-Revisao-Teste.apk
+          sha256sum AfiliShop-Unificado-1.4.24-Codigo45-Revisao-Teste.apk > AfiliShop-Unificado-1.4.24-Codigo45-Revisao-Teste.sha256
+          ls -lh AfiliShop-Unificado-1.4.24-Codigo45-Revisao-Teste.apk
+
+      - name: Publicar diretamente em GitHub Release sem Actions artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="afilishop-unificado45-revisao-20261210"
+          apk="AfiliShop-Unificado-1.4.24-Codigo45-Revisao-Teste.apk"
+          checksum="AfiliShop-Unificado-1.4.24-Codigo45-Revisao-Teste.sha256"
+          notes="AfiliShop Unificado v1.4.24 versionCode 45 - APK preview de teste. Base build/afilishop-2026-10-09-unificado com pagina exclusiva para assistir aos videos da moderacao. IA secundaria e decisoes humanas ainda nao habilitadas no backend de producao. Commit $GITHUB_SHA"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$apk" "$checksum" --clobber
+            gh release edit "$tag" --title "AfiliShop UNIFICADO 1.4.24 codigo 45 - teste" --notes "$notes" --prerelease
+          else
+            gh release create "$tag" "$apk" "$checksum" --target "$GITHUB_SHA"               --title "AfiliShop UNIFICADO 1.4.24 codigo 45 - teste" --notes "$notes" --prerelease
+          fi
