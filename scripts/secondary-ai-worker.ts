@@ -185,6 +185,32 @@ export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
       await gateway.pilotEnqueue(source.id,a.digest);
       return "pilot_enqueued";
     },
+    async prepareAll(){
+      if(!gateway)throw Error("gateway_required");
+      const state=await gateway.check();
+      if(!state.enabled)return "disabled";
+      if(state.scope!=="all")return "pilot_mode";
+      // Scan bounded pages rather than trusting caller-provided URLs or IDs.
+      // Each scheduled invocation advances at most one new media revision.
+      for(let page=0;page<200;page++){
+        const result=await gateway.allSource(page);
+        for(const source of result.sources){
+          try{
+            const asset=await loadRow(source);
+            const current=await gateway.allSource(page);
+            if(!current.sources.some(r=>r.id===source.id&&r.video_url===source.video_url))continue;
+            await gateway.allEnqueue(source,asset.digest);
+            return "all_enqueued";
+          }catch{
+            // Invalid/temporarily missing uploads must not starve other users.
+            // They remain undiscovered and can be retried on a later schedule.
+            continue;
+          }
+        }
+        if(!result.has_more)break;
+      }
+      return "no_new_media";
+    },
     async run(){
       return runOneSecondaryJob({...db,
         inspect:(frame,key,reserve)=>inspectClefFrame(frame,key,reserve,{CLOUDFLARE_ACCOUNT_ID:cfg.aiAccount,CLOUDFLARE_API_TOKEN:cfg.aiToken},fetcher),
@@ -225,9 +251,35 @@ async function main(){
   if(cmd==="pilot"){
     const prepared=await worker.preparePilot();console.log(prepared);
     if(prepared!=="disabled")console.log(await worker.run());
+  }else if(cmd==="auto"){
+    const state=await createSecondaryGateway(process.env.SECONDARY_AI_RUNNER_ENDPOINT??RUNNER_ENDPOINT,
+      process.env.SECONDARY_AI_RUNNER_SECRET??"").check();
+    if(!state.enabled){console.log("disabled");return;}
+    // Serialized by Actions concurrency. Advisory only; existing quota is
+    // enforced transactionally in the database for every Cloudflare frame.
+    for(let i=0;i<4;i++){
+      const pending=await worker.run();
+      if(pending!=="idle"){
+        console.log(pending);
+        if(pending==="defer_budget")break;
+        continue;
+      }
+      const next=await worker.prepareAll();
+      console.log(next);
+      if(next==="pilot_mode"){
+        const pilot=await worker.preparePilot();
+        console.log(pilot);
+        if(pilot==="pilot_enqueued")console.log(await worker.run());
+        break;
+      }
+      if(next!=="all_enqueued")break;
+      const result=await worker.run();
+      console.log(result);
+      if(result==="defer_budget")break;
+    }
   }else if(cmd==="run")console.log(await worker.run());
   else if(cmd==="enqueue"&&(priority==="1"||priority==="2"))console.log(await worker.enqueue(id,evidence,Number(priority) as 1|2));
-  else throw Error("expected_run_or_enqueue");
+  else throw Error("expected_run_or_enqueue_or_auto");
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
   main().catch(error=>{console.error(error instanceof GatewayCheckFailure?error.message:"Secondary review failed; check private worker configuration and logs.");process.exitCode=1;});
