@@ -112,6 +112,8 @@ data class AfiliShopUiState(
     val accountAccessUserId: String? = null,
     val restoringSession: Boolean = true,
     val adminData: AdminResponse? = null,
+    val adminReviewSubmitting: Boolean = false,
+    val adminReviewMessage: String? = null,
     val adminBannerMediaUrl: String? = null,
     val adminBannerMediaType: String = "image",
     val isAdminBannerUploading: Boolean = false,
@@ -1081,6 +1083,46 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun adminReviewVideo(
+        jobId: String,
+        decision: String,
+        aiOrigin: String,
+        reason: String,
+    ) {
+        val valid = decision in setOf("approved", "rejected", "needs_more_info") &&
+            aiOrigin in setOf("unknown", "suspected_ai", "no_indication") &&
+            reason.trim().length in 3..500
+        if (!valid || !_uiState.value.isAdmin || _uiState.value.adminReviewSubmitting) return
+        _uiState.update { it.copy(adminReviewSubmitting = true, adminReviewMessage = null) }
+        viewModelScope.launch {
+            repository.adminAction(
+                AdminActionRequest(
+                    action = "review_video",
+                    reviewJobId = jobId,
+                    reviewDecision = decision,
+                    aiOriginAssessment = aiOrigin,
+                    reason = reason.trim(),
+                ),
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(adminReviewSubmitting = false, adminReviewMessage = "Decisão registrada com segurança.")
+                }
+                loadAdminData()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        adminReviewSubmitting = false,
+                        adminReviewMessage = error.message ?: "Não foi possível registrar a decisão.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearAdminReviewMessage() {
+        _uiState.update { it.copy(adminReviewMessage = null) }
+    }
+
     fun adminDeactivateVideo(videoId: String) {
         viewModelScope.launch { repository.adminAction(AdminActionRequest("deactivate_video", id = videoId)).onSuccess { loadAdminData() } }
     }
@@ -1621,6 +1663,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     liveMessage = null,
                     activeLive = null,
                     adminData = null,
+                    adminReviewSubmitting = false,
+                    adminReviewMessage = null,
                     adminAccessChecking = false,
                     adminAccessMessage = null,
                     adminBannerMediaUrl = null,
