@@ -1244,16 +1244,12 @@ private fun VideoFeedItem(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
-    val viewerWarnings by produceState(
-        initialValue = emptySet<String>(),
-        key1 = video.id to video.videoUrl,
-        key2 = isActive to isAppForeground,
-    ) {
-        value = emptySet()
-        if (!isActive || !isAppForeground) return@produceState
+    var viewerWarnings by remember(video.id, video.videoUrl) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(video.id, video.videoUrl, isActive, isAppForeground) {
+        if (!isActive || !isAppForeground) return@LaunchedEffect
         while (true) {
             try {
-                value = viewModel.viewerVideoWarnings(video.id, video.videoUrl)
+                viewerWarnings = viewModel.viewerVideoWarnings(video.id, video.videoUrl)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -2282,7 +2278,7 @@ private fun VideoFeedItem(
 private fun VideoViewerWarnings(codes: Set<String>, modifier: Modifier = Modifier) {
     val notices = listOf(
         Triple("age_18", "18+", "Conteúdo para adultos"),
-        Triple("dangerous_activity", "!", "Atividade perigosa · Não tente repetir."),
+        Triple("dangerous_activity", "!", "Atividade perigosa · Não tente repetir. Risco de ferimentos."),
         Triple("sensitive_conflict", "!", "Conteúdo sensível · Pode conter violência."),
         Triple("ai_generated", "IA", "Gerado por inteligência artificial"),
         Triple("ai_suspected", "IA", "Possível conteúdo gerado por IA"),
