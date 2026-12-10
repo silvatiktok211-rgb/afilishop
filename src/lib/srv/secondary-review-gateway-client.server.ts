@@ -53,6 +53,8 @@ export function createSecondaryGateway(endpoint:string,secret:string,fetcher:typ
     return r;
   };
   return {claim,reserve,finish,
+    async pilotSource(){const r=await call({op:"pilot_source"});if(r!==null&&(!r||typeof r!=="object"||Array.isArray(r)))throw Error("invalid_pilot_source");return r;},
+    async pilotEnqueue(id:string,digest:string){const r=await call({op:"pilot_enqueue",video_id:id,asset_sha256:digest});if(r!==true)throw Error("pilot_enqueue_failed");},
     async getVideo(j:LeasedReviewJob){
       const r=await call({op:"get_video",...lease(j)});
       if(!r||r.id!==j.video_id)throw Error("invalid_video");
