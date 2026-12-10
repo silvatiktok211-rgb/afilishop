@@ -289,6 +289,31 @@ private data class ProfileCoverVideoConfig(
 @Serializable
 private data class ProfileCoverCleanupRow(@SerialName("object_path") val objectPath: String)
 
+@Serializable
+data class AdminVideoReviewDraft(
+    val id: String,
+    @SerialName("video_id") val videoId: String,
+    @SerialName("source_url") val sourceUrl: String,
+    val labels: List<String>,
+    val note: String,
+    @SerialName("created_at") val createdAt: String,
+)
+
+@Serializable
+data class AdminVideoAiCandidate(
+    @SerialName("video_id") val videoId: String,
+    val status: String,
+    @SerialName("parecer") val report: AdminVideoAiReport,
+    @SerialName("analisado_em") val analyzedAt: String,
+)
+
+@Serializable
+data class AdminVideoAiReport(
+    val labels: List<String> = emptyList(),
+    val needsReview: Boolean = true,
+    val suggestTemporaryHide: Boolean = false,
+)
+
 class AfiliShopRepository(context: Context) : LiveDataSource {
     private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
@@ -382,24 +407,47 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         return labels.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
     }
 
-    // The server must authorize the administrator, bind the review to the current asset,
-    // enforce safety/age restrictions and audit the decision. Never write labels directly.
-    suspend fun adminSaveVideoReview(videoId: String, sourceUrl: String, expectedLabels: Set<String>,
-        labels: Set<String>, decision: String, note: String): Boolean {
-        val userId = session?.user?.id ?: error("Administrator required")
+    // SQL 05/06: private human review only, never a published label or clearance.
+    suspend fun adminGetVideoReviewDraft(videoId: String, sourceUrl: String): AdminVideoReviewDraft? {
+        val active = session ?: restoreSession()
+        val userId = active?.user?.id ?: error("Administrator required")
+        check(isAdmin(userId)) { "Administrator required" }
+        val result = socialRpc<JsonElement>("admin_get_video_review_draft", JsonObject(mapOf(
+            "_video_id" to JsonPrimitive(videoId),
+            "_source_url" to JsonPrimitive(sourceUrl),
+        )))
+        if (result == JsonNull) return null
+        return wireJson.decodeFromString<AdminVideoReviewDraft>(result.toString()).also {
+            check(it.videoId == videoId && it.sourceUrl == sourceUrl) { "Review source changed" }
+        }
+    }
+
+    suspend fun adminVideoAiCandidates(videoId: String): List<AdminVideoAiCandidate> {
+        val active = session ?: restoreSession()
+        val userId = active?.user?.id ?: error("Administrator required")
+        check(isAdmin(userId)) { "Administrator required" }
+        return socialRpc<List<AdminVideoAiCandidate>>("admin_video_ai_candidates", JsonObject(emptyMap()))
+            .filter { it.videoId == videoId && it.status == "candidate" }
+    }
+
+    suspend fun adminSaveVideoReviewDraft(videoId: String, sourceUrl: String,
+        labels: Set<String>, hold: Boolean, note: String): String {
+        val active = session ?: restoreSession()
+        val userId = active?.user?.id ?: error("Administrator required")
         check(isAdmin(userId)) { "Administrator required" }
         val allowed = setOf("ai_generated", "age_18", "dangerous_activity", "sensitive_conflict")
         require(labels.all { it in allowed })
-        require(decision in setOf("classify", "approve", "deactivate"))
         require(note.trim().length in 5..1000)
-        return socialRpc("admin_review_video_safety", JsonObject(mapOf(
+        require(hold || "age_18" !in labels) { "Adult review requires a hold" }
+        val rpc = if (hold) "admin_hold_video_review" else "admin_save_video_review_draft"
+        val id = socialRpc<JsonPrimitive>(rpc, JsonObject(mapOf(
             "_video_id" to JsonPrimitive(videoId),
             "_source_url" to JsonPrimitive(sourceUrl),
-            "_expected_labels" to JsonArray(expectedLabels.sorted().map { JsonPrimitive(it) }),
             "_labels" to JsonArray(labels.sorted().map { JsonPrimitive(it) }),
-            "_decision" to JsonPrimitive(decision),
             "_note" to JsonPrimitive(note.trim()),
-        )))
+        ))).content
+        java.util.UUID.fromString(id)
+        return id
     }
 
     suspend fun socialSafetyViolations(): List<SocialSafetyViolation> =
