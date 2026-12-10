@@ -1,0 +1,59 @@
+name: Isolated Workers AI media smoke test
+on:
+  push:
+    branches: [test/workers-ai-live-media-20261210]
+    paths: ['.github/workflows/isolated-ai-media-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/test/workers-ai-live-media-20261210'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate synthetic test media and extract video frames
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          mkdir -p /tmp/afilishop-smoke
+          ffmpeg -v error -f lavfi -i 'color=c=blue:s=320x240' -vf 'drawbox=x=80:y=60:w=160:h=120:color=yellow:t=fill' -frames:v 1 -threads 1 /tmp/afilishop-smoke/image.jpg
+          ffmpeg -v error -f lavfi -i 'testsrc2=size=320x240:rate=12' -t 3 -c:v libx264 -pix_fmt yuv420p -threads 1 /tmp/afilishop-smoke/video.mp4
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 /tmp/afilishop-smoke/video.mp4
+          for pair in '0.5 1' '1.5 2' '2.5 3'; do
+            read -r time index <<< "$pair"
+            ffmpeg -v error -ss "$time" -i /tmp/afilishop-smoke/video.mp4 -frames:v 1 -threads 1 /tmp/afilishop-smoke/frame-"$index".jpg
+          done
+      - name: Real Workers AI inference via application adapter (four calls maximum)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import { readFile } from 'node:fs/promises';
+          import { inspectFrame, proposeDecision } from './src/lib/srv/cloudflare-secondary-moderation.server.ts';
+          const names = ['image','frame-1','frame-2','frame-3'];
+          const reserved = new Set();
+          const reserve = async (_, day, key) => {
+            if (reserved.has(key) || reserved.size >= 4) return false;
+            reserved.add(key);
+            return true;
+          };
+          const results = [];
+          for (const name of names) {
+            const bytes = await readFile('/tmp/afilishop-smoke/' + name + '.jpg');
+            const result = await inspectFrame(bytes, 'isolated-smoke-' + name, reserve);
+            results.push(result);
+            console.log(name + ': ' + JSON.stringify(result));
+          }
+          const video = results.slice(1);
+          console.log('Image response valid: ' + (results[0].status === 'ok'));
+          console.log('Video frames with valid responses: ' + video.filter(x => x.status === 'ok').length + '/3');
+          console.log('Advisory video result: ' + JSON.stringify(proposeDecision(video, false)));
+          if (results.some(x => x.status !== 'ok')) process.exitCode = 1;
+          NODE
