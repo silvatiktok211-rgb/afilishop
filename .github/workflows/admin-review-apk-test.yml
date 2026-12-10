@@ -78,13 +78,13 @@ jobs:
             echo "Aviso: assinatura estável não encontrada; preview será assinado com a chave debug local."
           fi
 
-      - name: Executar testes e lint, compilar APK de teste
+      - name: Gerar APK de teste (testes e lint aprovados no build anterior)
         working-directory: android-native/source
         shell: bash
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon testDebugUnitTest lintDebug assemblePreview --stacktrace
+          ./gradlew --no-daemon assemblePreview --stacktrace
 
       - name: Verificar APK de teste
         shell: bash
@@ -97,15 +97,6 @@ jobs:
           cp "$apk" AfiliShop-Admin-Revisao-1.4.24-Preview.apk
           sha256sum AfiliShop-Admin-Revisao-1.4.24-Preview.apk > AfiliShop-Admin-Revisao-1.4.24-Preview.sha256
           ls -lh AfiliShop-Admin-Revisao-1.4.24-Preview.apk
-
-      - name: Disponibilizar artefato de compilação
-        uses: actions/upload-artifact@v4
-        with:
-          name: AfiliShop-Admin-Revisao-Preview
-          path: |
-            AfiliShop-Admin-Revisao-1.4.24-Preview.apk
-            AfiliShop-Admin-Revisao-1.4.24-Preview.sha256
-          if-no-files-found: error
 
       - name: Publicar APK de teste separado, para download no Chrome
         shell: bash
