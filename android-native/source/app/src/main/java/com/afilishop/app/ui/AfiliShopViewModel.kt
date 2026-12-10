@@ -1967,6 +1967,11 @@ class AfiliShopViewModel(
 
     suspend fun adminUserHistory(id: String) = repository.adminUserHistory(id)
 
+    suspend fun adminConfirmedVideoLabels(videoId: String, sourceUrl: String): Set<String> {
+        check(_uiState.value.isAdmin) { "Administrator required" }
+        return repository.adminConfirmedVideoLabels(videoId, sourceUrl)
+    }
+
     suspend fun socialSafetyViolations() = repository.socialSafetyViolations()
 
     suspend fun reviewSocialSafety(id: String, decision: String, note: String): Boolean =
