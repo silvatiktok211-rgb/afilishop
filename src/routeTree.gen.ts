@@ -72,6 +72,7 @@ import { Route as ApiMobileMessagesRouteImport } from './routes/api/mobile/messa
 import { Route as ApiMobileVideoCheckRouteImport } from './routes/api/mobile/video-check'
 import { Route as ApiMobileVideoSearchRouteImport } from './routes/api/mobile/video-search'
 import { Route as ApiPublicAiModerationRouteImport } from './routes/api/public/ai-moderation'
+import { Route as ApiPublicSecondaryReviewRouteImport } from './routes/api/public/secondary-review'
 import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-push'
 import { Route as ApiWebhooksDiditRouteImport } from './routes/api/webhooks/didit'
 import { Route as AppAdminIntegracoesMlRouteImport } from './routes/_app/admin/integracoes.ml'
@@ -403,6 +404,11 @@ const ApiPublicAiModerationRoute = ApiPublicAiModerationRouteImport.update({
   path: '/api/public/ai-moderation',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicSecondaryReviewRoute = ApiPublicSecondaryReviewRouteImport.update({
+  id: '/api/public/secondary-review',
+  path: '/api/public/secondary-review',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicSendPushRoute = ApiPublicSendPushRouteImport.update({
   id: '/api/public/send-push',
   path: '/api/public/send-push',
@@ -529,6 +535,7 @@ export interface FileRoutesByFullPath {
   '/api/mobile/video-check': typeof ApiMobileVideoCheckRoute
   '/api/mobile/video-search': typeof ApiMobileVideoSearchRoute
   '/api/public/ai-moderation': typeof ApiPublicAiModerationRoute
+  '/api/public/secondary-review': typeof ApiPublicSecondaryReviewRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
   '/admin/': typeof AppAdminIndexRoute
@@ -604,6 +611,7 @@ export interface FileRoutesByTo {
   '/api/mobile/video-check': typeof ApiMobileVideoCheckRoute
   '/api/mobile/video-search': typeof ApiMobileVideoSearchRoute
   '/api/public/ai-moderation': typeof ApiPublicAiModerationRoute
+  '/api/public/secondary-review': typeof ApiPublicSecondaryReviewRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
   '/admin': typeof AppAdminIndexRoute
@@ -682,6 +690,7 @@ export interface FileRoutesById {
   '/api/mobile/video-check': typeof ApiMobileVideoCheckRoute
   '/api/mobile/video-search': typeof ApiMobileVideoSearchRoute
   '/api/public/ai-moderation': typeof ApiPublicAiModerationRoute
+  '/api/public/secondary-review': typeof ApiPublicSecondaryReviewRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/api/webhooks/didit': typeof ApiWebhooksDiditRoute
   '/_app/admin/': typeof AppAdminIndexRoute
@@ -760,6 +769,7 @@ export interface FileRouteTypes {
     | '/api/mobile/video-check'
     | '/api/mobile/video-search'
     | '/api/public/ai-moderation'
+    | '/api/public/secondary-review'
     | '/api/public/send-push'
     | '/api/webhooks/didit'
     | '/admin/'
@@ -835,6 +845,7 @@ export interface FileRouteTypes {
     | '/api/mobile/video-check'
     | '/api/mobile/video-search'
     | '/api/public/ai-moderation'
+    | '/api/public/secondary-review'
     | '/api/public/send-push'
     | '/api/webhooks/didit'
     | '/admin'
@@ -912,6 +923,7 @@ export interface FileRouteTypes {
     | '/api/mobile/video-check'
     | '/api/mobile/video-search'
     | '/api/public/ai-moderation'
+    | '/api/public/secondary-review'
     | '/api/public/send-push'
     | '/api/webhooks/didit'
     | '/_app/admin/'
@@ -954,6 +966,7 @@ export interface RootRouteChildren {
   ApiMobileVideoCheckRoute: typeof ApiMobileVideoCheckRoute
   ApiMobileVideoSearchRoute: typeof ApiMobileVideoSearchRoute
   ApiPublicAiModerationRoute: typeof ApiPublicAiModerationRoute
+  ApiPublicSecondaryReviewRoute: typeof ApiPublicSecondaryReviewRoute
   ApiPublicSendPushRoute: typeof ApiPublicSendPushRoute
   ApiWebhooksDiditRoute: typeof ApiWebhooksDiditRoute
   ApiMobileBillingActivateRoute: typeof ApiMobileBillingActivateRoute
@@ -1407,6 +1420,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicAiModerationRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/secondary-review': {
+      id: '/api/public/secondary-review'
+      path: '/api/public/secondary-review'
+      fullPath: '/api/public/secondary-review'
+      preLoaderRoute: typeof ApiPublicSecondaryReviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/send-push': {
       id: '/api/public/send-push'
       path: '/api/public/send-push'
@@ -1643,6 +1663,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMobileVideoCheckRoute: ApiMobileVideoCheckRoute,
   ApiMobileVideoSearchRoute: ApiMobileVideoSearchRoute,
   ApiPublicAiModerationRoute: ApiPublicAiModerationRoute,
+  ApiPublicSecondaryReviewRoute: ApiPublicSecondaryReviewRoute,
   ApiPublicSendPushRoute: ApiPublicSendPushRoute,
   ApiWebhooksDiditRoute: ApiWebhooksDiditRoute,
   ApiMobileBillingActivateRoute: ApiMobileBillingActivateRoute,
