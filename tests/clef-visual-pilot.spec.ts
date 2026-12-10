@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adviseVisual,parseClefResponse } from "../src/lib/srv/clef-visual-pilot.server.ts";
+import { adviseVisual,parseClefResponse,inspectClefFrame } from "../src/lib/srv/clef-visual-pilot.server.ts";
 import type { ClefFinding } from "../src/lib/srv/clef-visual-pilot.server.ts";
 const base:ClefFinding={category:"dangerous_activity",probabilities:{none:0.05,sensitive_conflict:0.02,dangerous_activity:0.88,mature_theme:0.01,prohibited:0.02,uncertain:0.02},confidence:0.70,exposure:0.89,protection:0.07,synthetic:0.10};
 test("confirmed danger is only a candidate for human review",()=>{
@@ -29,4 +29,18 @@ test("strict structured answer validation",()=>{
   assert.equal(parseClefResponse(missing),null);
   const wrong=structuredClone(body);wrong.result.answers.category.choice="none";
   assert.equal(parseClefResponse(wrong),null);
+});
+
+test("budget refusal never calls provider; valid reservation uses 25 neurons once",async()=>{
+  const env={CLOUDFLARE_ACCOUNT_ID:"a".repeat(32),CLOUDFLARE_API_TOKEN:"fake"};
+  const frame=new Uint8Array([255,216,255,217]);
+  let calls=0;
+  const result=await inspectClefFrame(frame,"frame1",async(n,day,key)=>{
+    assert.equal(n,25);assert.match(day,/^\d{4}-\d{2}-\d{2}$/);assert.equal(key,"frame1");return false;
+  },env,async()=>{calls++;throw Error("must not fetch");});
+  assert.deepEqual(result,{status:"unavailable",reason:"budget_or_duplicate"});assert.equal(calls,0);
+  const over=await inspectClefFrame(frame,"frame2",async()=>true,env,async()=>{
+    calls++;return Response.json({success:true,result:{usage:{input_tokens:99999}}});
+  });
+  assert.deepEqual(over,{status:"unavailable",reason:"usage_outside_reservation"});assert.equal(calls,1);
 });
