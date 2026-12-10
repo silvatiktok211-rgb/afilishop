@@ -29,9 +29,11 @@ jobs:
             read -r time index <<< "$pair"
             ffmpeg -v error -ss "$time" -i /tmp/afilishop-smoke/video.mp4 -frames:v 1 -threads 1 /tmp/afilishop-smoke/frame-"$index".jpg
           done
+          ffmpeg -v error -f lavfi -i 'color=c=red:s=320x240' -vf 'drawbox=x=48:y=40:w=70:h=160:color=white:t=fill,drawbox=x=180:y=80:w=90:h=80:color=black:t=fill' -frames:v 1 -threads 1 /tmp/afilishop-smoke/abstract-red.jpg
+          ffmpeg -v error -f lavfi -i 'smptebars=size=320x240' -frames:v 1 -threads 1 /tmp/afilishop-smoke/color-bars.jpg
       - name: Regression tests for secondary review
         run: node --experimental-strip-types --test tests/cloudflare-secondary-moderation.spec.ts tests/secondary-review-queue.spec.ts tests/secondary-ai-worker.spec.ts tests/secondary-review-gateway.spec.ts
-      - name: Real Workers AI inference via application adapter (four calls maximum)
+      - name: Real Workers AI inference via application adapter (six calls maximum)
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -39,10 +41,10 @@ jobs:
           node --experimental-strip-types --input-type=module <<'NODE'
           import { readFile } from 'node:fs/promises';
           import { inspectFrame, proposeDecision } from './src/lib/srv/cloudflare-secondary-moderation.server.ts';
-          const names = ['image','frame-1','frame-2','frame-3'];
+          const names = ['image','frame-1','frame-2','frame-3','abstract-red','color-bars'];
           const reserved = new Set();
           const reserve = async (_, day, key) => {
-            if (reserved.has(key) || reserved.size >= 4) return false;
+            if (reserved.has(key) || reserved.size >= 6) return false;
             reserved.add(key);
             return true;
           };
@@ -73,9 +75,13 @@ jobs:
             results.push(result);
             console.log(name + ': ' + JSON.stringify(result));
           }
-          const video = results.slice(1);
+          const video = results.slice(1,4);
           console.log('Image response valid: ' + (results[0].status === 'ok'));
           console.log('Video frames with valid responses: ' + video.filter(x => x.status === 'ok').length + '/3');
           console.log('Advisory video result: ' + JSON.stringify(proposeDecision(video, false)));
-          if (results.some(x => x.status !== 'ok')) process.exitCode = 1;
+          const correct = results.filter(x => x.status === 'ok' && x.finding.category === 'none' && x.finding.synthetic_suspicion === false).length;
+          console.log('Benign fixture accuracy: ' + correct + '/' + names.length);
+          console.log('False risk labels: ' + results.filter(x => x.status === 'ok' && x.finding.category !== 'none' && x.finding.category !== 'uncertain').length);
+          console.log('Uncertain or unavailable: ' + results.filter(x => x.status !== 'ok' || x.finding.category === 'uncertain').length);
+          if (correct !== names.length) process.exitCode = 1;
           NODE
