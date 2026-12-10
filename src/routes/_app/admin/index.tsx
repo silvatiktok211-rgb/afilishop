@@ -200,7 +200,7 @@ function AdminDashboard() {
           <p className="font-bold">Banners</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Home Rotativa</p>
         </Link>
-        <Link to="/admin/videos-metricas" hash="revisao" className="group p-4 rounded-2xl border-2 border-primary/20 bg-primary/5 hover:border-primary transition-all shadow-sm">
+        <Link to="/admin/revisao-videos" className="group p-4 rounded-2xl border-2 border-primary/20 bg-primary/5 hover:border-primary transition-all shadow-sm">
           <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-3">
             <ClipboardCheck className="h-6 w-6" />
           </div>
