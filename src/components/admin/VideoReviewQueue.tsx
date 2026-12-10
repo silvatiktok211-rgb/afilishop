@@ -230,6 +230,26 @@ export function VideoReviewQueue() {
                     {selected.candidate.labels.map(label => <li key={label}>{signalLabel[label] || label}</li>)}
                   </ul>
                 ) : <p className="text-xs text-muted-foreground">Nenhum rótulo específico foi disponibilizado nessa análise.</p>}
+                {!!selected.candidate?.frameObservations?.length && (
+                  <div className="space-y-1">
+                    <p className="font-semibold">Classificação por quadro</p>
+                    {selected.candidate.frameObservations.map(observation => {
+                      const categories: Record<string, string> = {
+                        none: "sem risco visual específico identificado",
+                        sensitive_conflict: "possível conflito sensível",
+                        dangerous_activity: "possível atividade perigosa",
+                        mature_theme: "possível tema adulto",
+                        prohibited: "possível conteúdo proibido",
+                        uncertain: "inconclusivo",
+                        unavailable: "sem resultado utilizável",
+                      };
+                      return <p key={observation.frame} className="text-xs">
+                        Quadro {observation.frame}: {categories[observation.category] || "sinal não catalogado"}
+                        {observation.syntheticSuspicion === true && " · suspeita visual de IA (não comprovada)"}
+                      </p>;
+                    })}
+                  </div>
+                )}
                 <p className="text-xs text-muted-foreground">Este resultado resume sinais de quadros. Não inclui transcrição do áudio, explicação detalhada ou porcentagem de confiança.</p>
               </div>
               {(!selected.decision || selected.decision === "needs_more_info") && selected.status === "candidate" && decisionsReady && (
