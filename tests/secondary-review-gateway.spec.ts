@@ -109,7 +109,7 @@ test("SDK transport keeps opaque keys out of bearer JWT header and rejects other
   const mock:typeof fetch=async(url,init)=>{
     calls++;
     assert.equal(String(url),db+"/rest/v1/secondary_ai_review_jobs?select=id&limit=1");
-    assert.equal(init?.redirect,"error");
+    assert.equal(init?.redirect,"manual");
     assert.ok(init?.signal);
     const h=new Headers(init?.headers);
     assert.equal(h.get("apikey"),calls===1?opaque:legacy);
@@ -120,8 +120,8 @@ test("SDK transport keeps opaque keys out of bearer JWT header and rejects other
   const modern=createGatewayFetch(db,opaque,mock);
   await modern(endpoint,{headers:{authorization:"Bearer "+opaque}});
   await createGatewayFetch(db,legacy,mock)(endpoint);
-  await assert.rejects(modern("https://example.org/rest/v1/secondary_ai_review_jobs"));
-  await assert.rejects(modern(db+"/auth/v1/token"));
+  assert.equal((await (await modern("https://example.org/rest/v1/secondary_ai_review_jobs")).json()).code,"transport_destination");
+  assert.equal((await (await modern(db+"/auth/v1/token")).json()).code,"transport_destination");
   assert.equal(calls,2);
 });
 test("authenticated check reports only allowlisted diagnostic codes and never leaks rows",async()=>{
@@ -153,4 +153,23 @@ test("runner check logs only safe status and error codes",async()=>{
   await assert.rejects(bad.check(),{message:"Gateway check failed: HTTP 503; reason=unclassified; database HTTP=0; database code=unclassified"});
   const net=createSecondaryGateway(RUNNER_ENDPOINT,secret,async()=>{throw Error("private network details");});
   await assert.rejects(net.check(),{message:"Gateway check failed: HTTP 0; reason=unclassified; database HTTP=0; database code=network_or_client"});
+});
+
+test("Workers transport blocks redirects and classifies exceptions without exposing upstream text",async()=>{
+  const url=db+"/rest/v1/secondary_ai_review_jobs?select=id&limit=1";
+  let calls=0;
+  const redirect=createGatewayFetch(db,"fake",async(_url,init)=>{
+    calls++;assert.equal(init?.redirect,"manual");
+    return new Response(null,{status:302,headers:{location:"https://example.org/secret"}});
+  });
+  assert.deepEqual(await (await redirect(url)).json(),{code:"transport_redirect",message:"Database transport failure"});
+  assert.equal(calls,1);
+  const invalid=createGatewayFetch(db,"fake",async()=>{throw new TypeError("Illegal invocation: private context");});
+  assert.deepEqual(await (await invalid(url)).json(),{code:"transport_invocation",message:"Database transport failure"});
+  const timeout=createGatewayFetch(db,"fake",async()=>{throw new DOMException("private details","TimeoutError");});
+  assert.equal((await (await timeout(url)).json()).code,"transport_timeout");
+  const r=await handleSecondaryReview(request({op:"check"}),env,async()=>Response.json({code:"transport_invocation"},{status:502}));
+  assert.deepEqual(await r.json(),{error:"gateway_unavailable",db_status:0,db_code:"transport_invocation"});
+  const c=createSecondaryGateway(RUNNER_ENDPOINT,secret,async()=>Response.json({error:"gateway_unavailable",db_status:0,db_code:"transport_invocation"},{status:503}));
+  await assert.rejects(c.check(),{message:"Gateway check failed: HTTP 503; reason=gateway_unavailable; database HTTP=0; database code=transport_invocation"});
 });
