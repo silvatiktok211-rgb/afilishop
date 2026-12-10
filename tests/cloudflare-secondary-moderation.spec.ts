@@ -37,6 +37,22 @@ test("visual AI suspicion never produces confirmed label",()=>{
   assert.deepEqual(d.labels,[]); assert.equal(d.needsReview,true);
   assert.deepEqual(proposeDecision([{status:"ok",finding:{category:"none",synthetic_suspicion:false}}],true).labels,["ai_generated"]);
 });
+test("advisory decision retains only the actual parsed findings for each sampled frame",()=>{
+  const d=proposeDecision([
+    {status:"ok",finding:{category:"dangerous_activity",synthetic_suspicion:false}},
+    {status:"ok",finding:{category:"none",synthetic_suspicion:true}},
+    {status:"unavailable",reason:"request_or_parse_failure"},
+  ],false);
+  assert.deepEqual(d.frameObservations,[
+    {frame:1,category:"dangerous_activity",syntheticSuspicion:false},
+    {frame:2,category:"none",syntheticSuspicion:true},
+    {frame:3,category:"unavailable",syntheticSuspicion:null},
+  ]);
+  assert.deepEqual(d.labels,["dangerous_activity"]);
+  assert.equal(d.needsReview,true);
+  assert.equal(JSON.stringify(d).includes("reason"),false); // no invented narrative
+});
+
 test("mature and prohibited findings propose restriction or review, never enforce it",()=>{
   const d=proposeDecision([{status:"ok",finding:{category:"mature_theme",synthetic_suspicion:false}},{status:"ok",finding:{category:"prohibited",synthetic_suspicion:false}}],false);
   assert.deepEqual(d.labels,["age_18"]); assert.equal(d.suggestTemporaryHide,true); assert.equal(d.needsReview,true);
