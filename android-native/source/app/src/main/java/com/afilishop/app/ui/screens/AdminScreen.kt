@@ -1097,16 +1097,21 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
     fun submit(decision: String) {
         val expected = labels ?: return
         if (!canSave) return
+        val requested = draft
+        val justification = note
         busy = true
         saved = false
         resultMessage = null
         scope.launch {
             try {
-                check(viewModel.adminSaveVideoReview(videoId, url, expected, draft, decision, note))
+                check(viewModel.adminSaveVideoReview(videoId, url, expected, requested, decision, justification))
                 reloadLabels()
-                saved = !labelsUnavailable && labels != null && labels?.intersect(knownCodes) == draft
-                resultMessage = if (labelsUnavailable) "Servidor aceitou a decisão; não foi possível recarregar os rótulos."
-                    else "Decisão registrada pelo servidor."
+                saved = !labelsUnavailable && labels != null && labels?.intersect(knownCodes) == requested
+                resultMessage = when {
+                    labelsUnavailable -> "Servidor aceitou a decisão; não foi possível recarregar os rótulos."
+                    saved -> "Decisão registrada pelo servidor."
+                    else -> "Servidor aceitou a decisão, mas os rótulos retornados diferem do solicitado. Confira a revisão."
+                }
                 note = ""
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1181,7 +1186,13 @@ private fun AdminVideoReviewPreview(videoId: String, caption: String, url: Strin
                 if (labelsUnavailable) {
                     Text("Não foi possível consultar as classificações.", color = MaterialTheme.colorScheme.error)
                 }
-                TextButton(enabled = !busy, onClick = { scope.launch { reloadLabels(); saved = false; resultMessage = null } }) {
+                TextButton(enabled = !busy && (labels != null || labelsUnavailable), onClick = {
+                    busy = true
+                    scope.launch {
+                        try { reloadLabels(); saved = false; resultMessage = null }
+                        finally { busy = false }
+                    }
+                }) {
                     Text("Atualizar classificações")
                 }
                 OutlinedTextField(value = note, onValueChange = { note = it.take(1000) },
