@@ -115,7 +115,16 @@ export async function inspectFrame(
   } catch { return { status: "unavailable", reason: "request_or_parse_failure" }; }
 }
 export type Label = "ai_generated" | "sensitive_conflict" | "dangerous_activity" | "age_18";
-type ReviewDecision = { labels: Label[]; needsReview: boolean; suggestTemporaryHide: boolean; notifyCreatorAfterConfirmation: boolean };
+export type FrameObservation = { frame: number; category: Category | "unavailable"; syntheticSuspicion: boolean | null };
+type ReviewDecision = {
+  labels: Label[];
+  needsReview: boolean;
+  suggestTemporaryHide: boolean;
+  notifyCreatorAfterConfirmation: boolean;
+  // Only codes actually emitted by already-performed frame inspections; no extra AI calls,
+  // fabricated narrative or unsupported numeric confidence.
+  frameObservations: FrameObservation[];
+};
 // These are proposed labels, never direct database enforcement. A verified provenance event
 // must bind to this asset; a visual suspicion alone does not qualify.
 export function proposeDecision(results: Result[], verifiedSyntheticProvenance: boolean): ReviewDecision {
@@ -134,6 +143,12 @@ export function proposeDecision(results: Result[], verifiedSyntheticProvenance: 
       case "uncertain": needsReview = true; break;
     }
   }
+  const frameObservations: FrameObservation[] = results.slice(0, 5).map((result, index) => ({
+    frame: index + 1,
+    category: result.status === "ok" ? result.finding.category : "unavailable",
+    syntheticSuspicion: result.status === "ok" ? result.finding.synthetic_suspicion : null,
+  }));
   return { labels: Array.from(labels), needsReview, suggestTemporaryHide,
-    notifyCreatorAfterConfirmation: labels.size > 0 || suggestTemporaryHide };
+    notifyCreatorAfterConfirmation: labels.size > 0 || suggestTemporaryHide,
+    frameObservations };
 }
