@@ -62,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -118,13 +129,19 @@ fun AdminScreen(
     var bannerPendingDelete by remember { mutableStateOf<AdminBanner?>(null) }
     var commercialReviewAccount by remember { mutableStateOf<CommercialAccountApplication?>(null) }
     var selectedAdminSection by rememberSaveable { mutableStateOf("Visão geral") }
+    var reviewVideo by remember(state.user?.id, selectedAdminSection) { mutableStateOf<Pair<String, String>?>(null) }
 
     val adminVerified = state.user != null && state.adminAccessOwner == state.user?.id && state.isAdmin
     LaunchedEffect(state.user?.id) {
         if (state.user != null && state.adminAccessOwner != state.user?.id) viewModel.loadAccountData(force = true)
     }
     LaunchedEffect(adminVerified) {
-        if (adminVerified) viewModel.loadAdminData()
+        if (adminVerified) viewModel.loadAdminData() else reviewVideo = null
+    }
+    if (adminVerified && selectedAdminSection == "Moderação") {
+        reviewVideo?.let { (caption, url) ->
+            AdminVideoReviewPreview(caption, url, onClose = { reviewVideo = null })
+        }
     }
     LaunchedEffect(state.adminBannerMessage) {
         if (state.adminBannerMessage == "Banner publicado na Home.") {
@@ -940,6 +957,15 @@ fun AdminScreen(
                                 color = Color(0xFF9A9DA4),
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                            Text(
+                                "Parecer da IA: ainda não integrado ao painel. A ausência de análise não significa aprovação.",
+                                color = Color(0xFF9A9DA4),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            TextButton(
+                                onClick = { reviewVideo = (video.caption?.takeIf { it.isNotBlank() } ?: "Vídeo sem descrição") to video.videoUrl },
+                                enabled = video.videoUrl.startsWith("https://", ignoreCase = true),
+                            ) { Text("Assistir para revisão") }
                             OutlinedButton(
                                 onClick = { viewModel.adminDeactivateVideo(video.id) },
                                 enabled = video.isActive,
@@ -1026,6 +1052,59 @@ fun AdminScreen(
             }
         }
     }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun AdminVideoReviewPreview(caption: String, url: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var failure by remember(url) { mutableStateOf(false) }
+    val player = remember(url, context) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(url))
+            playWhenReady = false
+            prepare()
+        }
+    }
+    DisposableEffect(player, lifecycle) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) { failure = true }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) player.pause()
+        }
+        player.addListener(listener)
+        failure = player.playerError != null
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(caption, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AndroidView(
+                    factory = { PlayerView(it).apply {
+                        useController = true
+                        this.player = player
+                    } },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(9f / 16f).heightIn(max = 320.dp),
+                    update = { it.player = player },
+                )
+                if (failure) {
+                    Text("Não foi possível reproduzir este vídeo.", color = MaterialTheme.colorScheme.error)
+                }
+                Text("Revisão administrativa. A reprodução não registra uma visualização no feed.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Fechar") } },
+    )
 }
 
 @Composable
