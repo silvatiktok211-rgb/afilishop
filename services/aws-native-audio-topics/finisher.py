@@ -5,6 +5,7 @@ import json
 import os
 import re
 import boto3
+from botocore.exceptions import ClientError
 from urllib.parse import unquote_plus
 from classifier import classify
 
@@ -29,7 +30,7 @@ def handler(event, context):
         try:
             s3.head_object(Bucket=os.environ["RESULT_BUCKET"], Key=output_key)
             continue  # idempotent, do not invoke Bedrock again
-        except s3.exceptions.ClientError as error:
+        except ClientError as error:
             if error.response.get("Error", {}).get("Code") not in ("404", "NoSuchKey", "NotFound"):
                 raise
         body = s3.get_object(Bucket=bucket, Key=key)["Body"].read(1_000_000)
