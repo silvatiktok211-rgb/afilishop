@@ -6,6 +6,10 @@ import com.afilishop.app.model.descriptionKeywordSignals
 import com.afilishop.app.model.descriptionPhraseSignals
 import com.afilishop.app.model.descriptionTopicSignals
 
+/** Viewer advisories lower automatic distribution, not access to a permitted direct link. */
+internal fun hasReducedRecommendationReach(codes: Set<String>?): Boolean =
+    codes?.any { it == "age_18" || it == "dangerous_activity" || it == "sensitive_conflict" } == true
+
 /** Android adapter. Catalog fetching stays separate; ranking never calls a server/model. */
 class VideoRecommendationEngine(context: Context, viewerId: String?) {
     private val key = viewerId?.takeIf(String::isNotBlank) ?: "guest"
@@ -54,8 +58,10 @@ class VideoRecommendationEngine(context: Context, viewerId: String?) {
             commission = video.product?.commissionRate?.takeIf(Double::isFinite)?.coerceAtLeast(0.0) ?: 0.0,
             productId = video.productId,
             creatorId = video.userId,
-            viralScore = if (video.promotionCampaignId == null) video.viralScore else 0.0,
-            viralStage = if (video.promotionCampaignId == null) video.viralStage else 0,
+            viralScore = if (video.promotionCampaignId == null && video.viewerWarningCodes != null &&
+                !hasReducedRecommendationReach(video.viewerWarningCodes)) video.viralScore else 0.0,
+            viralStage = if (video.promotionCampaignId == null && video.viewerWarningCodes != null &&
+                !hasReducedRecommendationReach(video.viewerWarningCodes)) video.viralStage else 0,
             viralUntilMs = video.viralUntilMs,
         )
     }
@@ -85,9 +91,17 @@ class VideoRecommendationEngine(context: Context, viewerId: String?) {
         preceding: List<SocialVideo> = emptyList(),
         selectedVideoId: String? = null,
         allowExhaustedCatalog: Boolean = false,
-    ): List<SocialVideo> = preserveFeedCandidates(
-        videos, rank(videos, preceding, selectedVideoId, allowExhaustedCatalog), SocialVideo::id,
-    )
+    ): List<SocialVideo> {
+        val ordered = preserveFeedCandidates(
+            videos, rank(videos, preceding, selectedVideoId, allowExhaustedCatalog), SocialVideo::id,
+        )
+        val selected = ordered.firstOrNull { it.id == selectedVideoId }
+        val rest = ordered.filterNot { it.id == selected?.id }
+        val (limited, regular) = rest.partition { hasReducedRecommendationReach(it.viewerWarningCodes) }
+        // Stable demotion after all regular candidates; never bypass it during
+        // exhaustion, personalization, or the queue's preserve-candidates step.
+        return listOfNotNull(selected) + regular + limited
+    }
 
     fun explain(videoId: String): String = core.decision(videoId)?.reason ?: "Aberto a partir da sua seleção"
     fun recordExposure(video: SocialVideo) = core.expose(candidate(video))
