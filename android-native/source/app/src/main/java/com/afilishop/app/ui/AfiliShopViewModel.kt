@@ -1972,14 +1972,36 @@ class AfiliShopViewModel(
         return repository.adminConfirmedVideoLabels(videoId, sourceUrl)
     }
 
-    suspend fun adminSaveVideoReview(videoId: String, sourceUrl: String, expectedLabels: Set<String>,
-        labels: Set<String>, decision: String, note: String): Boolean {
+    private fun requireAdminVideoReviewer() {
         val current = _uiState.value
         check(current.isAdmin && current.user != null && current.adminAccessOwner == current.user?.id) {
             "Administrator required"
         }
-        return repository.adminSaveVideoReview(videoId, sourceUrl, expectedLabels, labels, decision, note)
-            .also { if (it) loadAdminData() }
+    }
+
+    suspend fun adminGetVideoReviewDraft(videoId: String, sourceUrl: String): com.afilishop.app.data.AdminVideoReviewDraft? {
+        requireAdminVideoReviewer()
+        return repository.adminGetVideoReviewDraft(videoId, sourceUrl).also { requireAdminVideoReviewer() }
+    }
+
+    suspend fun adminVideoAiCandidates(videoId: String): List<com.afilishop.app.data.AdminVideoAiCandidate> {
+        requireAdminVideoReviewer()
+        return repository.adminVideoAiCandidates(videoId).also { requireAdminVideoReviewer() }
+    }
+
+    suspend fun adminSaveVideoReviewDraft(videoId: String, sourceUrl: String,
+        labels: Set<String>, hold: Boolean, note: String): String {
+        requireAdminVideoReviewer()
+        val reviewId = repository.adminSaveVideoReviewDraft(videoId, sourceUrl, labels, hold, note)
+        requireAdminVideoReviewer()
+        if (hold) {
+            _uiState.update { it.copy(videos = it.videos.filterNot { row -> row.id == videoId },
+                profileVideos = it.profileVideos.filterNot { row -> row.id == videoId },
+                savedVideos = it.savedVideos.filterNot { row -> row.id == videoId },
+                adminBannerMessage = "Vídeo desativado para revisão.") }
+            loadAdminData()
+        }
+        return reviewId
     }
 
     suspend fun socialSafetyViolations() = repository.socialSafetyViolations()
