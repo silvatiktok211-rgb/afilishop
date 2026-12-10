@@ -217,8 +217,6 @@ fun AfiliShopApp(
             ) {
                 AfiliFloatingActions(
                     showMenu = state.user != null,
-                    showAdmin = accountAccessResolved && state.isAdmin,
-                    onAdmin = { navController.navigate("admin") },
                     onPostVideo = {
                         viewModel.clearSelectedProduct()
                         navController.navigate("upload")
@@ -435,8 +433,6 @@ fun AfiliShopApp(
                                 launchSingleTop = true
                             }
                         },
-                        themeMode = themeMode,
-                        onThemeModeChange = onThemeModeChange,
                     )
                 }
             }
