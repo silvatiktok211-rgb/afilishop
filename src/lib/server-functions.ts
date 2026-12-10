@@ -75,4 +75,6 @@ export {
   getExampleMlbProducts,
   getTestCategories,
 } from "@/lib/srv/assistant-ml-link-search.functions";
-\nexport { getAdminVideoReviewQueue, decideAdminVideoReview } from "@/lib/srv/admin-video-review.functions";\nexport type { AdminVideoReviewRow } from "@/lib/srv/admin-video-review.functions";\n
+
+export { getAdminVideoReviewQueue, decideAdminVideoReview } from "@/lib/srv/admin-video-review.functions";
+export type { AdminVideoReviewRow } from "@/lib/srv/admin-video-review.functions";
