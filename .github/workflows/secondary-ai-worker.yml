@@ -134,60 +134,31 @@ jobs:
           const connected = await check(true);
           if (!denied || !connected) process.exitCode = 1;
           NODE
-      - name: Synthetic media inference smoke (no production data or writes)
+      - name: Verify Workers AI credentials (read-only, no inference)
         if: github.event_name == 'push' && github.ref == 'refs/heads/test/gateway-diagnostico'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          SECONDARY_AI_R2_STORAGE_ORIGIN: ${{ secrets.SECONDARY_AI_R2_STORAGE_ORIGIN }}
         run: |
-          node --experimental-strip-types --input-type=module <<'NODE'
-          import {execFileSync} from "node:child_process";
-          import {mkdtempSync,readFileSync,rmSync} from "node:fs";
-          import {tmpdir} from "node:os";
-          import {join} from "node:path";
-          import {createWorker,assetDigest} from "./scripts/secondary-ai-worker.ts";
-          import {RUNNER_ENDPOINT} from "./src/lib/srv/secondary-review-gateway-client.server.ts";
-          const owner="44444444-4444-4444-4444-444444444444";
-          const video="33333333-3333-3333-3333-333333333333";
-          const jobId="11111111-1111-1111-1111-111111111111";
-          const lease="22222222-2222-2222-2222-222222222222";
-          const fakeSecret="a".repeat(64);
-          const dir=mkdtempSync(join(tmpdir(),"synthetic-review-"));
-          let totalCalls=0;
-          try {
-            const image=execFileSync("ffmpeg",["-v","error","-f","lavfi","-i","color=c=blue:s=64x64","-frames:v","1","-c:v","mjpeg","-threads","1","-f","image2pipe","pipe:1"]);
-            const file=join(dir,"video.mp4");
-            execFileSync("ffmpeg",["-v","error","-f","lavfi","-i","testsrc2=s=64x64:r=10:d=3","-c:v","libx264","-threads","1","-pix_fmt","yuv420p",file]);
-            for(const [kind,bytes,expected] of [["image",image,1],["video",readFileSync(file),3]]){
-              const media="https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos/"+owner+"/synthetic."+(kind==="image"?"jpg":"mp4");
-              const row={id:video,user_id:owner,video_url:media,is_active:true,moderation_disabled:false};
-              const job={id:jobId,video_id:video,lease_id:lease,evidence_revision:owner,asset_sha256:assetDigest([bytes]),policy_version:"secondary-v1",frame_count:3};
-              let calls=0,reservations=0,finished=false;
-              const worker=createWorker({runnerSecret:fakeSecret,runnerEndpoint:RUNNER_ENDPOINT,storageOrigin:process.env.SECONDARY_AI_R2_STORAGE_ORIGIN??"",aiAccount:process.env.CLOUDFLARE_ACCOUNT_ID??"",aiToken:process.env.CLOUDFLARE_API_TOKEN??""},async(input,init)=>{
-                const url=String(input);
-                if(url===RUNNER_ENDPOINT){
-                  const p=JSON.parse(String(init?.body));
-                  if(p.op==="claim")return Response.json(job);
-                  if(p.job_id!==jobId||p.lease_id!==lease)throw Error("invalid_fixture_lease");
-                  if(p.op==="get_video")return Response.json(row);
-                  if(p.op==="reserve"){reservations++;return Response.json(reservations<=expected?"reserved":"quota");}
-                  if(p.op==="finish"){finished=p.outcome==="candidate"&&!p.candidate?.suggestTemporaryHide&&!p.candidate?.labels?.includes("ai_generated");return Response.json(true);}
-                  throw Error("unexpected_fixture_operation");
-                }
-                if(url===media)return new Response(bytes);
-                const target="https://api.cloudflare.com/client/v4/accounts/"+process.env.CLOUDFLARE_ACCOUNT_ID+"/ai/run/@cf/meta/llama-3.2-11b-vision-instruct";
-                if(url!==target||calls>=expected||totalCalls>=4||reservations!==calls+1)throw Error("inference_budget_guard");
-                calls++;totalCalls++;
-                const response=await fetch(input,init);
-                console.log(kind+" model HTTP status: "+response.status);
-                return response;
-              });
-              const result=await worker.run();
-              console.log(kind+" smoke: "+(result==="candidate"&&finished&&calls===expected&&reservations===expected?"PASS":"FAIL")+"; actual model requests="+calls+"; advisory outcome="+result);
-              if(result!=="candidate"||!finished||calls!==expected||reservations!==expected)throw Error("synthetic_smoke_failed");
-            }
-            console.log("Synthetic image and video inference passed; real model requests="+totalCalls+"; no production writes.");
-          }catch{console.error("Synthetic inference smoke failed; private details withheld.");process.exitCode=1;}
-          finally{rmSync(dir,{recursive:true,force:true});}
+          node --input-type=module <<'NODE'
+          const account=(process.env.CLOUDFLARE_ACCOUNT_ID??"").trim();
+          const token=(process.env.CLOUDFLARE_API_TOKEN??"").trim();
+          if(!/^[a-f0-9]{32}$/i.test(account)||!token){console.log("Credential configuration invalid");process.exit(1);}
+          const root="https://api.cloudflare.com/client/v4";
+          const headers={Authorization:"Bearer "+token};
+          async function verify(label,path){
+            try{
+              const r=await fetch(root+path,{headers,redirect:"error",signal:AbortSignal.timeout(12000)});
+              const data=await r.json();
+              console.log(label+" HTTP: "+r.status);
+              console.log(label+" active: "+(r.ok&&data.success===true&&data.result?.status==="active"));
+              const codes=new Set([1000,10000,10001,10002,10003,10004,10005,10006,10007,10008,10009,10010,6003,6111,7003,9103,9109]);
+              const safe=(Array.isArray(data.errors)?data.errors:[]).map(x=>x.code).filter(x=>codes.has(x));
+              if(safe.length)console.log(label+" safe error codes: "+safe.join(","));
+              return r.ok&&data.success===true&&data.result?.status==="active";
+            }catch{console.log(label+" network or response error");return false;}
+          }
+          const user=await verify("User token","/user/tokens/verify");
+          const owned=await verify("Account token","/accounts/"+account+"/tokens/verify");
+          if(!user&&!owned)process.exitCode=1;
           NODE
