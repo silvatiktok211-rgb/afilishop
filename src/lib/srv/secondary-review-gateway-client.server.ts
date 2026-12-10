@@ -55,6 +55,15 @@ export function createSecondaryGateway(endpoint:string,secret:string,fetcher:typ
   return {claim,reserve,finish,
     async pilotSource(){const r=await call({op:"pilot_source"});if(r!==null&&(!r||typeof r!=="object"||Array.isArray(r)))throw Error("invalid_pilot_source");return r;},
     async pilotEnqueue(id:string,digest:string){const r=await call({op:"pilot_enqueue",video_id:id,asset_sha256:digest});if(r!==true)throw Error("pilot_enqueue_failed");},
+    async allSource(page:number){
+      const r=await call({op:"all_source",page});
+      if(!r||!Array.isArray(r.sources)||r.sources.length>25||typeof r.has_more!=="boolean")throw Error("invalid_global_source");
+      return r as {sources:Array<{id:string;user_id:string;video_url:string;is_active:boolean;moderation_disabled:boolean}>;has_more:boolean};
+    },
+    async allEnqueue(row:{id:string;video_url:string},assetSha256:string){
+      const r=await call({op:"all_enqueue",video_id:row.id,video_url:row.video_url,asset_sha256:assetSha256});
+      if(r!==true)throw Error("all_enqueue_failed");
+    },
     async getVideo(j:LeasedReviewJob){
       const r=await call({op:"get_video",...lease(j)});
       if(!r||r.id!==j.video_id)throw Error("invalid_video");
@@ -63,8 +72,10 @@ export function createSecondaryGateway(endpoint:string,secret:string,fetcher:typ
     async check(){
       try{
         const r=await call({op:"check"});
-        if(r?.ok!==true||typeof r.enabled!=="boolean")throw new GatewayCheckFailure(200);
-        return {enabled:r.enabled as boolean};
+        if(r?.ok!==true||typeof r.enabled!=="boolean"||
+          !["all","pilot","disabled"].includes(r.scope)||
+          (r.enabled===false)!==(r.scope==="disabled"))throw new GatewayCheckFailure(200);
+        return {enabled:r.enabled as boolean,scope:r.scope as "all"|"pilot"|"disabled"};
       }catch(error){
         if(error instanceof GatewayCheckFailure)throw error;
         throw new GatewayCheckFailure(0,{db_code:"network_or_client"});
