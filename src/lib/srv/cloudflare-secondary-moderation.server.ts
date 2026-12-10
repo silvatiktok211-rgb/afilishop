@@ -42,7 +42,8 @@ export function needsSecondOpinion(first: Result): boolean {
 }
 export function reconcileFrameFindings(first: Result, second: Result): Result {
   if (!needsSecondOpinion(first) || first.status !== "ok") return first;
-  if (second.status !== "ok" || second.finding.category !== first.finding.category) {
+  if (second.status !== "ok" || second.finding.category !== first.finding.category ||
+      (first.finding.category === "none" && first.finding.synthetic_suspicion !== second.finding.synthetic_suspicion)) {
     return {status:"ok",finding:{category:"uncertain",synthetic_suspicion:false}};
   }
   return {status:"ok",finding:{category:first.finding.category,synthetic_suspicion:first.finding.synthetic_suspicion && second.finding.synthetic_suspicion}};
