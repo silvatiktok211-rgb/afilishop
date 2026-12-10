@@ -13,7 +13,7 @@ type DbQuery = PromiseLike<DbResult> & {
   abortSignal(signal: AbortSignal): DbQuery;
 };
 export type GatewayDbClient = {
-  from(table: "secondary_ai_review_jobs" | "social_videos"): { select(columns: string): DbQuery };
+  from(table: "secondary_ai_review_jobs" | "social_videos" | "site_settings"): { select(columns: string): DbQuery; upsert?(row: Obj, options: {onConflict: string; ignoreDuplicates: boolean}): {abortSignal(signal: AbortSignal): PromiseLike<DbResult>} };
   rpc(name: "claim_secondary_ai_review_job" | "reserve_secondary_ai_job_frame" | "finish_secondary_ai_review_job", args: Obj): { abortSignal(signal: AbortSignal): PromiseLike<DbResult> };
 };
 export type GatewayDbFactory = (url: string, key: string) => GatewayDbClient;
@@ -97,7 +97,7 @@ async function body(request:Request):Promise<unknown>{
   finally {await reader.cancel().catch(()=>{});}
   return JSON.parse(Buffer.concat(chunks,size).toString("utf8"));
 }
-export async function handleSecondaryReview(request:Request,env:Env,makeDb:GatewayDbFactory):Promise<Response>{
+export async function handleSecondaryReview(request:Request,env:Env,makeDb:GatewayDbFactory,useDatabaseControl=false):Promise<Response>{
   if(request.method!=="POST")return response(405,{error:"method"});
   const secret=env.SECONDARY_AI_RUNNER_SECRET;
   if(!secret||!SECRET.test(secret))return response(503,{error:"not_configured"});
@@ -107,7 +107,7 @@ export async function handleSecondaryReview(request:Request,env:Env,makeDb:Gatew
   if(!obj(p))return response(400,{error:"invalid_payload"});
   if(env.SUPABASE_URL?.replace(/\/$/,"")!==DB||!env.SUPABASE_SERVICE_ROLE_KEY)return response(503,{error:"not_configured"});
   const key=env.SUPABASE_SERVICE_ROLE_KEY;
-  const enabled=env.SECONDARY_AI_GATEWAY_ENABLED==="true";
+  let enabled=env.SECONDARY_AI_GATEWAY_ENABLED==="true";
   let db: GatewayDbClient | undefined;
   const client=()=>db??=makeDb(DB,key);
   const timeout=()=>AbortSignal.timeout(10000);
@@ -115,6 +115,16 @@ export async function handleSecondaryReview(request:Request,env:Env,makeDb:Gatew
     readResult(client().rpc(name,args).abortSignal(timeout()));
   const isCheck=p.op==="check"&&exact(p,["op"]);
   try {
+    // The admin-only site_settings key provides a reversible control without editing secrets.
+    // Absent or invalid control fails closed for the production route.
+    let pilot: {videoId:string; ownerId:string}|null=null;
+    if(useDatabaseControl){
+      const rows=await readResult(client().from("site_settings").select("value").eq("key","secondary_visual_review_control").limit(1).abortSignal(timeout()));
+      if(!Array.isArray(rows)||rows.length>1)throw Error("invalid_control");
+      const cfg=rows[0]?.value;
+      enabled=obj(cfg)&&cfg.enabled===true&&id(cfg.pilot_video_id)&&id(cfg.pilot_owner_id);
+      if(enabled)pilot={videoId:cfg.pilot_video_id,ownerId:cfg.pilot_owner_id};
+    }
     // Authenticated read-only connectivity probe; never claims a job.
     if(isCheck){
       // Read at most one ID, discard it, and never claim or modify any job.
@@ -123,6 +133,30 @@ export async function handleSecondaryReview(request:Request,env:Env,makeDb:Gatew
       return response(200,{ok:true,enabled});
     }
     if(!enabled)return response(503,{error:"gateway_disabled"});
+    // Only the explicitly selected pilot publication is exposed, not arbitrary IDs.
+    const pilotRow=async()=>{
+      if(!pilot)return null;
+      const rows=await readResult(client().from("social_videos").select("id,user_id,video_url,is_active,moderation_disabled").eq("id",pilot.videoId).eq("user_id",pilot.ownerId).eq("is_active",true).eq("moderation_disabled",false).limit(1).abortSignal(timeout()));
+      if(!Array.isArray(rows)||rows.length!==1)return null;
+      const r=rows[0];
+      if(!obj(r)||r.id!==pilot.videoId||r.user_id!==pilot.ownerId||typeof r.video_url!=="string"||r.video_url.length>4096||r.is_active!==true||r.moderation_disabled!==false)return null;
+      return {id:r.id,user_id:r.user_id,video_url:r.video_url,is_active:true,moderation_disabled:false};
+    };
+    if(p.op==="pilot_source"&&exact(p,["op"])&&pilot){
+      const existing=await readResult(client().from("secondary_ai_review_jobs").select("id").eq("video_id",pilot.videoId).eq("evidence_revision",pilot.videoId).eq("policy_version","secondary-v1").limit(1).abortSignal(timeout()));
+      if(!Array.isArray(existing))throw Error("invalid_pilot_state");
+      return response(200,existing.length?null:await pilotRow());
+    }
+    if(p.op==="pilot_enqueue"&&exact(p,["op","video_id","asset_sha256"])&&pilot&&p.video_id===pilot.videoId&&typeof p.asset_sha256==="string"&&/^[a-f0-9]{64}$/.test(p.asset_sha256)){
+      if(!await pilotRow())return response(409,{error:"stale"});
+      const existing=await readResult(client().from("secondary_ai_review_jobs").select("id").eq("video_id",pilot.videoId).eq("evidence_revision",pilot.videoId).eq("policy_version","secondary-v1").limit(1).abortSignal(timeout()));
+      if(!Array.isArray(existing))throw Error("invalid_pilot_state");
+      if(existing.length)return response(200,true);
+      const table=client().from("secondary_ai_review_jobs");
+      if(!table.upsert)throw Error("missing_pilot_writer");
+      await readResult(table.upsert({video_id:pilot.videoId,asset_sha256:p.asset_sha256,policy_version:"secondary-v1",evidence_revision:pilot.videoId,priority:1,frame_count:3},{onConflict:"video_id,asset_sha256,policy_version,evidence_revision",ignoreDuplicates:true}).abortSignal(timeout()));
+      return response(200,true);
+    }
     if(p.op==="claim"&&exact(p,["op"])){
       const rows=await rpc("claim_secondary_ai_review_job",{});
       if(!Array.isArray(rows)||rows.length>1)throw Error("invalid_claim");
