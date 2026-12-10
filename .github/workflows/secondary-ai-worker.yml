@@ -1,7 +1,10 @@
 name: Secondary AI review (pilot, manual)
 
-# Manual only: no schedule until the end-to-end pilot is approved.
+# Isolated diagnostic branch: one read-only check on workflow changes; no processing or schedule.
 on:
+  push:
+    branches: [test/gateway-diagnostico]
+    paths: [".github/workflows/secondary-ai-worker.yml"]
   pull_request:
     branches: [main]
     paths:
@@ -62,7 +65,7 @@ jobs:
           echo "SECONDARY_AI_WORKER_ENABLED: ${SECONDARY_AI_WORKER_ENABLED:-unset}"
           exit $missing
       - name: Read-only gateway diagnostic (no secrets in logs)
-        if: github.event_name == 'workflow_dispatch' && inputs.command == 'check-gateway'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/test/gateway-diagnostico') || (github.event_name == 'workflow_dispatch' && inputs.command == 'check-gateway')
         env:
           SECONDARY_AI_RUNNER_SECRET: ${{ secrets.SECONDARY_AI_RUNNER_SECRET }}
         run: |
@@ -110,6 +113,13 @@ jobs:
               try { result = JSON.parse(Buffer.concat(chunks,size).toString("utf8")); }
               catch { console.log(name + " response: not JSON"); return false; }
               if (allowedErrors.has(result?.error)) console.log(name + " error: " + result.error);
+              if (auth && result?.error === "gateway_unavailable") {
+                const codes = new Set(["42501","42P01","42703","28P01","57014","PGRST000","PGRST001","PGRST002","PGRST003","PGRST103","PGRST106","PGRST116","PGRST125","PGRST200","PGRST202","PGRST204","PGRST205","PGRST301","PGRST302","PGRST303","PGRST304","unclassified","network_or_client"]);
+                const ds = result.db_status;
+                console.log("Detailed diagnostic present: " + (typeof ds === "number" && typeof result.db_code === "string"));
+                if (Number.isInteger(ds) && (ds === 0 || (ds >= 100 && ds <= 599))) console.log("Database HTTP status: " + ds);
+                if (codes.has(result.db_code)) console.log("Database error code: " + result.db_code);
+              }
               if (auth && r.ok && result?.ok === true && typeof result.enabled === "boolean") {
                 console.log("Database reachable; processing enabled: " + result.enabled);
                 return result.enabled === false;
