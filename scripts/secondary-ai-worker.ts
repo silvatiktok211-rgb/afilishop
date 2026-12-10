@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createSecondaryQueueDB, runOneSecondaryJob } from "../src/lib/srv/secondary-review-queue.server.ts";
+import { createSecondaryGateway, RUNNER_ENDPOINT } from "../src/lib/srv/secondary-review-gateway-client.server.ts";
+import type { LeasedReviewJob } from "../src/lib/srv/secondary-review-queue.server.ts";
 import { POLICY_VERSION, inspectFrame } from "../src/lib/srv/cloudflare-secondary-moderation.server.ts";
 
 const exec = promisify(execFile);
@@ -19,7 +21,7 @@ const MAX_BYTES = 64 * 1024 * 1024;
 const hash = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 type Row = { id: string; user_id: string; video_url: string; is_active: boolean; moderation_disabled: boolean };
 type Media = { url: string; kind: "video" | "image" };
-type Config = { serviceKey: string; storageOrigin: string; aiAccount: string; aiToken: string };
+type Config = { serviceKey?: string; runnerEndpoint?: string; runnerSecret?: string; storageOrigin: string; aiAccount: string; aiToken: string };
 
 export function mediaSources(row: Row): Media[] {
   if (!UUID.test(row.id) || !UUID.test(row.user_id) || row.is_active !== true || row.moderation_disabled !== false) throw Error("unavailable_video");
@@ -129,23 +131,27 @@ async function decode(bytes: Uint8Array, kind: Media["kind"], count: number): Pr
 }
 
 export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
-  if(!cfg.serviceKey||!cfg.aiToken||!/^[a-f0-9]{32}$/i.test(cfg.aiAccount)||
+  if(!cfg.aiToken||!/^[a-f0-9]{32}$/i.test(cfg.aiAccount)||
      !/^https:\/\/[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/.test(cfg.storageOrigin))throw Error("invalid_worker_config");
-  const db=createSecondaryQueueDB({url:DB,serviceKey:cfg.serviceKey},fetcher);
+  const gateway=cfg.runnerEndpoint!==undefined||cfg.runnerSecret!==undefined ? createSecondaryGateway(cfg.runnerEndpoint??RUNNER_ENDPOINT,cfg.runnerSecret??"",fetcher) : undefined;
+  if(!gateway&&!cfg.serviceKey)throw Error("invalid_worker_config");
+  const db=gateway??createSecondaryQueueDB({url:DB,serviceKey:cfg.serviceKey!},fetcher);
   const headers={apikey:cfg.serviceKey,Authorization:"Bearer "+cfg.serviceKey,"Content-Type":"application/json"};
   async function rest(path:string,init:RequestInit={}){
+    if(gateway||!cfg.serviceKey)throw Error("direct_db_disabled");
     const res=await fetcher(DB+"/rest/v1/"+path,{...init,headers:{...headers,...init.headers},redirect:"error",signal:AbortSignal.timeout(10000)});
     if(!res.ok)throw Error("database_request_failed");
     return res;
   }
-  async function row(id:string):Promise<Row>{
+  async function row(id:string,job?:LeasedReviewJob):Promise<Row>{
+    if(gateway){if(!job||job.video_id!==id)throw Error("lease_required");return gateway.getVideo(job);}
     if(!UUID.test(id))throw Error("invalid_id");
     const data=await (await rest("social_videos?select=id,user_id,video_url,is_active,moderation_disabled&id=eq."+id+"&limit=1")).json();
     if(!Array.isArray(data)||data.length!==1||data[0].id!==id)throw Error("video_not_found");
     return data[0];
   }
-  async function load(id:string){
-    const r=await row(id), sources=mediaSources(r), bytes:Uint8Array[]=[];
+  async function load(id:string,job?:LeasedReviewJob){
+    const r=await row(id,job), sources=mediaSources(r), bytes:Uint8Array[]=[];
     let remaining=MAX_BYTES;
     const deadline=Date.now()+180_000;
     for(const s of sources){if(Date.now()>deadline)throw Error("media_fetch_deadline");const b=await download(s,remaining,cfg,fetcher);remaining-=b.length;bytes.push(b);}
@@ -155,6 +161,7 @@ export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
     // Explicit trusted operator input only. Reuse the SAME evidence UUID when retrying.
     // No public app endpoint may supply an evidence revision or verdict.
     async enqueue(id:string,evidence:string,priority:1|2) {
+      if(gateway)throw Error("enqueue_requires_trusted_internal_producer");
       if(!UUID.test(evidence)||(priority!==1&&priority!==2))throw Error("invalid_evidence");
       const a=await load(id);
       const existing=await (await rest("secondary_ai_review_jobs?select=id&video_id=eq."+id+"&asset_sha256=eq."+a.digest+"&policy_version=eq."+POLICY_VERSION+"&evidence_revision=eq."+evidence+"&limit=1")).json();
@@ -169,13 +176,13 @@ export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
       return runOneSecondaryJob({...db,
         inspect:(frame,key,reserve)=>inspectFrame(frame,key,reserve,{CLOUDFLARE_ACCOUNT_ID:cfg.aiAccount,CLOUDFLARE_API_TOKEN:cfg.aiToken},fetcher),
         extractVerifiedFrames:async job=>{
-          const a=await load(job.video_id);
+          const a=await load(job.video_id,job);
           if(a.digest!==job.asset_sha256)throw Error("asset_changed");
           // Photos are sampled from the actual JPEGs, never client screenshots.
           const frames=a.sources.length>1
             ? (await Promise.all(sampleIndices(a.sources.length-1,job.frame_count).map(i=>decode(a.bytes[i+1],"image",1)))).flat()
             : await decode(a.bytes[0],a.sources[0].kind,job.frame_count);
-          const current=await row(job.video_id);
+          const current=await row(job.video_id,job);
           if(current.video_url!==a.r.video_url||!current.is_active||current.moderation_disabled)throw Error("asset_changed");
           const photoCount=a.sources.length>1?a.sources.length-1:a.sources[0].kind==="image"?1:0;
           return photoCount?{frames,photoCount}:frames;
@@ -188,9 +195,15 @@ export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
 }
 
 async function main(){
+  if(process.argv[2]==="check-gateway"){
+    const gateway=createSecondaryGateway(process.env.SECONDARY_AI_RUNNER_ENDPOINT??RUNNER_ENDPOINT,process.env.SECONDARY_AI_RUNNER_SECRET??"");
+    const result=await gateway.check();console.log("Gateway authenticated; database reachable; processing enabled:",result.enabled);return;
+  }
   if(process.env.SECONDARY_AI_WORKER_ENABLED!=="true")throw Error("worker_disabled");
   const worker=createWorker({
-    serviceKey:process.env.SUPABASE_SERVICE_ROLE_KEY??"",
+    serviceKey:process.env.SUPABASE_SERVICE_ROLE_KEY,
+    runnerEndpoint:process.env.SECONDARY_AI_RUNNER_ENDPOINT,
+    runnerSecret:process.env.SECONDARY_AI_RUNNER_SECRET,
     storageOrigin:process.env.SECONDARY_AI_R2_STORAGE_ORIGIN??"",
     aiAccount:process.env.CLOUDFLARE_ACCOUNT_ID??"",
     aiToken:process.env.CLOUDFLARE_API_TOKEN??"",

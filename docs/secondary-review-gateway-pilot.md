@@ -1,0 +1,6 @@
+# Secondary review gateway pilot
+
+Do not enable or publish until the PR and web build pass. No SQL changes are needed by this patch.
+Generate a random 32-byte secret (64 lowercase hex characters) locally, e.g. openssl rand -hex 32. Store the same value only in Lovable server secrets and GitHub Actions secrets as SECONDARY_AI_RUNNER_SECRET. Never paste it in chat or commit it. Keep SECONDARY_AI_GATEWAY_ENABLED absent/false in Lovable and SECONDARY_AI_WORKER_ENABLED absent/false in GitHub. No service-role key in GitHub.
+
+After syncing and publishing the backend, manually run check-env and check-gateway on main. The latter authenticates and performs a zero-row database read; it must report processing enabled: false. This verifies connectivity only, not actual inference or media. Verify unauthenticated requests fail and that the route is deployed. A separately approved pilot requires an authorized producer with verified immutable asset digest, a test job, real inference and quota verification, and both independent enable flags. No automatic labels, hides, notifications or scheduler. Direct internal enqueue remains separate; gateway cannot enqueue or read arbitrary video IDs. Rotate the dedicated secret if compromised.
