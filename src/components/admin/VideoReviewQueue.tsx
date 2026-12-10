@@ -29,7 +29,7 @@ const signalLabel: Record<string, string> = {
   sensitive_conflict: "Conflito sensível",
   dangerous_activity: "Atividade perigosa",
   age_18: "Possível restrição etária",
-  ai_generated: "Origem artificial (candidata)",
+  ai_generated: "Origem artificial indicada na análise",
 };
 
 export function VideoReviewQueue() {
@@ -44,7 +44,7 @@ export function VideoReviewQueue() {
   const [error, setError] = useState("");
   const [decisionsReady, setDecisionsReady] = useState(false);
   const [truncated, setTruncated] = useState(false);
-  const [filter, setFilter] = useState<"pending" | "reviewed" | "all">("pending");
+  const [filter, setFilter] = useState<"pending" | "critical" | "ai" | "reviewed" | "all">("pending");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [origin, setOrigin] = useState<"unknown" | "suspected_ai" | "no_indication">("unknown");
@@ -80,6 +80,8 @@ export function VideoReviewQueue() {
   const visible = useMemo(() => rows.filter(row => {
     if (filter === "pending" && (row.decision || row.status !== "candidate")) return false;
     if (filter === "reviewed" && !row.decision) return false;
+    if (filter === "critical" && (row.decision || !row.candidate?.suggestTemporaryHide)) return false;
+    if (filter === "ai" && !row.candidate?.labels?.includes("ai_generated")) return false;
     const needle = search.trim().toLocaleLowerCase("pt-BR");
     return !needle || [row.description, row.ownerName, row.videoId].some(t => t.toLocaleLowerCase("pt-BR").includes(needle));
   }), [rows, filter, search]);
@@ -131,6 +133,9 @@ export function VideoReviewQueue() {
           <p className="mt-1 text-xs text-muted-foreground">
             {pendingCount} análises candidatas aguardando sua avaliação. Alertas da IA são sugestões, não decisões.
           </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {rows.filter(r => !r.decision && r.candidate?.suggestTemporaryHide).length} com alerta grave de ocultação preventiva.
+          </p>
         </div>
         <Button type="button" size="sm" variant="outline" onClick={() => void load()} disabled={refreshing}>
           <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} /> Atualizar
@@ -146,9 +151,9 @@ export function VideoReviewQueue() {
       {error && <div role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">{error}<Button size="sm" variant="outline" className="ml-3" onClick={() => void load()}>Tentar novamente</Button></div>}
 
       <div className="flex flex-wrap gap-2">
-        {(["pending", "reviewed", "all"] as const).map(value => (
+        {(["pending", "critical", "ai", "reviewed", "all"] as const).map(value => (
           <Button key={value} type="button" size="sm" variant={filter === value ? "default" : "outline"} onClick={() => setFilter(value)}>
-            {value === "pending" ? "Pendentes" : value === "reviewed" ? "Decididos" : "Todos"}
+            {value === "pending" ? "Pendentes" : value === "critical" ? "Graves" : value === "ai" ? "IA" : value === "reviewed" ? "Decididos" : "Todos"}
           </Button>
         ))}
       </div>
@@ -168,6 +173,7 @@ export function VideoReviewQueue() {
                 <span className="truncate text-xs font-semibold">{row.ownerName}</span>
                 <p className="line-clamp-2 text-sm">{row.description || "Sem descrição"}</p>
                 <p className="text-xs text-muted-foreground">{row.decision ? outcomeLabel[row.decision] : statusLabel[row.status] || row.status}</p>
+                {row.candidate?.suggestTemporaryHide && !row.decision && <p className="text-xs font-semibold text-destructive">ALERTA GRAVE · prioridade</p>}
                 {(row.candidate?.labels?.length ?? 0) > 0 && (
                   <p className="text-xs text-amber-700 dark:text-amber-300 line-clamp-2">
                     {(row.candidate?.labels ?? []).map(l => signalLabel[l] || l).join(" · ")}
@@ -201,7 +207,20 @@ export function VideoReviewQueue() {
                 <p className="mt-1">{selected.description || "Sem descrição"}</p>
                 <p className="mt-1 text-xs text-muted-foreground">Estado: {selected.decision ? outcomeLabel[selected.decision] : statusLabel[selected.status] || selected.status}</p>
                 <p className="mt-1 text-xs text-muted-foreground">Revisão IA: {selected.candidate?.needsReview ? "avaliação humana solicitada" : "sem alerta obrigatório"}.</p>
-                {!!selected.candidate?.labels?.length && <p className="mt-1 text-xs">Sinais sugeridos: {selected.candidate.labels.map(l => signalLabel[l] || l).join(", ")}</p>}
+              </div>
+              <div className="space-y-2 rounded-xl border p-3 text-sm">
+                <p className="font-semibold">O que a IA identificou</p>
+                {selected.candidate?.suggestTemporaryHide ? (
+                  <p className="font-semibold text-destructive">Alerta grave: sugeriu ocultação preventiva. Isso requer verificação humana.</p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Sem sinal de ocultação preventiva registrado. Isso não garante segurança.</p>
+                )}
+                {selected.candidate?.labels?.length ? (
+                  <ul className="list-inside list-disc space-y-1">
+                    {selected.candidate.labels.map(label => <li key={label}>{signalLabel[label] || label}</li>)}
+                  </ul>
+                ) : <p className="text-xs text-muted-foreground">Nenhum rótulo específico foi disponibilizado nessa análise.</p>}
+                <p className="text-xs text-muted-foreground">Este resultado resume sinais de quadros. Não inclui transcrição do áudio, explicação detalhada ou porcentagem de confiança.</p>
               </div>
               {!selected.decision && selected.status === "candidate" && decisionsReady && (
                 <div className="space-y-3">
@@ -231,7 +250,14 @@ export function VideoReviewQueue() {
                   <p className="text-xs text-muted-foreground">Aprovar não reativa vídeos bloqueados por outras regras. Restringir oculta a publicação e registra auditoria.</p>
                 </div>
               )}
-              {selected.decision && <p className="text-xs text-muted-foreground">Revisão concluída em {selected.reviewedAt ? new Date(selected.reviewedAt).toLocaleString("pt-BR") : "data não informada"}.</p>}
+              {selected.decision && (
+                <div className="space-y-1 rounded-lg border p-3 text-sm">
+                  <p className="font-semibold">{outcomeLabel[selected.decision] || selected.decision}</p>
+                  <p className="text-xs text-muted-foreground">Revisão concluída em {selected.reviewedAt ? new Date(selected.reviewedAt).toLocaleString("pt-BR") : "data não informada"}.</p>
+                  {selected.reviewerReason && <p>Justificativa: {selected.reviewerReason}</p>}
+                  <p>Avaliação de origem: {selected.aiOriginAssessment === "suspected_ai" ? "Parece gerado por IA" : selected.aiOriginAssessment === "no_indication" ? "Sem indícios de IA" : "Indeterminada"}</p>
+                </div>
+              )}
               {!decisionsReady && <p className="text-xs text-muted-foreground">Decisões ainda indisponíveis até a migração do banco ser aplicada.</p>}
             </div>
           )}
