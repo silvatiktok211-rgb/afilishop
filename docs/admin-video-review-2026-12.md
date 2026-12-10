@@ -64,3 +64,10 @@
 - `needs_more_info` agora é uma etapa intermediária, que permite retomar a mesma revisão e concluir com `approved` ou `rejected`. Cada transição grava uma nova entrada no histórico `moderation_audit` e o registro `admin_video_review_decisions` mantém o estado mais recente.
 - Endpoint mobile inclui informações anteriores da revisão (justificativa, data e avaliação de origem), separando sempre a suspeita humana de prova verificada de procedência.
 - **Pendente:** migrar e testar em homologação, verificar limites/decisões com conta admin e não-admin, testar R2 real no aparelho e verificação de tipos/compilação. A branch permanece NÃO PUBLICADA.
+
+## Evidência de IA por quadro — sem chamadas adicionais
+- `cloudflare-secondary-moderation.server.ts`: `proposeDecision` mantém os rótulos originais e acrescenta `frameObservations` limitado aos quadros já examinados; inclui somente número ordinal, categoria realmente lida e o booleano real de suspeita visual sintética (ou `null` se análise indisponível).
+- `secondary-review-queue.server.ts` já salva o objeto retornado em `candidate` (JSONB, limite 16 KB); não há nova API ou modelo, logo nenhuma chamada extra.
+- Em Android e web, mostra os registros quando disponíveis; resultados antigos sem `frameObservations` continuam com os rótulos anteriores. Sem invenção de explicações ou graus de confiança.
+- Incluído teste de regressão para garantir que resultados ambíguos não se transformem em parecer definitivo e que a ordem dos quadros seja preservada.
+- Verificação real somente leitura de 10/12/2026: 9 candidatos, 2 com `age_18`, zero com `suggestTemporaryHide` e zero com `ai_generated`. Todos possuem `video_url` HTTPS. Não há tabela `admin_video_review_decisions` em produção até esta revisão.
