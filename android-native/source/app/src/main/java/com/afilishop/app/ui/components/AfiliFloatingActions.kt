@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.HeadsetMic
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
@@ -48,8 +47,6 @@ private data class FloatingDestination(
 @Composable
 fun AfiliFloatingActions(
     showMenu: Boolean,
-    showAdmin: Boolean,
-    onAdmin: () -> Unit,
     onPostVideo: () -> Unit,
     onLive: () -> Unit,
     onCommunity: () -> Unit,
@@ -85,12 +82,6 @@ fun AfiliFloatingActions(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (showAdmin) {
-                    FloatingMenuItem("Admin", Icons.Default.Shield) {
-                        open = false
-                        onAdmin()
-                    }
-                }
                 destinations.forEach { destination ->
                     FloatingMenuItem(destination.label, destination.icon) {
                         open = false
