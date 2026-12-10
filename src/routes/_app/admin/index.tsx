@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, useMemo, Suspense, useRef } from "react";
-import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone, Link as LinkIcon, Sparkles, LogOut, Crown, Bot, Gift } from "lucide-react";
+import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone, Link as LinkIcon, Sparkles, LogOut, Crown, Bot, Gift, ClipboardCheck } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -199,6 +199,13 @@ function AdminDashboard() {
           </div>
           <p className="font-bold">Banners</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Home Rotativa</p>
+        </Link>
+        <Link to="/admin/videos-metricas" hash="revisao" className="group p-4 rounded-2xl border-2 border-primary/20 bg-primary/5 hover:border-primary transition-all shadow-sm">
+          <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-3">
+            <ClipboardCheck className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Revisão de Vídeos</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Assistir · Decidir · Auditoria</p>
         </Link>
         <Link to="/admin/videos-metricas" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
           <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
