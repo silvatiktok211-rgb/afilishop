@@ -1,6 +1,9 @@
 package com.afilishop.app.ui.screens
 
 import android.provider.OpenableColumns
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,6 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -32,6 +39,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.model.AdminBanner
+import com.afilishop.app.model.AdminReviewItem
 import com.afilishop.app.ui.AfiliShopViewModel
 
 private const val MAX_BANNER_BYTES = 50L * 1024L * 1024L
@@ -87,10 +99,27 @@ fun AdminScreen(
     var isActive by remember { mutableStateOf(true) }
     var localMessage by remember { mutableStateOf<String?>(null) }
     var bannerPendingDelete by remember { mutableStateOf<AdminBanner?>(null) }
+    var selectedReview by remember { mutableStateOf<AdminReviewItem?>(null) }
 
     LaunchedEffect(state.isAdmin, state.accountAccessUserId) {
         if (state.isAdmin && state.user?.id == state.accountAccessUserId && state.accountAccessUserId != null) viewModel.loadAdminData()
     }
+    LaunchedEffect(state.adminReviewMessage) {
+        if (state.adminReviewMessage == "Decisão registrada com segurança.") selectedReview = null
+    }
+    selectedReview?.let { review ->
+        AdminReviewPlayerDialog(
+            review = review,
+            readyForDecisions = state.adminData?.reviewActionsReady == true,
+            busy = state.adminReviewSubmitting,
+            message = state.adminReviewMessage,
+            onDismiss = { if (!state.adminReviewSubmitting) selectedReview = null },
+            onDecision = { decision, origin, reason ->
+                viewModel.adminReviewVideo(review.id, decision, origin, reason)
+            },
+        )
+    }
+
     LaunchedEffect(state.adminBannerMessage) {
         if (state.adminBannerMessage == "Banner publicado na Home.") {
             title = ""
@@ -254,6 +283,77 @@ fun AdminScreen(
                         "Lives ativas: ${admin?.stats?.activeLives ?: 0}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            item {
+                Text(
+                    "Revisão humana de vídeos",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "Assista às publicações sinalizadas. A avaliação da IA não é uma decisão automática.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (admin?.reviewQueue.isNullOrEmpty()) {
+                item { Text("Nenhum vídeo na fila de revisão.", style = MaterialTheme.typography.bodySmall) }
+            } else {
+                items(admin?.reviewQueue.orEmpty(), key = { "review-${it.id}" }) { review ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!review.thumbnailUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = review.thumbnailUrl,
+                                    contentDescription = "Capa do vídeo",
+                                    modifier = Modifier.size(76.dp, 106.dp),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            } else {
+                                Icon(Icons.Default.VideoLibrary, null, modifier = Modifier.size(40.dp))
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(review.authorName, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    review.description.ifBlank { "Vídeo sem descrição" },
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(
+                                    when {
+                                        review.decision == "approved" -> "Revisado e aprovado"
+                                        review.decision == "rejected" -> "Restringido pelo administrador"
+                                        review.decision == "needs_more_info" -> "Aguardando investigação"
+                                        review.status == "candidate" -> "Aguardando revisão"
+                                        else -> "Em análise pela IA"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.clearAdminReviewMessage()
+                                        selectedReview = review
+                                    },
+                                ) {
+                                    Text("Assistir e revisar")
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             item {
@@ -545,6 +645,125 @@ fun AdminScreen(
                             Text("Desativar publicação")
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun AdminReviewPlayerDialog(
+    review: AdminReviewItem,
+    readyForDecisions: Boolean,
+    busy: Boolean,
+    message: String?,
+    onDismiss: () -> Unit,
+    onDecision: (String, String, String) -> Unit,
+) {
+    val context = LocalContext.current
+    var aiOrigin by remember(review.id) { mutableStateOf("unknown") }
+    var reason by remember(review.id) { mutableStateOf("") }
+    val playableUrl = review.videoUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }
+    val player = remember(playableUrl) {
+        if (playableUrl != null) {
+            VideoView(context).apply {
+                setVideoURI(Uri.parse(playableUrl))
+                setMediaController(MediaController(context))
+            }
+        } else null
+    }
+    DisposableEffect(player) {
+        onDispose { player?.stopPlayback() }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp),
+            shape = RoundedCornerShape(22.dp),
+        ) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Revisar vídeo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(review.authorName, style = MaterialTheme.typography.bodyMedium)
+                Text(review.description.ifBlank { "Sem descrição" }, style = MaterialTheme.typography.bodySmall)
+                if (player != null) {
+                    AndroidView(
+                        factory = { player },
+                        modifier = Modifier.fillMaxWidth().height(224.dp),
+                    )
+                    OutlinedButton(
+                        onClick = { runCatching { player.start() } },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Reproduzir vídeo") }
+                } else {
+                    Text(
+                        "Não foi possível localizar uma mídia HTTPS para reprodução.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Text(
+                    "Sinais da IA: " +
+                        (review.candidate?.labels?.takeIf { it.isNotEmpty() }?.joinToString() ?: "nenhum rótulo conclusivo"),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text("A origem artificial não pode ser comprovada somente pela aparência.", style = MaterialTheme.typography.bodySmall)
+                listOf(
+                    "unknown" to "Origem indeterminada",
+                    "suspected_ai" to "Parece feito com IA",
+                    "no_indication" to "Sem indícios de IA",
+                ).forEach { (value, label) ->
+                    FilterChip(
+                        selected = aiOrigin == value,
+                        onClick = { aiOrigin = value },
+                        label = { Text(label) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it.take(500) },
+                    label = { Text("Motivo da decisão") },
+                    placeholder = { Text("Descreva o que você observou...") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 4,
+                    enabled = !busy && review.decision == null,
+                )
+                if (review.decision != null) {
+                    Text("Este vídeo já recebeu uma decisão: ${review.decision}.", style = MaterialTheme.typography.bodySmall)
+                } else if (!readyForDecisions) {
+                    Text(
+                        "Reprodução disponível. Para registrar decisões, ainda é necessário publicar a migração de revisão no banco.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    val canDecide = !busy && reason.trim().length >= 3 && review.status == "candidate"
+                    Button(
+                        onClick = { onDecision("approved", aiOrigin, reason) },
+                        enabled = canDecide && playableUrl != null && review.isActive && !review.moderationDisabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Aprovar revisão") }
+                    OutlinedButton(
+                        onClick = { onDecision("needs_more_info", aiOrigin, reason) },
+                        enabled = canDecide,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Investigar melhor") }
+                    OutlinedButton(
+                        onClick = { onDecision("rejected", aiOrigin, reason) },
+                        enabled = canDecide,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Restringir vídeo", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                TextButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text("Fechar")
                 }
             }
         }
