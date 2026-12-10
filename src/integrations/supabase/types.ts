@@ -725,6 +725,7 @@ export type Database = {
           last_message_at: string
           last_message_preview: string | null
           last_message_sender: string | null
+          moderation_locked: boolean
           pinned_by_a: boolean
           pinned_by_b: boolean
           requested_by: string
@@ -741,6 +742,7 @@ export type Database = {
           last_message_at?: string
           last_message_preview?: string | null
           last_message_sender?: string | null
+          moderation_locked?: boolean
           pinned_by_a?: boolean
           pinned_by_b?: boolean
           requested_by: string
@@ -756,6 +758,7 @@ export type Database = {
           last_message_at?: string
           last_message_preview?: string | null
           last_message_sender?: string | null
+          moderation_locked?: boolean
           pinned_by_a?: boolean
           pinned_by_b?: boolean
           requested_by?: string
@@ -2680,6 +2683,197 @@ export type Database = {
           },
         ]
       }
+      secondary_ai_budget_reservations: {
+        Row: {
+          created_at: string
+          request_key: string
+          reserved_neurons: number
+          utc_day: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          request_key: string
+          reserved_neurons: number
+          utc_day: string
+        }
+        Update: {
+          created_at?: string
+          request_key?: string
+          reserved_neurons?: number
+          utc_day?: string
+        }
+        Relationships: []
+      }
+      secondary_ai_candidates: {
+        Row: {
+          asset_sha256: string
+          candidate: NonNullable<Json>
+          created_at: string
+          policy_version: string
+          video_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          asset_sha256: string
+          candidate: NonNullable<Json>
+          created_at?: string
+          policy_version: string
+          video_id: string
+        }
+        Update: {
+          asset_sha256?: string
+          candidate?: NonNullable<Json>
+          created_at?: string
+          policy_version?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "secondary_ai_candidates_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      secondary_ai_notification_receipts: {
+        Row: {
+          created_at: string
+          event_key: string
+          notification_id: string
+          video_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_key: string
+          notification_id: string
+          video_id: string
+        }
+        Update: {
+          created_at?: string
+          event_key?: string
+          notification_id?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "secondary_ai_notification_receipts_notification_id_fkey"
+            columns: ["notification_id"]
+            isOneToOne: true
+            referencedRelation: "notifications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "secondary_ai_notification_receipts_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      secondary_ai_restricted_media: {
+        Row: {
+          asset_sha256: string
+          created_at: string
+          object_key: string
+          source_url: string
+          video_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          asset_sha256: string
+          created_at?: string
+          object_key: string
+          source_url: string
+          video_id: string
+        }
+        Update: {
+          asset_sha256?: string
+          created_at?: string
+          object_key?: string
+          source_url?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "secondary_ai_restricted_media_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: true
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      secondary_ai_review_jobs: {
+        Row: {
+          asset_sha256: string
+          attempts: number
+          candidate: Json | null
+          created_at: string
+          evidence_revision: string
+          frame_count: number
+          id: string
+          inference_started: boolean
+          lease_id: string | null
+          lease_until: string | null
+          next_attempt_at: string
+          policy_version: string
+          priority: number
+          status: string
+          updated_at: string
+          video_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          asset_sha256: string
+          attempts?: number
+          candidate?: Json | null
+          created_at?: string
+          evidence_revision: string
+          frame_count: number
+          id?: string
+          inference_started?: boolean
+          lease_id?: string | null
+          lease_until?: string | null
+          next_attempt_at?: string
+          policy_version: string
+          priority: number
+          status?: string
+          updated_at?: string
+          video_id: string
+        }
+        Update: {
+          asset_sha256?: string
+          attempts?: number
+          candidate?: Json | null
+          created_at?: string
+          evidence_revision?: string
+          frame_count?: number
+          id?: string
+          inference_started?: boolean
+          lease_id?: string | null
+          lease_until?: string | null
+          next_attempt_at?: string
+          policy_version?: string
+          priority?: number
+          status?: string
+          updated_at?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "secondary_ai_review_jobs_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       seller_applications: {
         Row: {
           address_proof_url: string | null
@@ -3241,6 +3435,94 @@ export type Database = {
           },
         ]
       }
+      user_video_feedback: {
+        Row: {
+          not_interested: boolean
+          updated_at: string
+          user_id: string
+          video_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          not_interested?: boolean
+          updated_at?: string
+          user_id: string
+          video_id: string
+        }
+        Update: {
+          not_interested?: boolean
+          updated_at?: string
+          user_id?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_video_feedback_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      video_comment_creator_hearts: {
+        Row: {
+          comment_id: string
+          created_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          comment_id: string
+          created_at?: string
+        }
+        Update: {
+          comment_id?: string
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_comment_creator_hearts_comment_id_fkey"
+            columns: ["comment_id"]
+            isOneToOne: true
+            referencedRelation: "video_comments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      video_comment_dislikes: {
+        Row: {
+          comment_id: string
+          created_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          comment_id: string
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          comment_id?: string
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_comment_dislikes_comment_id_fkey"
+            columns: ["comment_id"]
+            isOneToOne: false
+            referencedRelation: "video_comments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "video_comment_dislikes_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       video_comment_likes: {
         Row: {
           comment_id: string
@@ -3271,6 +3553,40 @@ export type Database = {
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      video_comment_pins: {
+        Row: {
+          comment_id: string
+          created_at: string
+          video_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          comment_id: string
+          created_at?: string
+          video_id: string
+        }
+        Update: {
+          comment_id?: string
+          created_at?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_comment_pins_comment_id_fkey"
+            columns: ["comment_id"]
+            isOneToOne: true
+            referencedRelation: "video_comments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "video_comment_pins_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: true
+            referencedRelation: "social_videos"
             referencedColumns: ["id"]
           },
         ]
@@ -3320,6 +3636,129 @@ export type Database = {
           },
           {
             foreignKeyName: "video_comments_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      video_copy_scan_jobs: {
+        Row: {
+          attempts: number
+          byte_length: number | null
+          checked_at: string | null
+          created_at: string
+          id: string
+          lease_until: string | null
+          next_attempt_at: string
+          object_key: string
+          object_version: string
+          sha256: string | null
+          status: string
+          video_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          byte_length?: number | null
+          checked_at?: string | null
+          created_at?: string
+          id?: string
+          lease_until?: string | null
+          next_attempt_at?: string
+          object_key: string
+          object_version: string
+          sha256?: string | null
+          status?: string
+          video_id: string
+        }
+        Update: {
+          attempts?: number
+          byte_length?: number | null
+          checked_at?: string | null
+          created_at?: string
+          id?: string
+          lease_until?: string | null
+          next_attempt_at?: string
+          object_key?: string
+          object_version?: string
+          sha256?: string | null
+          status?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_copy_scan_jobs_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      video_engagement_sessions: {
+        Row: {
+          affinity_applied: boolean
+          completed: boolean
+          completion_rate: number
+          created_at: string
+          effective_watch_time_ms: number
+          id: string
+          impression_id: string
+          quick_skip: boolean
+          replay_count: number
+          updated_at: string
+          user_id: string | null
+          video_duration_ms: number
+          video_id: string
+          watch_time_ms: number
+          watched_10s: boolean
+          watched_2s: boolean
+          watched_5s: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          affinity_applied?: boolean
+          completed?: boolean
+          completion_rate?: number
+          created_at?: string
+          effective_watch_time_ms?: number
+          id?: string
+          impression_id: string
+          quick_skip?: boolean
+          replay_count?: number
+          updated_at?: string
+          user_id?: string | null
+          video_duration_ms?: number
+          video_id: string
+          watch_time_ms?: number
+          watched_10s?: boolean
+          watched_2s?: boolean
+          watched_5s?: boolean
+        }
+        Update: {
+          affinity_applied?: boolean
+          completed?: boolean
+          completion_rate?: number
+          created_at?: string
+          effective_watch_time_ms?: number
+          id?: string
+          impression_id?: string
+          quick_skip?: boolean
+          replay_count?: number
+          updated_at?: string
+          user_id?: string | null
+          video_duration_ms?: number
+          video_id?: string
+          watch_time_ms?: number
+          watched_10s?: boolean
+          watched_2s?: boolean
+          watched_5s?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_engagement_sessions_video_id_fkey"
             columns: ["video_id"]
             isOneToOne: false
             referencedRelation: "social_videos"
@@ -3445,6 +3884,129 @@ export type Database = {
         }
         Relationships: []
       }
+      video_point_promotion_campaigns: {
+        Row: {
+          cost_points: number
+          created_at: string
+          duration_days: number
+          ends_at: string
+          id: string
+          impressions: number
+          objective: string
+          product_clicks: number
+          profile_visits: number
+          qualified_views: number
+          request_id: string
+          starts_at: string
+          status: string
+          user_id: string
+          video_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          cost_points: number
+          created_at?: string
+          duration_days: number
+          ends_at: string
+          id?: string
+          impressions?: number
+          objective: string
+          product_clicks?: number
+          profile_visits?: number
+          qualified_views?: number
+          request_id: string
+          starts_at?: string
+          status?: string
+          user_id: string
+          video_id: string
+        }
+        Update: {
+          cost_points?: number
+          created_at?: string
+          duration_days?: number
+          ends_at?: string
+          id?: string
+          impressions?: number
+          objective?: string
+          product_clicks?: number
+          profile_visits?: number
+          qualified_views?: number
+          request_id?: string
+          starts_at?: string
+          status?: string
+          user_id?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_point_promotion_campaigns_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      video_reposts: {
+        Row: {
+          created_at: string
+          user_id: string
+          video_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          user_id: string
+          video_id: string
+        }
+        Update: {
+          created_at?: string
+          user_id?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_reposts_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      video_safety_labels: {
+        Row: {
+          asset_sha256: string | null
+          labels: string[]
+          source_url: string
+          updated_at: string
+          video_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          asset_sha256?: string | null
+          labels?: string[]
+          source_url: string
+          updated_at?: string
+          video_id: string
+        }
+        Update: {
+          asset_sha256?: string | null
+          labels?: string[]
+          source_url?: string
+          updated_at?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_safety_labels_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: true
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       video_saves: {
         Row: {
           created_at: string
@@ -3554,6 +4116,48 @@ export type Database = {
             foreignKeyName: "video_view_events_video_id_fkey"
             columns: ["video_id"]
             isOneToOne: false
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      video_viral_scores: {
+        Row: {
+          computed_at: string
+          sample_size: number
+          score: number
+          stage: number
+          video_id: string
+          viewers_15m: number
+          viewers_1h: number
+          viewers_6h: number
+        }
+        ComputedFields: never
+        Insert: {
+          computed_at?: string
+          sample_size: number
+          score: number
+          stage: number
+          video_id: string
+          viewers_15m?: number
+          viewers_1h?: number
+          viewers_6h?: number
+        }
+        Update: {
+          computed_at?: string
+          sample_size?: number
+          score?: number
+          stage?: number
+          video_id?: string
+          viewers_15m?: number
+          viewers_1h?: number
+          viewers_6h?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_viral_scores_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: true
             referencedRelation: "social_videos"
             referencedColumns: ["id"]
           },
@@ -3977,6 +4581,10 @@ export type Database = {
         }[]
       }
       adult_features_allowed: { Args: { _user_id: string }; Returns: boolean }
+      af_viral_candidate_allowed: {
+        Args: { _video_id: string }
+        Returns: boolean
+      }
       age_band_from_birth_date: {
         Args: { _birth_date: string }
         Returns: string
@@ -4047,6 +4655,33 @@ export type Database = {
       claim_profile_cover_audio: {
         Args: { _profile_id: string }
         Returns: boolean
+      }
+      claim_secondary_ai_review_job: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          asset_sha256: string
+          attempts: number
+          candidate: Json | null
+          created_at: string
+          evidence_revision: string
+          frame_count: number
+          id: string
+          inference_started: boolean
+          lease_id: string | null
+          lease_until: string | null
+          next_attempt_at: string
+          policy_version: string
+          priority: number
+          status: string
+          updated_at: string
+          video_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "secondary_ai_review_jobs"
+          isOneToOne: false
+          isSetofReturn: true
+        }
       }
       confirm_qualified_video_view: {
         Args: {
@@ -4119,6 +4754,15 @@ export type Database = {
           media_path: string
         }[]
       }
+      finish_secondary_ai_review_job: {
+        Args: {
+          p_candidate?: Json
+          p_id: string
+          p_lease: string
+          p_outcome: string
+        }
+        Returns: boolean
+      }
       get_creator_vip_analytics: { Args: { _since?: string }; Returns: Json }
       get_monthly_ranking: {
         Args: { _limit?: number; _mes: string }
@@ -4156,6 +4800,15 @@ export type Database = {
         Returns: {
           contact_email: string
           contact_phone: string
+        }[]
+      }
+      get_video_comment_extras: {
+        Args: { _ids: string[]; _video_id: string }
+        Returns: {
+          creator_hearted: boolean
+          disliked: boolean
+          id: string
+          pinned: boolean
         }[]
       }
       has_any_role: {
@@ -4199,6 +4852,15 @@ export type Database = {
       moderate_age_report: {
         Args: { _confirmed: boolean; _report: string }
         Returns: number
+      }
+      moderated_edit_social_text: {
+        Args: {
+          _content: string
+          _id: string
+          _kind: string
+          _request_id: string
+        }
+        Returns: Json
       }
       native_profile_history_set: { Args: { _enabled: boolean }; Returns: Json }
       native_profile_like_set: {
@@ -4282,6 +4944,18 @@ export type Database = {
         }
         Returns: number
       }
+      record_video_engagement: {
+        Args: {
+          _completed?: boolean
+          _impression_id: string
+          _quick_skip?: boolean
+          _replay_count?: number
+          _video_duration_ms: number
+          _video_id: string
+          _watch_time_ms: number
+        }
+        Returns: boolean
+      }
       refresh_profile_follow_counts: {
         Args: { target_id: string }
         Returns: undefined
@@ -4289,6 +4963,10 @@ export type Database = {
       refresh_smart_notifications: {
         Args: Record<PropertyKey, never>
         Returns: boolean
+      }
+      refresh_video_viral_scores: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       register_verified_age_identity: {
         Args: { _identity_hmac: string; _session: string; _user: string }
@@ -4303,6 +4981,14 @@ export type Database = {
         Args: { _user: string }
         Returns: Json
       }
+      reserve_secondary_ai_frame: {
+        Args: { p_request_key: string }
+        Returns: boolean
+      }
+      reserve_secondary_ai_job_frame: {
+        Args: { p_id: string; p_index: number; p_lease: string }
+        Returns: string
+      }
       resolve_age_appeal: {
         Args: { _allow_verification: boolean; _appeal: string; _reason: string }
         Returns: undefined
@@ -4313,6 +4999,27 @@ export type Database = {
           similarity: number
           video_id: string
         }[]
+      }
+      secondary_ai_adult_authorized: {
+        Args: { p_user_id: string }
+        Returns: boolean
+      }
+      secondary_ai_confirmed_notice: {
+        Args: { p_code: string; p_job_id: string }
+        Returns: string
+      }
+      secondary_ai_publish_confirmed_label: {
+        Args: {
+          p_code: string
+          p_job_id: string
+          p_source_url: string
+          p_verified_sha256: string
+        }
+        Returns: string
+      }
+      secondary_ai_restricted_playback_key: {
+        Args: { p_user_id: string; p_video_id: string }
+        Returns: string
       }
       set_chat_typing: {
         Args: { _conversation_id: string; _typing: boolean }
@@ -4334,6 +5041,18 @@ export type Database = {
           likes_count: number
         }[]
       }
+      set_video_comment_creator_heart: {
+        Args: { _comment_id: string; _hearted: boolean }
+        Returns: boolean
+      }
+      set_video_comment_pin: {
+        Args: { _comment_id: string; _pinned: boolean }
+        Returns: boolean
+      }
+      set_video_comment_vote: {
+        Args: { _comment_id: string; _vote: string }
+        Returns: Json
+      }
       set_video_metric_goal: {
         Args: {
           _duration_minutes: number
@@ -4344,6 +5063,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      set_video_not_interested: {
+        Args: { _value?: boolean; _video_id: string }
+        Returns: boolean
+      }
       social_features_allowed: { Args: { _user_id: string }; Returns: boolean }
       social_likes_get: {
         Args: { _ids: string[]; _kind: string }
@@ -4353,6 +5076,11 @@ export type Database = {
           likes_count: number
         }[]
       }
+      social_pair_is_locked: {
+        Args: { a: string; b: string }
+        Returns: boolean
+      }
+      social_text_receipt: { Args: { _request_id: string }; Returns: Json }
       social_users_get: {
         Args: {
           _followers: boolean
@@ -4371,6 +5099,18 @@ export type Database = {
         }[]
       }
       start_conversation: { Args: { target_user_id: string }; Returns: string }
+      submit_social_text: {
+        Args: {
+          _attachment_type?: string
+          _attachment_url?: string
+          _content: string
+          _kind: string
+          _parent_id?: string
+          _request_id: string
+          _target_id: string
+        }
+        Returns: Json
+      }
       tick_video_auto_metrics: {
         Args: Record<PropertyKey, never>
         Returns: number
@@ -4412,6 +5152,57 @@ export type Database = {
           _user_id: string
         }
         Returns: undefined
+      }
+      video_copy_claim_jobs: {
+        Args: { p_limit?: number }
+        Returns: {
+          attempts: number
+          byte_length: number | null
+          checked_at: string | null
+          created_at: string
+          id: string
+          lease_until: string | null
+          next_attempt_at: string
+          object_key: string
+          object_version: string
+          sha256: string | null
+          status: string
+          video_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "video_copy_scan_jobs"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      video_copy_enqueue: {
+        Args: {
+          p_object_key: string
+          p_object_version: string
+          p_video_id: string
+        }
+        Returns: string
+      }
+      video_copy_find_matches: {
+        Args: { p_job_id: string }
+        Returns: {
+          matched_video_id: string
+          same_creator: boolean
+        }[]
+      }
+      video_copy_finish_job: {
+        Args: {
+          p_attempt: number
+          p_byte_length?: number
+          p_job_id: string
+          p_sha256?: string
+        }
+        Returns: boolean
+      }
+      video_copy_validate_job: {
+        Args: { p_attempt: number; p_job_id: string }
+        Returns: boolean
       }
       vip_ai_daily_limit: { Args: { _user_id: string }; Returns: number }
       vip_ai_plan_daily_limit: { Args: { _user_id: string }; Returns: number }
@@ -4487,6 +5278,11 @@ export type Database = {
         | "new_message"
         | "video_share"
         | "video_save"
+        | "video_safety_ai"
+        | "video_safety_sensitive"
+        | "video_safety_danger"
+        | "video_safety_age"
+        | "video_safety_review"
       seller_application_status:
         | "submitted"
         | "under_review"
@@ -4644,6 +5440,11 @@ export const Constants = {
         "new_message",
         "video_share",
         "video_save",
+        "video_safety_ai",
+        "video_safety_sensitive",
+        "video_safety_danger",
+        "video_safety_age",
+        "video_safety_review",
       ],
       seller_application_status: [
         "submitted",
