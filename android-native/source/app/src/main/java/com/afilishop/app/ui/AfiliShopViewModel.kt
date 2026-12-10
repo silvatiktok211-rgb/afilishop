@@ -1984,6 +1984,9 @@ class AfiliShopViewModel(
         return repository.adminGetVideoReviewDraft(videoId, sourceUrl).also { requireAdminVideoReviewer() }
     }
 
+    suspend fun viewerVideoWarnings(videoId: String, sourceUrl: String): Set<String> =
+        repository.viewerVideoWarnings(videoId, sourceUrl)
+
     suspend fun adminVideoAiCandidates(videoId: String): List<com.afilishop.app.data.AdminVideoAiCandidate> {
         requireAdminVideoReviewer()
         return repository.adminVideoAiCandidates(videoId).also { requireAdminVideoReviewer() }
