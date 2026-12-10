@@ -383,6 +383,9 @@ data class AdminReviewItem(
     val status: String = "pending",
     val candidate: AdminReviewCandidate? = null,
     val decision: String? = null,
+    val reviewerAssessment: String? = null,
+    val reviewerReason: String? = null,
+    val reviewedAt: String? = null,
     val isActive: Boolean = false,
     val moderationDisabled: Boolean = false,
 )
