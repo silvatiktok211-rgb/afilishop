@@ -1338,7 +1338,15 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         subscription = account.subscription,
                         isAdmin = account.isAdmin ?: (state.accountAccessUserId == userId && state.isAdmin),
                         effectiveTier = account.effectiveTier ?: if (state.accountAccessUserId == userId) state.effectiveTier else 0,
-                        accountAccessUserId = if (account.isAdmin != null && account.effectiveTier != null) userId else null,
+                        accountAccessUserId = when {
+                            account.isAdmin != null && account.effectiveTier != null -> userId
+                            // Keep a separately verified admin session if the unrelated
+                            // subscription/tier call failed. Never keep it after an explicit
+                            // role revocation or a different user's session.
+                            account.isAdmin != false && state.isAdmin &&
+                                state.accountAccessUserId == userId -> userId
+                            else -> null
+                        },
                         profile = account.profile,
                         favoriteIds = account.favoriteIds,
                         points = account.points,
