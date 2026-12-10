@@ -158,6 +158,12 @@ export async function handleSecondaryReview(request:Request,env:Env,makeDb:Gatew
       return response(200,true);
     }
     if(p.op==="claim"&&exact(p,["op"])){
+      // While in the one-publication pilot, do not start another queued publication.
+      // The dedicated worker is serialized by its workflow concurrency group.
+      if(pilot){
+        const pending=await readResult(client().from("secondary_ai_review_jobs").select("video_id,evidence_revision").eq("status","pending").limit(2).abortSignal(timeout()));
+        if(!Array.isArray(pending)||pending.length!==1||pending[0]?.video_id!==pilot.videoId||pending[0]?.evidence_revision!==pilot.videoId)return response(200,null);
+      }
       const rows=await rpc("claim_secondary_ai_review_job",{});
       if(!Array.isArray(rows)||rows.length>1)throw Error("invalid_claim");
       if(!rows.length)return response(200,null);
