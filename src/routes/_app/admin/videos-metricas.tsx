@@ -15,7 +15,6 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { VideoReviewQueue } from "@/components/admin/VideoReviewQueue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -305,8 +304,6 @@ function AdminVideoMetrics() {
           <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
         </Button>
       </div>
-
-      <VideoReviewQueue />
 
       <div className="flex items-center gap-2">
         <button
