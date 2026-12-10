@@ -426,11 +426,7 @@ fun AfiliShopApp(
                         onProfile = { navController.navigate("profile-edit") },
                         onSecurity = { navController.navigate("account-security") },
                         onLiveEntry = { navController.navigate("live-entry-settings") },
-                        onLives = { navController.navigate("lives") },
                         onNotifications = { navController.navigate("notifications") },
-                        onCommunity = { navController.navigate("community") },
-                        onFavorites = { navController.navigate("favorites") },
-                        onPoints = { navController.navigate("points") },
                         onAdmin = { navController.navigate("admin") },
                         onTerms = { navController.navigate("terms") },
                         onSignedOut = {
