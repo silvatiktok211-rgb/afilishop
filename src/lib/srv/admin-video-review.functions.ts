@@ -55,6 +55,7 @@ export type AdminVideoReviewRow = {
   decision: "approved" | "rejected" | "needs_more_info" | null;
   reviewedAt: string | null;
   aiOriginAssessment: "suspected_ai" | "no_indication" | "unknown" | null;
+  reviewerReason: string | null;
 };
 
 /** Advisory review queue; read-only. Never returns private secrets or raw inference frames. */
@@ -89,7 +90,7 @@ export const getAdminVideoReviewQueue = createServerFn({ method: "GET" })
     // videos can still be inspected, but action buttons remain disabled.
     const { data: reviews, error: reviewError } = await (admin as any)
       .from("admin_video_review_decisions")
-      .select("job_id,decision,ai_origin_assessment,reviewed_at")
+      .select("job_id,decision,ai_origin_assessment,reviewed_at,reason")
       .in("job_id", (jobs ?? []).map(j => j.id));
     if (reviewError && !["42P01", "PGRST205"].includes(reviewError.code ?? "")) {
       throw new Error("Não foi possível consultar as decisões anteriores.");
@@ -118,6 +119,7 @@ export const getAdminVideoReviewQueue = createServerFn({ method: "GET" })
         decision: review?.decision ?? null,
         reviewedAt: review?.reviewed_at ?? null,
         aiOriginAssessment: review?.ai_origin_assessment ?? null,
+        reviewerReason: review?.reason ?? null,
       };
     });
     return { rows, decisionsReady, truncated: (jobs ?? []).length === 100 };
