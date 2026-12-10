@@ -1,6 +1,6 @@
-name: Secondary AI review (controlled visual pilot)
+name: Secondary AI review (scheduled advisory moderation)
 
-# Schedule processes the single database-approved pilot only. Disabled unless explicitly enabled in the server-side control.
+# Server-side database control selects the pilot or all users. Remains fail-closed unless explicitly enabled.
 on:
   pull_request:
     branches: [main]
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: "check-env | test | check-gateway | run | pilot"
+        description: "check-env | test | check-gateway | run | pilot | auto"
         required: true
         default: check-env
 
@@ -73,7 +73,7 @@ jobs:
           SECONDARY_AI_WORKER_ENABLED: ${{ vars.SECONDARY_AI_WORKER_ENABLED }}
         run: node --experimental-strip-types scripts/secondary-ai-worker.ts run
       - name: Process database-approved visual pilot
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.command == 'pilot'))
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.command == 'pilot'
         env:
           SECONDARY_AI_RUNNER_SECRET: ${{ secrets.SECONDARY_AI_RUNNER_SECRET }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -81,3 +81,13 @@ jobs:
           SECONDARY_AI_R2_STORAGE_ORIGIN: ${{ secrets.SECONDARY_AI_R2_STORAGE_ORIGIN }}
           SECONDARY_AI_WORKER_ENABLED: 'true'
         run: node --experimental-strip-types scripts/secondary-ai-worker.ts pilot
+
+      - name: Automatically review eligible users' media
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.command == 'auto'))
+        env:
+          SECONDARY_AI_RUNNER_SECRET: ${{ secrets.SECONDARY_AI_RUNNER_SECRET }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SECONDARY_AI_R2_STORAGE_ORIGIN: ${{ secrets.SECONDARY_AI_R2_STORAGE_ORIGIN }}
+          SECONDARY_AI_WORKER_ENABLED: 'true'
+        run: node --experimental-strip-types scripts/secondary-ai-worker.ts auto
