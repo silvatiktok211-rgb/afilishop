@@ -106,6 +106,7 @@ fun AdminScreen(
     viewModel: AfiliShopViewModel,
     padding: PaddingValues,
     onBack: () -> Unit,
+    onVideoReview: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -368,6 +369,35 @@ fun AdminScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF171B21)),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        Text(
+                            "Central de Revisão de Vídeos",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "Assista aos vídeos em uma tela dedicada. A integração com os pareceres da IA é exibida somente quando o backend estiver disponível.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFB0B2B8),
+                        )
+                        Button(onClick = onVideoReview, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.VideoLibrary, null)
+                            Text("  Abrir Central de Revisão")
                         }
                     }
                 }
