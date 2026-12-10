@@ -382,6 +382,26 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         return labels.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
     }
 
+    // The server must authorize the administrator, bind the review to the current asset,
+    // enforce safety/age restrictions and audit the decision. Never write labels directly.
+    suspend fun adminSaveVideoReview(videoId: String, sourceUrl: String, expectedLabels: Set<String>,
+        labels: Set<String>, decision: String, note: String): Boolean {
+        val userId = session?.user?.id ?: error("Administrator required")
+        check(isAdmin(userId)) { "Administrator required" }
+        val allowed = setOf("ai_generated", "age_18", "dangerous_activity", "sensitive_conflict")
+        require(labels.all { it in allowed })
+        require(decision in setOf("classify", "approve", "deactivate"))
+        require(note.trim().length in 5..1000)
+        return socialRpc("admin_review_video_safety", JsonObject(mapOf(
+            "_video_id" to JsonPrimitive(videoId),
+            "_source_url" to JsonPrimitive(sourceUrl),
+            "_expected_labels" to JsonArray(expectedLabels.sorted().map { JsonPrimitive(it) }),
+            "_labels" to JsonArray(labels.sorted().map { JsonPrimitive(it) }),
+            "_decision" to JsonPrimitive(decision),
+            "_note" to JsonPrimitive(note.trim()),
+        )))
+    }
+
     suspend fun socialSafetyViolations(): List<SocialSafetyViolation> =
         socialRpc("admin_social_text_violations", JsonObject(mapOf("_limit" to JsonPrimitive(50))))
 
