@@ -84,6 +84,9 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.AlertDialog
 import com.afilishop.app.ui.components.AfiliButton as Button
 import com.afilishop.app.ui.components.AfiliCard as Card
@@ -1241,6 +1244,25 @@ private fun VideoFeedItem(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val viewerWarnings by produceState(
+        initialValue = emptySet<String>(),
+        key1 = video.id to video.videoUrl,
+        key2 = isActive to isAppForeground,
+    ) {
+        value = emptySet()
+        if (!isActive || !isAppForeground) return@produceState
+        while (true) {
+            try {
+                value = viewModel.viewerVideoWarnings(video.id, video.videoUrl)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed refresh must not clear an already received warning.
+                // No notice is not a verdict that the video is safe.
+            }
+            delay(60_000L)
+        }
+    }
     val followViewer = state.user?.id
     val followCreator = video.userId
     var followingCreator by remember(followViewer, followCreator) { mutableStateOf<Boolean?>(null) }
@@ -2037,6 +2059,12 @@ private fun VideoFeedItem(
                             )
                         }
 
+                        if (viewerWarnings.isNotEmpty()) {
+                            VideoViewerWarnings(
+                                codes = viewerWarnings,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
                         if (!video.caption.isNullOrBlank()) {
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -2232,6 +2260,11 @@ private fun VideoFeedItem(
                 }
             }
         }
+        // Safety notices remain visible when the viewer hides the ordinary feed controls.
+        if (cleanScreen && viewerWarnings.isNotEmpty()) {
+            VideoViewerWarnings(viewerWarnings, Modifier.align(Alignment.BottomStart)
+                .padding(start = 14.dp, end = 14.dp, bottom = 16.dp).widthIn(max = 320.dp))
+        }
         // Topmost, narrow hit area above the bottom navigation: seek gestures
         // never go through to the pause/like layer under the video.
         if (photoAlbum == null && isActive && isAppForeground && !playbackError && !cleanScreen) {
@@ -2240,6 +2273,53 @@ private fun VideoFeedItem(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                 onScrubbingChanged = { timelineScrubbing = it },
             )
+        }
+    }
+}
+
+/** Compact viewer-facing notices; a missing notice is never a safety verdict. */
+@Composable
+private fun VideoViewerWarnings(codes: Set<String>, modifier: Modifier = Modifier) {
+    val notices = listOf(
+        Triple("age_18", "18+", "Conteúdo para adultos"),
+        Triple("dangerous_activity", "!", "Atividade perigosa · Não tente repetir."),
+        Triple("sensitive_conflict", "!", "Conteúdo sensível · Pode conter violência."),
+        Triple("ai_generated", "IA", "Gerado por inteligência artificial"),
+        Triple("ai_suspected", "IA", "Possível conteúdo gerado por IA"),
+    ).filter { it.first in codes && (it.first != "ai_suspected" || "ai_generated" !in codes) }
+    if (notices.isEmpty()) return
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        notices.forEach { (code, symbol, message) ->
+            val background = when (code) {
+                "age_18" -> Color(0xFF9F2828)
+                "dangerous_activity" -> Color(0xFF9A5511)
+                "sensitive_conflict" -> Color(0xFF6D3545)
+                else -> Color(0xFF41454D)
+            }
+            Row(
+                modifier = Modifier.widthIn(max = 320.dp)
+                    .background(Color.Black.copy(alpha = 0.70f), RoundedCornerShape(7.dp))
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(Modifier.size(23.dp, 18.dp)
+                    .background(background, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+                    if (code == "age_18") {
+                        Text(symbol, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    } else {
+                        val icon = when (code) {
+                            "dangerous_activity" -> Icons.Default.Warning
+                            "sensitive_conflict" -> Icons.Default.Shield
+                            else -> Icons.Default.AutoAwesome
+                        }
+                        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    }
+                }
+                Text(message, modifier = Modifier.weight(1f, fill = false),
+                    color = Color.White, fontSize = 11.sp, lineHeight = 14.sp,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
