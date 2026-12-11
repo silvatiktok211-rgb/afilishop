@@ -64,6 +64,7 @@ internal fun VideoShareSheet(
     repostCount: Int? = null,
     onDismiss: () -> Unit, onLogin: () -> Unit, onShared: () -> Unit,
     onSave: () -> Unit, onNotInterested: () -> Unit, onReport: () -> Unit,
+    onPromote: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -298,6 +299,10 @@ internal fun VideoShareSheet(
                             }
                         }
                     }
+                }
+                if (isOwner && viewerId != null && viewerId == video.userId) {
+                    ShareOption(Icons.Default.RocketLaunch, "Impulsionar", tint = ShareOrange,
+                        enabled = !sending && !repostBusy, onClick = onPromote)
                 }
                 ShareOption(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                     if (saved) "Remover salvo" else "Favoritos", enabled = !sending && !savePending, onClick = onSave)
