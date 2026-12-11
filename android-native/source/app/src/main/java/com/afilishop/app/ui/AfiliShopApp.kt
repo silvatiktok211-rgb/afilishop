@@ -436,8 +436,8 @@ fun AfiliShopApp(
                 enterTransition = {
                     fadeIn(animationSpec = tween(220, easing = AppleEase)) +
                         slideInHorizontally(
-                            animationSpec = tween(360, easing = AppleEase),
-                            initialOffsetX = { fullWidth -> fullWidth / 10 },
+                            animationSpec = tween(240, easing = AppleEase),
+                            initialOffsetX = { fullWidth -> fullWidth / 16 },
                         )
                 },
                 exitTransition = {
@@ -450,8 +450,8 @@ fun AfiliShopApp(
                 popEnterTransition = {
                     fadeIn(animationSpec = tween(200, easing = AppleEase)) +
                         slideInHorizontally(
-                            animationSpec = tween(340, easing = AppleEase),
-                            initialOffsetX = { fullWidth -> -fullWidth / 10 },
+                            animationSpec = tween(230, easing = AppleEase),
+                            initialOffsetX = { fullWidth -> -fullWidth / 16 },
                         )
                 },
                 popExitTransition = {
