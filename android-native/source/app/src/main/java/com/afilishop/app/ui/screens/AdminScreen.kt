@@ -281,7 +281,7 @@ fun AdminScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { if (selectedAdminSection == "Presentes") selectedAdminSection = "Visão geral" else onBack() }) {
                         Icon(Icons.Default.ArrowBack, "Voltar", tint = Color.White)
                     }
                 },
@@ -308,6 +308,11 @@ fun AdminScreen(
                 "Acesso restrito à conta administradora autorizada.",
                 Modifier.padding(inner).padding(20.dp),
             )
+            return@Scaffold
+        }
+
+        if (selectedAdminSection == "Presentes") {
+            AdminGiftStudio(viewModel, Modifier.fillMaxSize().padding(inner), onBack = { selectedAdminSection = "Visão geral" })
             return@Scaffold
         }
 
@@ -1343,6 +1348,7 @@ private fun AdminSectionSelector(
         Triple("Análise de empresas", Icons.Default.Storefront, "commercial"),
         Triple("Monetização", Icons.Default.MonetizationOn, "money"),
         Triple("Banners", Icons.Default.Image, "banners"),
+        Triple("Presentes", Icons.Default.Image, "gifts"),
         Triple("Moderação", Icons.Default.VideoLibrary, "moderation"),
         Triple("Usuários", Icons.Default.People, "users"),
     )
