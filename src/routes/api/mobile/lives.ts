@@ -37,7 +37,12 @@ export const Route = createFileRoute("/api/mobile/lives")({
         const key = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
         if (!url || !key) return Response.json({ ok: false, error: "server_not_configured" }, { status: 503 });
 
-        const supabase = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+        // getUser(token) validates identity but does not establish a session for PostgREST.
+        // Forward the same validated caller JWT so profile and role RLS can see auth.uid().
+        const supabase = createClient(url, key, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: { headers: { Authorization: `Bearer ${accessToken}` } },
+        });
         const { data: userData, error: userError } = await supabase.auth.getUser(accessToken);
         if (userError || !userData.user) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
 
@@ -56,13 +61,24 @@ export const Route = createFileRoute("/api/mobile/lives")({
 
         try {
           if (payload.action === "start") {
-            const [{ data: role }, { data: profile }, { count }] = await Promise.all([
+            const [roleResult, profileResult] = await Promise.all([
               supabase.from("user_roles").select("role").eq("user_id", userId).eq("role", "admin").maybeSingle(),
               supabase.from("profiles").select("live_permission").eq("id", userId).maybeSingle(),
-              supabase.from("user_follows").select("*", { count: "exact", head: true }).eq("following_id", userId),
             ]);
-            if (role?.role !== "admin" && !profile?.live_permission && (count || 0) < MIN_FOLLOWERS) {
-              return Response.json({ ok: false, error: "live_permission_required" }, { status: 403 });
+            const manuallyAllowed = profileResult.data?.live_permission === true;
+            const adminAllowed = roleResult.data?.role === "admin";
+            if (!adminAllowed && !manuallyAllowed) {
+              if (roleResult.error || profileResult.error) {
+                return Response.json({ ok: false, error: "live_eligibility_unavailable" }, { status: 503 });
+              }
+              const { count, error: countError } = await supabase.from("user_follows")
+                .select("id", { count: "exact", head: true }).eq("following_id", userId);
+              if (countError || count == null) {
+                return Response.json({ ok: false, error: "live_eligibility_unavailable" }, { status: 503 });
+              }
+              if (count < MIN_FOLLOWERS) {
+                return Response.json({ ok: false, error: "live_permission_required" }, { status: 403 });
+              }
             }
 
             await supabaseAdmin.from("lives").delete().eq("host_id", userId);
