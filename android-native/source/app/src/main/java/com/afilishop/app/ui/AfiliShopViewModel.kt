@@ -192,6 +192,8 @@ class AfiliShopViewModel(
     private var mediaUploadJob: Job? = null
     private var mediaStatusJob: Job? = null
     private var activeModerationDraft: MediaUploadDraft? = null
+    private data class PendingVideoIndex(val owner: String, val url: String, val publicationId: String, val receipt: String)
+    private var pendingVideoIndex: PendingVideoIndex? = null
     private val submittedMediaDrafts = mutableSetOf<String>()
     private val attemptedPhotoPublications = mutableSetOf<String>()
     private var socialProfileLoadJob: Job? = null
@@ -3236,6 +3238,7 @@ class AfiliShopViewModel(
         val thumbnailUrl = _uiState.value.uploadedImageUrl
         val photoAlbum = PhotoAlbum.fromVideoUrl(videoUrl)
         val moderationDraft = activeModerationDraft
+        val thematicIndex = pendingVideoIndex?.takeIf { it.owner == userId && it.url == videoUrl }
         viewModelScope.launch {
             val request = SocialVideoInsert(
                 userId = userId,
@@ -3262,7 +3265,8 @@ class AfiliShopViewModel(
                 }
                 return@launch
             }
-            val ok = if (photoAlbum == null) repository.publishVideo(request) else {
+            val ok = if (photoAlbum == null) repository.publishVideo(request,
+                thematicIndex?.publicationId, thematicIndex?.receipt) else {
                 attemptedPhotoPublications += photoAlbum.storageDirectory
                 repository.publishPhotoAlbum(request)
             }
@@ -3276,8 +3280,11 @@ class AfiliShopViewModel(
                     uploadUrl = if (ok.getOrDefault(false)) null else it.uploadUrl,
                 )
             }
-            if (ok.getOrDefault(false)) refresh(showLoading = false, forceRefresh = true)
-            if (ok.getOrDefault(false)) loadSocialProfile(userId)
+            if (ok.getOrDefault(false)) {
+                if (pendingVideoIndex == thematicIndex) pendingVideoIndex = null
+                refresh(showLoading = false, forceRefresh = true)
+                loadSocialProfile(userId)
+            }
         }
         return true
     }
@@ -3330,6 +3337,10 @@ class AfiliShopViewModel(
     fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String, moderationText: String = "") {
         mediaUploadJob?.cancel()
         activeUploadTarget = bucket to path
+        val thematicVideo = mediaType == "video" && bucket == "videos"
+        if (thematicVideo) pendingVideoIndex = null
+        val uploadOwner = _uiState.value.user?.id
+        val publicationId = if (thematicVideo) UUID.randomUUID().toString() else null
         mediaUploadJob = viewModelScope.launch {
             val thisJob = coroutineContext[Job]
             _uiState.update {
@@ -3342,7 +3353,10 @@ class AfiliShopViewModel(
             }
             try {
                 mediaStatusJob?.cancel()
-                if (mediaType == "video" && bucket == "videos" && !mayUploadVideo(uri, moderationText)) return@launch
+                var indexReceipt: String? = null
+                if (thematicVideo && !mayUploadVideo(uri, moderationText, publicationId) { indexReceipt = it }) return@launch
+                ensureActive()
+                if (_uiState.value.user?.id != uploadOwner) return@launch
                 activeModerationDraft = if (mediaType == "video" && bucket == "videos") repository.beginModeratedMedia(0) else null
                 val draft = activeModerationDraft
                 val uploadBucket = if (draft != null) "r2-private-staging" else bucket
@@ -3362,6 +3376,10 @@ class AfiliShopViewModel(
                 }
                 val url = if (uploaded != null) draft?.videoUrl ?: uploaded else null
                 if (mediaUploadJob === thisJob) {
+                    if (thematicVideo && draft == null && url != null && uploadOwner != null &&
+                        publicationId != null && _uiState.value.user?.id == uploadOwner) {
+                        indexReceipt?.let { pendingVideoIndex = PendingVideoIndex(uploadOwner, url, publicationId, it) }
+                    }
                     _uiState.update {
                         it.copy(
                             isUploading = false,
@@ -3422,7 +3440,10 @@ class AfiliShopViewModel(
         }
     }
 
-    private suspend fun mayUploadVideo(uri: Uri, description: String): Boolean {
+    private suspend fun mayUploadVideo(
+        uri: Uri, description: String, publicationId: String? = null,
+        onReceipt: (String) -> Unit = {},
+    ): Boolean {
         val tier = try {
             repository.confirmedTier(_uiState.value.user?.id.orEmpty())
         } catch (cancelled: CancellationException) {
@@ -3434,9 +3455,12 @@ class AfiliShopViewModel(
         val message = if (tier < 2) {
             "Postar vídeos é exclusivo para assinantes VIP."
         } else {
-            val (allowed, reason) = repository.checkVideoBeforePublish(description, null, null, uri)
-            if (allowed) return true
-            reason.ifBlank { "Este vídeo viola as diretrizes da comunidade." }
+            val verdict = repository.checkVideoBeforePublish(description, null, null, uri, publicationId)
+            if (verdict.allowed) {
+                verdict.indexReceipt?.let(onReceipt)
+                return true
+            }
+            verdict.reason.ifBlank { "Este vídeo viola as diretrizes da comunidade." }
         }
         _uiState.update { it.copy(isUploading = false, publishMessage = message) }
         return false
@@ -3446,6 +3470,7 @@ class AfiliShopViewModel(
         val userId = _uiState.value.user?.id ?: return
         require(frames.size in 1..PhotoAlbum.MAX_PHOTOS)
         val orderedFrames = frames.toList()
+        pendingVideoIndex = null
         mediaUploadJob?.cancel()
         activeUploadTarget = null
         mediaUploadJob = viewModelScope.launch {
@@ -3531,6 +3556,7 @@ class AfiliShopViewModel(
     }
 
     fun removeDraftVideo() {
+        pendingVideoIndex = null
         mediaStatusJob?.cancel()
         activeModerationDraft?.let { draft ->
             activeModerationDraft = null
@@ -3580,6 +3606,7 @@ class AfiliShopViewModel(
     }
 
     fun signOut() {
+        pendingVideoIndex = null
         engagementWorker?.cancel()
         pendingEngagement.clear()
         ageRefreshJob?.cancel()
