@@ -2007,12 +2007,43 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         catch (_: Exception) { /* The persisted queue and scheduler retry without the app. */ }
     }
 
-    suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching {
+    suspend fun publishVideo(
+        request: SocialVideoInsert,
+        thematicPublicationId: String? = null,
+        thematicReceipt: String? = null,
+    ): Result<Boolean> = runCatching {
         require(!publicationCategoryRequired(request.productId, request.productExternalUrl) || !request.categoryId.isNullOrBlank()) {
             "Escolha uma categoria para o produto."
         }
-        val published = postTable("social_videos", request)
-        if (published) publicContentCache.invalidateVideos()
+        val canIndex = thematicPublicationId != null && !thematicReceipt.isNullOrBlank() &&
+            session?.user?.id == request.userId
+        val published = if (canIndex) {
+            val fields = wireJson.encodeToJsonElement(request) as JsonObject
+            val payload = JsonObject(fields + ("id" to JsonPrimitive(requireNotNull(thematicPublicationId))))
+            postTable("social_videos", payload)
+        } else postTable("social_videos", request)
+        if (published) {
+            publicContentCache.invalidateVideos()
+            if (canIndex) {
+                // Optional search enrichment must not make a successful post appear failed.
+                try {
+                    val token = session?.takeIf { it.user.id == request.userId }?.accessToken
+                    if (token != null) {
+                        client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-check") {
+                            bearerAuth(token)
+                            header("Content-Type", "application/json")
+                            setBody(JsonObject(mapOf(
+                                "action" to JsonPrimitive("index"),
+                                "videoId" to JsonPrimitive(requireNotNull(thematicPublicationId)),
+                                "receipt" to JsonPrimitive(requireNotNull(thematicReceipt)),
+                            )))
+                            timeout { requestTimeoutMillis = 20_000 }
+                        }
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { /* Existing pending index maintenance can recover saved topics. */ }
+            }
+        }
         published
     }
 
@@ -3059,35 +3090,45 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         )
     }
 
+    data class VideoPublicationCheck(val allowed: Boolean, val reason: String, val indexReceipt: String? = null)
+
     /** Safety check before upload/publish. Three frames catch violations outside the opening. */
     suspend fun checkVideoBeforePublish(
         text: String,
         videoUrl: String?,
         thumbnailUrl: String?,
         localVideoUri: Uri? = null,
-    ): Pair<Boolean, String> {
-        val token = session?.accessToken ?: return true to ""
+        publicationId: String? = null,
+    ): VideoPublicationCheck {
+        val token = session?.accessToken ?: return VideoPublicationCheck(true, "")
         return runCatching {
             val images = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 captureFrameDataUrls(videoUrl, thumbnailUrl, localVideoUri)
             }
-            val payload = JsonObject(mapOf(
-                "text" to JsonPrimitive(text.take(5000)),
-                "images" to JsonArray(images.map(::JsonPrimitive)),
-            ))
+            val payload = JsonObject(buildMap {
+                put("text", JsonPrimitive(text.take(5000)))
+                put("images", JsonArray(images.map(::JsonPrimitive)))
+                publicationId?.let { put("publicationId", JsonPrimitive(it)) }
+            })
             val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-check") {
                 bearerAuth(token)
                 header("Content-Type", "application/json")
                 setBody(payload)
                 timeout { requestTimeoutMillis = 45_000 }
             }
-            if (response.status.value !in 200..299) return@runCatching true to ""
+            if (response.status.value !in 200..299) return@runCatching VideoPublicationCheck(true, "")
             val body = Json.parseToJsonElement(response.bodyAsText()) as JsonObject
             val allowed = (body["allowed"] as? JsonPrimitive)?.booleanOrNull ?: true
             val reason = (body["reason"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             val message = (body["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            allowed to reason.ifBlank { message }
-        }.getOrElse { true to "" }
+            val checked = (body["checked"] as? JsonPrimitive)?.booleanOrNull == true
+            val receipt = (body["indexReceipt"] as? JsonPrimitive)?.contentOrNull
+                ?.takeIf { allowed && checked && it.isNotBlank() && it.length <= 4096 }
+            VideoPublicationCheck(allowed, reason.ifBlank { message }, receipt)
+        }.getOrElse {
+            if (it is CancellationException) throw it
+            VideoPublicationCheck(true, "")
+        }
     }
 
     private fun captureFrameDataUrls(videoUrl: String?, thumbnailUrl: String?, localVideoUri: Uri?): List<String> {
