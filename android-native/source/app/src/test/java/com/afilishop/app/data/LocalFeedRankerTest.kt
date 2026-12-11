@@ -23,6 +23,29 @@ class LocalFeedRankerTest {
         rank.recordWatch(item, 0.05, false, true, 500, 10_000)
     }
 
+    @Test fun playbackHistorySurvivesRestartAndPrioritizesUnseenThenOldest() {
+        val store = Store()
+        val first = engine(store)
+        first.rememberPlayback("a")
+        now += 1000
+        first.rememberPlayback("b")
+        val restored = engine(store)
+        assertEquals(listOf("new", "a", "b"),
+            preferFreshPlayback(listOf("b", "a", "new", "b"), restored.playbackRecency()) { it })
+        assertTrue(restored.memory.events.isEmpty())
+        assertEquals(0, restored.memory.exposures)
+        now += 31 * LocalFeedRanker.DAY_MS
+        assertTrue(restored.playbackRecency().isEmpty())
+    }
+
+    @Test fun playbackHistoryRetainsLegacyRecentIdsOnUpgrade() {
+        val rank = engine()
+        rank.expose(video("old", "casa"))
+        rank.expose(video("last", "tech"))
+        assertEquals(listOf("fresh", "old", "last"),
+            preferFreshPlayback(listOf("last", "old", "fresh"), rank.playbackRecency()) { it })
+    }
+
     @Test fun recentInterestNeedsDistinctVideosAndExpiresWithoutChangingLongTermMemory() {
         val rank = engine()
         val a = video("a", "futebol")
