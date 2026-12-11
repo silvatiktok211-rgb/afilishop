@@ -41,7 +41,6 @@ import com.afilishop.app.data.VideoMembershipException
 import com.afilishop.app.data.BackendFailure
 import coil3.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
-import com.afilishop.app.data.conversationAccess
 import com.afilishop.app.model.SocialUser
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
@@ -68,6 +67,8 @@ internal fun VideoShareSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val repository = remember(context.applicationContext) { CommunityRepository(context.applicationContext) }
     DisposableEffect(repository) { onDispose { repository.close() } }
     val link = "${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v=${Uri.encode(video.id)}"
@@ -120,7 +121,7 @@ internal fun VideoShareSheet(
     val maxPanelHeight = (LocalConfiguration.current.screenHeightDp * .60f).dp
     ModalBottomSheet(
         onDismissRequest = { if (!sending && !repostBusy) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         containerColor = ShareBg, contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
@@ -217,35 +218,19 @@ internal fun VideoShareSheet(
                     Button(enabled = !sending, colors = ButtonDefaults.buttonColors(containerColor = ShareOrange),
                         onClick = {
                             if (viewerId == null || !viewModel.requestAgeVerification("compartilhar vídeos")) return@Button
-                            val recipients = selected.toMap()
                             val message = listOf(note.trim(), link).filter { it.isNotBlank() }.joinToString("\n")
-                            sending = true; notice = null
+                            if (sending) return@Button
+                            val accepted = viewModel.sendVideoToFriends(context, viewerId, video,
+                                selected.keys.toList(), message, onShared)
+                            if (!accepted) {
+                                notice = "Envio indisponível ou já em andamento."
+                                return@Button
+                            }
+                            sending = true
+                            keyboard?.hide()
                             scope.launch {
-                                var sent = 0
-                                try {
-                                    for ((id, _) in recipients) {
-                                        if (viewModel.uiState.value.user?.id != viewerId) break
-                                        try {
-                                            check(viewModel.feedFollowingStatus(viewerId, id))
-                                            val conversationId = repository.startConversation(id).getOrThrow()
-                                            val conversation = repository.loadConversation(conversationId, reportFailure = true)
-                                                ?: error("Conversa indisponível")
-                                            check(conversation.otherUserId(viewerId) == id)
-                                            val messages = repository.loadMessages(conversationId, reportFailure = true)
-                                            check(conversationAccess(viewerId, conversation.status, conversation.requestedBy,
-                                                messages.any { it.senderId == viewerId }, false, conversation.moderationLocked).canSend)
-                                            check(viewModel.uiState.value.user?.id == viewerId)
-                                            repository.sendMessage(conversationId, message).getOrThrow()
-                                            selected = selected - id
-                                            sent++
-                                            onShared()
-                                        } catch (cancelled: CancellationException) { throw cancelled }
-                                        catch (_: Exception) { /* Failed recipients remain selected; never silently claim success. */ }
-                                    }
-                                    notice = if (sent == recipients.size) "Enviado para $sent pessoa(s)."
-                                        else "$sent enviado(s). Os demais não puderam receber. Confira as solicitações de conversa."
-                                    if (sent == recipients.size) onDismiss()
-                                } finally { sending = false }
+                                try { sheetState.hide() }
+                                finally { onDismiss() }
                             }
                         }) { Text(if (sending) "Enviando…" else "Enviar (${selected.size})", fontSize = 12.sp) }
                 }
