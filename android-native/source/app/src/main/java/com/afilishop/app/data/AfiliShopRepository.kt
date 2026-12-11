@@ -2027,7 +2027,7 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
             if (canIndex) {
                 // Optional search enrichment must not make a successful post appear failed.
                 try {
-                    val token = session?.takeIf { it.user.id == request.userId }?.accessToken
+                    val token = session?.takeIf { it.user?.id == request.userId }?.accessToken
                     if (token != null) {
                         client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-check") {
                             bearerAuth(token)
