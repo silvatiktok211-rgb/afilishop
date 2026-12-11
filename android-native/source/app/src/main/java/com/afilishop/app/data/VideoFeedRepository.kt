@@ -307,17 +307,7 @@ class VideoFeedRepository(context: Context) {
         if (sessionFailure) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         // AI is a fallback for sparse lexical results, never a requirement for ordinary queries.
         if (includeSemantic && combined.videos.size < 6) {
-            launchSearch(5_000) {
-            val response = searchRequest(viewer) { token ->
-                client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-search") {
-                    bearerAuth(token)
-                    contentType(ContentType.Application.Json)
-                    setBody(buildJsonObject { put("query", normalized) })
-                }
-            }
-            if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
-            decodeVideoTopicResponse(response.bodyAsText())
-        }
+            launchSearch(5_000) { searchSemanticTopics(normalized) }
             val extra = outcomes.receive()
             if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
             extra.onSuccess { part ->
@@ -337,6 +327,24 @@ class VideoFeedRepository(context: Context) {
         } ?: combined
         if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         hydrated
+    }
+
+    /** Enrich an already loaded lexical result without repeating its database lookups. */
+    suspend fun searchSemanticTopics(query: String): VideoTopicSearchResult {
+        val viewer = searchSession.read()?.user?.id ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+        val normalized = query.trim().take(120)
+        if (videoTopicTerms(normalized).isEmpty()) throw VideoSearchFailure(VideoSearchFailureKind.INVALID_QUERY)
+        return withTimeoutOrNull(5_000) {
+            val response = searchRequest(viewer) { token ->
+                client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-search") {
+                    bearerAuth(token)
+                    contentType(ContentType.Application.Json)
+                    setBody(buildJsonObject { put("query", normalized) })
+                }
+            }
+            if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
+            decodeVideoTopicResponse(response.bodyAsText())
+        } ?: throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
     }
 
     /** Optional indexed prefix RPC. Older deployments retain exact topic matching. */
