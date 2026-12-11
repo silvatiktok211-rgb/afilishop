@@ -1638,13 +1638,15 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         },
     )
 
-    suspend fun beginVideoView(videoId: String, impressionId: String): QualifiedVideoViewStart? {
-        if (!configured || videoId.isBlank() || impressionId.isBlank()) return null
+    suspend fun beginVideoView(videoId: String, impressionId: String, expectedViewerId: String? = session?.user?.id): QualifiedVideoViewStart? {
+        if (expectedViewerId == null || session?.user?.id != expectedViewerId ||
+            !configured || videoId.isBlank() || impressionId.isBlank()) return null
         return qualifiedVideoViews.begin(videoId, impressionId)
     }
 
-    suspend fun recordVideoView(videoId: String, impressionId: String, watchedMs: Long): QualifiedVideoViewReceipt? {
-        if (!configured || videoId.isBlank() || impressionId.isBlank()) return null
+    suspend fun recordVideoView(videoId: String, impressionId: String, watchedMs: Long, expectedViewerId: String? = session?.user?.id): QualifiedVideoViewReceipt? {
+        if (expectedViewerId == null || session?.user?.id != expectedViewerId ||
+            !configured || videoId.isBlank() || impressionId.isBlank()) return null
         // No INSERT or legacy RPC fallback: missing server validation is not a view.
         return qualifiedVideoViews.confirm(videoId, impressionId, watchedMs)
     }
