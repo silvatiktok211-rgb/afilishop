@@ -10,6 +10,12 @@ import com.afilishop.app.model.descriptionTopicSignals
 internal fun hasReducedRecommendationReach(codes: Set<String>?): Boolean =
     codes?.any { it == "age_18" || it == "dangerous_activity" || it == "sensitive_conflict" } == true
 
+/** Bounded metadata; visual topics supplement captions, not moderation or access rules. */
+internal fun feedVisualTopics(raw: List<String>): List<String> =
+    raw.asSequence().take(32).map { it.trim().lowercase(java.util.Locale.ROOT) }
+        .filter { it.isNotBlank() && it.length <= 40 }
+        .distinct().take(8).toList()
+
 /** Android adapter. Catalog fetching stays separate; ranking never calls a server/model. */
 class VideoRecommendationEngine(context: Context, viewerId: String?) {
     private val key = viewerId?.takeIf(String::isNotBlank) ?: "guest"
@@ -44,14 +50,15 @@ class VideoRecommendationEngine(context: Context, viewerId: String?) {
 
     private fun candidate(video: SocialVideo): FeedCandidate {
         val text = listOfNotNull(video.caption, video.productTitle, video.product?.title).joinToString(" ")
-        val topics = descriptionTopicSignals(text)
+        val visualTopics = feedVisualTopics(video.aiTopics)
+        val topics = (visualTopics + descriptionTopicSignals(text)).distinct()
         val keywords = descriptionKeywordSignals(text)
         val category = video.product?.categoryId ?: video.categoryId ?: topics.firstOrNull()?.let { "topic:$it" }
             ?: keywords.firstOrNull()?.let { "assunto:$it" } ?: "sem-categoria"
         return FeedCandidate(
             id = video.id, category = category,
             categoryLabel = categoryNames[category] ?: topics.firstOrNull() ?: keywords.firstOrNull() ?: "esse assunto",
-            tags = (keywords + descriptionPhraseSignals(video.caption.orEmpty())).distinct().take(64),
+            tags = (visualTopics + keywords + descriptionPhraseSignals(video.caption.orEmpty())).distinct().take(64),
             brand = video.product?.brand?.takeIf(String::isNotBlank),
             price = (video.productPrice ?: video.product?.price)?.takeIf { it.isFinite() && it > 0 },
             views = video.viewsCount.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
