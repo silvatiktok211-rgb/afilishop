@@ -1042,18 +1042,41 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "upload"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!socialFeaturesAllowedForCurrentBuild) {
-                        LaunchedEffect("upload-age-required", state.ageAccessStatus) {
-                            viewModel.requestAgeVerification("publicar conteúdo")
-                        }
-                    } else if (!hasVipFeatureAccess) {
-                        LaunchedEffect("upload-vip-required") {
-                            navController.navigate("vip") {
-                                popUpTo("upload") { inclusive = true }
-                                launchSingleTop = true
-                            }
-                        }
                     } else {
+                        val publishingUserId = requireNotNull(state.user).id
+                        var publishingTier by remember(publishingUserId) { mutableStateOf<Int?>(null) }
+                        var publishingCheckFailed by remember(publishingUserId) { mutableStateOf(false) }
+                        var publishingRetry by remember(publishingUserId) { mutableStateOf(0) }
+                        LaunchedEffect(publishingUserId, publishingRetry) {
+                            publishingCheckFailed = false
+                            publishingTier = viewModel.confirmedPublishingTier(publishingUserId)
+                            publishingCheckFailed = publishingTier == null
+                        }
+                        if (state.ageCheckState == com.afilishop.app.model.AgeCheckState.CHECKING &&
+                            !state.ageAccessCheckFailed && !socialFeaturesAllowedForCurrentBuild) {
+                            // A passive login-time lookup is not a request for identity verification.
+                            LaunchedEffect(publishingUserId) { viewModel.refreshAgeAssurance() }
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        } else if (!socialFeaturesAllowedForCurrentBuild) {
+                            LaunchedEffect(publishingUserId, state.ageAccessStatus, state.ageCheckState) {
+                                viewModel.requestAgeVerification("publicar conteúdo")
+                            }
+                        } else if (publishingTier == null) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                if (publishingCheckFailed) {
+                                    TextButton(onClick = { publishingRetry++ }) { Text("Não foi possível confirmar seu acesso. Tentar novamente") }
+                                } else CircularProgressIndicator()
+                            }
+                        } else if ((publishingTier ?: 0) < 2) {
+                            LaunchedEffect(publishingUserId, publishingTier) {
+                                navController.navigate("vip") {
+                                    popUpTo("upload") { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
+                        } else {
                         UploadScreen(
                             viewModel = viewModel,
                             padding = padding,
@@ -1073,6 +1096,7 @@ fun AfiliShopApp(
                             },
                             onTerms = { navController.navigate("terms") },
                         )
+                        }
                     }
                 }
                 composable("login") {
@@ -1114,7 +1138,10 @@ fun AfiliShopApp(
         val passiveInboxLookup = currentRoute == "community" &&
             state.ageCheckState == com.afilishop.app.model.AgeCheckState.CHECKING &&
             (state.ageAccessCheckFailed || state.ageGateMessage.isNullOrBlank())
-        val shouldShowCheckingAge = !passiveInboxLookup && shouldPresentAgeGate(
+        val passivePublishLookup = currentRoute == "upload" &&
+            state.ageCheckState == com.afilishop.app.model.AgeCheckState.CHECKING &&
+            !state.ageAccessCheckFailed && state.ageGateMessage.isNullOrBlank()
+        val shouldShowCheckingAge = !passiveInboxLookup && !passivePublishLookup && shouldPresentAgeGate(
             state = state.ageCheckState,
             gateRequired = ageGateRequired,
             wasVisible = ageGateWasVisible,
