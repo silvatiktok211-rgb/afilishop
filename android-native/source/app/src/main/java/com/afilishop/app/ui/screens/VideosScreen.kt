@@ -334,9 +334,11 @@ fun VideoSearchScreen(
         loading = true
         error = null
         try {
-            val found = repository.searchVideoTopics(submitted)
-            result = found
             gridState.scrollToItem(0)
+            val found = repository.searchVideoTopics(submitted) { partial ->
+                if (partial.videos.isNotEmpty() || partial.creators.isNotEmpty()) result = partial
+            }
+            result = found
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -494,7 +496,7 @@ fun VideoSearchScreen(
                 }
             }
             when {
-                loading -> SearchLoadingPanel(query = submitted)
+                loading && currentResult == null -> SearchLoadingPanel(query = submitted)
                 error != null -> SearchEmptyPanel(
                     query = submitted,
                     reason = error ?: SearchEmptyReason.SERVER,
@@ -502,6 +504,11 @@ fun VideoSearchScreen(
                     onEdit = { editing = true; focusRequester.requestFocus(); keyboard?.show() },
                     onLogin = onLogin,
                 )
+                loading && currentResult != null && when (selectedTab) {
+                    1 -> currentResult.videos.isEmpty()
+                    2 -> currentResult.creators.isEmpty()
+                    else -> false
+                } -> SearchLoadingPanel(query = submitted)
                 currentResult != null && when (selectedTab) {
                     1 -> currentResult.videos.isEmpty()
                     2 -> currentResult.creators.isEmpty()
@@ -529,7 +536,10 @@ fun VideoSearchScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (!currentResult.semantic) item(span = { GridItemSpan(maxLineSpan) }) {
+                    if (loading) item(span = { GridItemSpan(maxLineSpan) }) {
+                        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth(), color = accent)
+                    }
+                    if (!currentResult.semantic && !loading) item(span = { GridItemSpan(maxLineSpan) }) {
                         Text("Resultados por palavras", color = foreground.copy(alpha = .6f), style = MaterialTheme.typography.labelSmall)
                     }
                     if (selectedTab != 1 && currentResult.creators.isNotEmpty()) {
@@ -556,7 +566,7 @@ fun VideoSearchScreen(
                         gridItems(currentResult.videos, key = { it.id }) { video ->
                             Column(Modifier.fillMaxWidth().clickable { selectedVideoId = video.id }) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(6.dp)).background(Color.Black)) {
-                                    AsyncImage(model = video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: video.coverUrl?.takeIf { it.isNotBlank() } ?: video.videoUrl, contentDescription = video.caption ?: "Vídeo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                    AsyncImage(model = video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: video.coverUrl?.takeIf { it.isNotBlank() }, contentDescription = video.caption ?: "Vídeo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     Row(Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = .5f)).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
                                         Text(formatVideoViews(video.viewsCount), color = Color.White, style = MaterialTheme.typography.labelSmall)
