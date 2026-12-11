@@ -1040,6 +1040,7 @@ private fun VideoFeedContent(
                     }
                 },
                 onEngagedWatch = {
+                    if (state.user != null) {
                     // Keep quality/recommendation separate from the public view counter.
                     // Six seconds (or full playback for shorter videos) is a stronger watch signal.
                     video.promotionCampaignId?.let { campaignId ->
@@ -1054,6 +1055,7 @@ private fun VideoFeedContent(
                             }.getOrNull()
                             if (reward?.credited == true) viewModel.loadPoints()
                         }
+                    }
                     }
                 },
                 onWatchQuality = { completionRate, completed, replayCount, quickSkip, watchedMs, durationMs ->
@@ -1404,18 +1406,20 @@ private fun VideoFeedItem(
             showProductCard = true
         }
     }
-    var nextImpressionId by rememberSaveable(video.id) {
+    var nextImpressionId by rememberSaveable(video.id, state.user?.id) {
         mutableStateOf(UUID.randomUUID().toString())
     }
-    var impression by remember(video.id) { mutableStateOf<VideoPlaybackImpression?>(null) }
+    var impression by remember(video.id, state.user?.id) { mutableStateOf<VideoPlaybackImpression?>(null) }
     val currentViewerId by rememberUpdatedState(state.user?.id)
-    var priorMeaningfulImpressions by remember(video.id) { mutableIntStateOf(0) }
+    var priorMeaningfulImpressions by remember(video.id, state.user?.id) { mutableIntStateOf(0) }
 
     fun updateQualifiedView(playing: Boolean = player.isPlaying) {
         if (photoAlbum != null) return
         val active = impression ?: return
+        val viewer = active.viewerId ?: return
+        if (viewer != currentViewerId) return
         if (active.qualifiedView.update(SystemClock.elapsedRealtime(), playing, currentIsForeground, currentIsActive)) {
-            viewModel.recordVideoView(video.id, active.id, active.qualifiedView.playedMs)
+            viewModel.recordVideoView(video.id, active.id, active.qualifiedView.playedMs, viewer)
         }
     }
 
@@ -1497,8 +1501,8 @@ private fun VideoFeedItem(
 
     // One impression is created only when this page actually becomes active.
     // Returning later creates a new UUID; automatic replay keeps the same UUID.
-    LaunchedEffect(video.id, isActive) {
-        if (isActive) {
+    LaunchedEffect(video.id, isActive, state.user?.id) {
+        if (isActive && currentViewerId != null) {
             if (impression == null) {
                 impression = VideoPlaybackImpression(
                     id = nextImpressionId,
@@ -1527,7 +1531,9 @@ private fun VideoFeedItem(
                 activeImpression.hadRealPlayback = true
                 currentOnLocalPlayback(0L, player.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L)
                 updateQualifiedView()
-                viewModel.beginVideoView(video.id, activeImpression.id)
+                activeImpression.viewerId?.takeIf { it == currentViewerId }?.let { viewer ->
+                    viewModel.beginVideoView(video.id, activeImpression.id, viewer)
+                }
                 if (activeImpression.returnReplayPending && !activeImpression.replaySignaled) {
                     activeImpression.replaySignaled = true
                     currentOnReplaySignal()
@@ -1716,7 +1722,7 @@ private fun VideoFeedItem(
             },
             onNotInterested = {
                 showActions = false
-                onNotInterested()
+                if (state.user == null) onRequireLogin() else onNotInterested()
             },
             onReport = {
                 showActions = false
@@ -1758,7 +1764,7 @@ private fun VideoFeedItem(
         )
     }
 
-    fun shareVideo() { showShareSheet = true }
+    fun shareVideo() { if (state.user == null) onRequireLogin() else showShareSheet = true }
 
     if (showShareSheet) {
         VideoShareSheet(
@@ -1844,7 +1850,8 @@ private fun VideoFeedItem(
             canPan = { mediaZoom.scale > 1.01f },
             onTap = { paused = !paused; showTapFeedback = true },
             onDoubleTap = {
-                if (state.user != null) {
+                if (state.user == null) onRequireLogin()
+                else {
                     if (!socialInteractionAllowed(state.ageAccessStatus.socialFeaturesAllowed, state.isAdmin, BuildConfig.INTERNAL_ADMIN_PREVIEW)) {
                         viewModel.requestAgeVerification("curtir vídeos")
                     } else {
@@ -2200,11 +2207,12 @@ private fun VideoFeedItem(
                         userId = video.userId,
                         avatarUrl = video.profile?.avatarUrl,
                         canOpenProfile = !video.userId.isNullOrBlank(),
-                        showFollow = isActive && followViewer != null && !followCreator.isNullOrBlank() &&
-                            followViewer != followCreator && followingCreator == false,
+                        showFollow = isActive && !followCreator.isNullOrBlank() &&
+                            followViewer != followCreator && (followViewer == null || followingCreator == false),
                         followPending = followingPending,
                         onFollow = {
-                            if (followViewer != null && followCreator != null && followViewer != followCreator &&
+                            if (followViewer == null) onRequireLogin()
+                            else if (followCreator != null && followViewer != followCreator &&
                                 followingCreator == false && !followingPending) {
                                 followingPending = true
                                 followScope.launch {
@@ -2220,8 +2228,8 @@ private fun VideoFeedItem(
                         },
                         liked = liked,
                         saved = saved,
-                        likePending = likePending || state.user == null,
-                        savePending = savePending || state.user == null,
+                        likePending = likePending,
+                        savePending = savePending,
                         likes = likes,
                         comments = comments,
                         shares = shares,
@@ -2230,17 +2238,19 @@ private fun VideoFeedItem(
                         soundTitle = soundLabel,
                         onProfile = onProfile,
                         onLike = {
-                            if (state.user != null && !likePending) {
+                            if (state.user == null) onRequireLogin()
+                            else if (!likePending) {
                                 viewModel.toggleVideoLike(video.id, video) { confirmed ->
                                     onLikeSignal(confirmed)
                                 }
                             }
                         },
-                        onComments = onComments,
+                        onComments = { if (state.user == null) onRequireLogin() else onComments() },
                         onMore = { showActions = true },
                         onShare = ::shareVideo,
                         onSave = {
-                            if (state.user != null && !savePending) {
+                            if (state.user == null) onRequireLogin()
+                            else if (!savePending) {
                                 viewModel.toggleVideoSave(video.id, video) { confirmed ->
                                     onSaveSignal(confirmed)
                                 }
