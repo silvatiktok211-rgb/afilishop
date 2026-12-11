@@ -2721,6 +2721,80 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         }
     }
 
+    /**
+     * Publishes an already rendered gift. The editor never silently publishes
+     * unrendered mask, trim, colour or positioning changes. Storage and catalog
+     * writes use the current user's JWT and existing admin RLS, not service keys.
+     */
+    suspend fun publishStudioGift(
+        name: String, points: Int, order: Int,
+        cover: Uri, imageType: String, video: Uri, videoType: String,
+    ): String = withContext(Dispatchers.IO) {
+        val owner = session?.user?.id ?: error("Sessão expirada.")
+        check(isAdmin(owner)) { "Acesso administrativo não confirmado." }
+        require(name.isNotBlank() && name.length <= 60 && points in 1..1_000_000 && order in 0..9999) {
+            "Nome, pontos ou ordem inválidos."
+        }
+        val imageExt = when (imageType) {
+            "image/png" -> "png"
+            "image/jpeg" -> "jpg"
+            "image/webp" -> "webp"
+            else -> error("Selecione uma capa PNG, JPEG ou WebP.")
+        }
+        val videoExt = when (videoType) {
+            "video/mp4" -> "mp4"
+            "video/webm" -> "webm"
+            else -> error("Selecione um vídeo MP4 ou WebM.")
+        }
+        require((mediaLength(cover) ?: 0L) in 1L..(5L * 1024 * 1024)) { "A capa deve ter até 5 MB." }
+        require((mediaLength(video) ?: 0L) in 1L..(25L * 1024 * 1024)) { "O vídeo deve ter até 25 MB." }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        appContext.contentResolver.openInputStream(cover)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        require(bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) { "Capa inválida ou maior que 4096 px." }
+        val retriever = android.media.MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(appContext, video)
+            val duration = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            val width = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+            val height = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+            require(duration != null && duration in 1L..10_500L && width != null && width > 0 && height != null && height > 0) {
+                "Vídeo inválido ou acima de 10,5 segundos."
+            }
+        } finally {
+            retriever.release()
+        }
+        val giftId = UUID.randomUUID().toString()
+        val imagePath = "gift_img_$giftId.$imageExt"
+        val videoPath = "gift_$giftId.$videoExt"
+        val coverUrl = uploadObject("gifts", imagePath, cover, imageType)
+            ?: error("Não foi possível enviar a capa. Confira o acesso ao armazenamento de presentes.")
+        check(session?.user?.id == owner && isAdmin(owner)) { "Sessão administrativa alterada. Publicação cancelada." }
+        val videoUrl = uploadObject("gifts", videoPath, video, videoType)
+            ?: error("Não foi possível enviar o vídeo. A capa enviada pode precisar de limpeza administrativa.")
+        check(session?.user?.id == owner && isAdmin(owner)) { "Sessão administrativa alterada. Publicação cancelada." }
+        val payload = JsonObject(mapOf(
+            "id" to JsonPrimitive(giftId),
+            "name" to JsonPrimitive(name),
+            "image_url" to JsonPrimitive(coverUrl),
+            "video_url" to JsonPrimitive(videoUrl),
+            "cost_points" to JsonPrimitive(points),
+            "sort_order" to JsonPrimitive(order),
+            "is_active" to JsonPrimitive(true),
+        ))
+        check(postTable("live_gifts", payload)) {
+            "O servidor não autorizou o cadastro. Confira o catálogo e as permissões administrativas antes de repetir."
+        }
+        val saved = getTable<LiveGift>("live_gifts", mapOf(
+            "select" to "id,name,emoji,image_url,video_url,cost_points,is_active",
+            "id" to "eq.$giftId", "limit" to "1",
+        )).firstOrNull()
+        check(saved?.id == giftId && saved.name == name && saved.costPoints == points &&
+            saved.imageUrl == coverUrl && saved.videoUrl == videoUrl && saved.isActive) {
+            "Cadastro enviado, mas ainda não confirmado. Confira o catálogo antes de repetir."
+        }
+        giftId
+    }
+
     suspend fun adminAction(request: AdminActionRequest): Result<Boolean> = runCatching {
         if (!adminActionDirect(request)) {
             error("Ação administrativa rejeitada pelo Supabase.")
