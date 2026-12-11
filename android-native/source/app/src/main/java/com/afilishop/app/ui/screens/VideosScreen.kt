@@ -292,7 +292,10 @@ fun VideoSearchScreen(
     var loading by remember(accountId) { mutableStateOf(false) }
     var error by remember(accountId) { mutableStateOf<SearchEmptyReason?>(null) }
     var editing by rememberSaveable(accountId) { mutableStateOf(true) }
-    val gridState = key(accountId, submitted, requestVersion) { rememberLazyGridState() }
+    // Typing is a lightweight lexical lookup, never a model request per key.
+    val activeQuery = if (editing) draft.trim().take(120) else submitted
+    var resultQuery by remember(accountId) { mutableStateOf("") }
+    val gridState = key(accountId, activeQuery, requestVersion) { rememberLazyGridState() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
@@ -329,12 +332,16 @@ fun VideoSearchScreen(
         keyboard?.hide()
     }
 
-    LaunchedEffect(accountId, submitted, requestVersion) {
-        if (accountId == null || submitted.length < 2) return@LaunchedEffect
-        loading = true
+    LaunchedEffect(accountId, activeQuery, editing, requestVersion) {
+        resultQuery = activeQuery
+        result = null
         error = null
+        loading = false
+        if (accountId == null || activeQuery.length < if (editing) 3 else 2) return@LaunchedEffect
+        loading = true
         try {
-            val found = repository.searchVideoTopics(submitted) { partial ->
+            if (editing) delay(400)
+            val found = repository.searchVideoTopics(activeQuery, includeSemantic = !editing) { partial ->
                 if (partial.videos.isNotEmpty() || partial.creators.isNotEmpty()) result = partial
             }
             result = found
@@ -359,17 +366,17 @@ fun VideoSearchScreen(
     }
 
     val selected = selectedVideoId
-    val currentResult = result
+    val currentResult = result.takeIf { resultQuery == activeQuery }
     if (selected != null && currentResult != null) {
         BackHandler { selectedVideoId = null }
-        key(selected, submitted) {
+        key(selected, activeQuery) {
             VideoFeedContent(
                 viewModel = viewModel, padding = padding,
                 onProfile = onProfile, onProduct = onProduct,
                 onLive = {}, onLiveRoom = {}, onSearch = { selectedVideoId = null },
                 onBack = { selectedVideoId = null }, onLogin = onLogin,
                 onUseSound = onUseSound, onOpenVideo = onOpenVideo,
-                startVideoId = selected, topicQuery = submitted, initialTopicResult = currentResult,
+                startVideoId = selected, topicQuery = activeQuery, initialTopicResult = currentResult,
             )
         }
         return
@@ -406,7 +413,7 @@ fun VideoSearchScreen(
                 Spacer(Modifier.width(8.dp))
                 BasicTextField(
                     value = draft,
-                    onValueChange = { draft = it.take(120); editing = true },
+                    onValueChange = { draft = it.take(120); editing = true; selectedTab = 1; selectedVideoId = null },
                     modifier = Modifier.weight(1f).focusRequester(focusRequester)
                         .onFocusChanged { if (it.isFocused) editing = true },
                     singleLine = true,
@@ -431,7 +438,7 @@ fun VideoSearchScreen(
             }
         }
 
-        if (editing || submitted.isBlank()) {
+        if (activeQuery.length < (if (editing) 3 else 2) || accountId == null) {
             val matching = if (draft.isBlank()) history else history.filter { it.contains(draft.trim(), ignoreCase = true) }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                 if (matching.isNotEmpty()) {
@@ -495,9 +502,9 @@ fun VideoSearchScreen(
                 }
             }
             when {
-                loading && currentResult == null -> VideoSearchSkeleton(creatorsOnly = selectedTab == 2)
+                (loading || resultQuery != activeQuery) && currentResult == null -> VideoSearchSkeleton(creatorsOnly = selectedTab == 2)
                 error != null -> SearchEmptyPanel(
-                    query = submitted,
+                    query = activeQuery,
                     reason = error ?: SearchEmptyReason.SERVER,
                     onRetry = { error = null; loading = true; requestVersion++ },
                     onEdit = { editing = true; focusRequester.requestFocus(); keyboard?.show() },
@@ -513,7 +520,7 @@ fun VideoSearchScreen(
                     2 -> currentResult.creators.isEmpty()
                     else -> currentResult.videos.isEmpty() && currentResult.creators.isEmpty()
                 } -> SearchEmptyPanel(
-                    query = submitted,
+                    query = activeQuery,
                     reason = when (selectedTab) {
                         1 -> SearchEmptyReason.NO_VIDEOS
                         2 -> SearchEmptyReason.NO_CREATORS
@@ -539,7 +546,7 @@ fun VideoSearchScreen(
                     // related accounts compact, not a separate blocking screen.
                     val firstVideos = if (selectedTab == 2) emptyList() else currentResult.videos.take(2)
                     gridItems(firstVideos, key = { it.id }) { video ->
-                        VideoSearchTile(video, onOpen = { selectedVideoId = video.id })
+                        VideoSearchTile(video, onOpen = { keyboard?.hide(); selectedVideoId = video.id })
                     }
                     if (currentResult.creators.isNotEmpty() && selectedTab != 2) {
                         item(key = "related-creators", span = { GridItemSpan(maxLineSpan) }) {
@@ -586,7 +593,7 @@ fun VideoSearchScreen(
                         }
                     } else {
                         gridItems(currentResult.videos.drop(firstVideos.size), key = { it.id }) { video ->
-                            VideoSearchTile(video, onOpen = { selectedVideoId = video.id })
+                            VideoSearchTile(video, onOpen = { keyboard?.hide(); selectedVideoId = video.id })
                         }
                         if (!loading && currentResult.videos.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                             Text("Nenhum vídeo relacionado encontrado.", color = foreground.copy(alpha = .6f),
