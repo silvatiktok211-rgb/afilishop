@@ -43,6 +43,7 @@ class LiveSessionController(
     private val userId: () -> String?,
     private val allow: (String) -> Boolean,
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val chatNowMillis: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     private val mutable = MutableStateFlow(NativeLiveState())
     val state: StateFlow<NativeLiveState> = mutable.asStateFlow()
@@ -317,7 +318,7 @@ class LiveSessionController(
             previousChatText = ""
             previousChatTime = null
         }
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = chatNowMillis()
         while (chatSendTimes.firstOrNull()?.let { now - it >= 10_000 } == true) chatSendTimes.removeFirst()
         val canonical = java.text.Normalizer.normalize(content, java.text.Normalizer.Form.NFKC)
             .lowercase(java.util.Locale.ROOT).replace(Regex("\\s+"), " ")
