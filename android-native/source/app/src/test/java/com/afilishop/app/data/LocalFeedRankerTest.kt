@@ -23,6 +23,41 @@ class LocalFeedRankerTest {
         rank.recordWatch(item, 0.05, false, true, 500, 10_000)
     }
 
+    @Test fun recentInterestNeedsDistinctVideosAndExpiresWithoutChangingLongTermMemory() {
+        val rank = engine()
+        val a = video("a", "futebol")
+        repeat(5) { rank.record(a, FeedAction.LIKE) }
+        assertTrue(rank.recentInterestAdjustments().isEmpty())
+        rank.record(video("b", "futebol"), FeedAction.LIKE)
+        assertTrue(rank.recentInterestAdjustments().getValue("category:futebol") > 0.0)
+        val durable = rank.memory.affinities.toMap()
+        now += 21 * 60_000L
+        assertTrue(rank.recentInterestAdjustments().isEmpty())
+        assertEquals(durable, rank.memory.affinities)
+    }
+
+    @Test fun repeatedRejectionReducesRecentTopicInterest() {
+        val rank = engine()
+        skip(rank, video("a", "futebol"))
+        skip(rank, video("b", "futebol"))
+        assertTrue(rank.recentInterestAdjustments().getValue("tag:futebol") < -0.05)
+    }
+
+    @Test fun visualTopicsAreOptionalBoundedAndNormalized() {
+        assertTrue(feedVisualTopics(emptyList()).isEmpty())
+        assertEquals(listOf("futebol", "gol"), feedVisualTopics(listOf(" FUTEBOL ", "futebol", " ", "Gol", "x".repeat(41))))
+        assertEquals(8, feedVisualTopics((1..20).map { "tema $it" }).size)
+    }
+
+    @Test fun discoveryPrefersDifferentCreatorInsideEquivalentLane() {
+        val rank = engine()
+        val previous = video("old", "casa").copy(creatorId = "creator-a")
+        val same = video("a", "casa").copy(creatorId = "creator-a")
+        val other = video("b", "casa").copy(creatorId = "creator-b")
+        val picked = rank.plan(listOf(same, other), limit = 1, preceding = listOf(previous)).single()
+        assertEquals("creator-b", picked.video.creatorId)
+    }
+
     @Test fun rule1_threeTechSkipsSwitchImmediatelyAndRemainOutForThreeSlots() {
         val rank = engine()
         repeat(3) { skip(rank, video("tech$it", "tech")) }
