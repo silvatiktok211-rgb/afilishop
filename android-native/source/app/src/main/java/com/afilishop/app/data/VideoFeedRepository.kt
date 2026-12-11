@@ -238,7 +238,7 @@ class VideoFeedRepository(context: Context) {
             val ids = profiles.map { it.id }.filter { runCatching {
                 java.util.UUID.fromString(it).toString() == it.lowercase()
             }.getOrDefault(false) }
-            val byCreator = try {
+            val byCreator: Result<VideoTopicSearchResult> = try {
                 if (names.isFailure) Result.failure(names.exceptionOrNull()!!)
                 else Result.success(VideoTopicSearchResult(
                     videos = if (ids.isEmpty()) emptyList() else withTimeoutOrNull(2_000) {
@@ -294,7 +294,8 @@ class VideoFeedRepository(context: Context) {
             }
         }
         if (sessionFailure) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
-        if (successes == 0) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
+        if (successes == 0 || (successes < expected && combined.videos.isEmpty() && combined.creators.isEmpty()))
+            throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
         // Small best-effort profile hydration, after results are already visible.
         val hydrated = withTimeoutOrNull(1_200) {
             attachSearchProfiles(viewer, combined)
@@ -337,7 +338,7 @@ class VideoFeedRepository(context: Context) {
             if (response.status.value !in 200..299) return result
             val profiles = response.body<List<Profile>>()
             val byId = profiles.associateBy { it.id }
-            val videos = result.videos.map { it.copy(profile = it.profile ?: byId[it.userId]) }
+            val videos = result.videos.map { it.copy(profile = it.profile ?: it.userId?.let(byId::get)) }
             mergeTopicSearch(result, VideoTopicSearchResult(videos, profiles.map {
                 VideoTopicCreator(it.id, it.displayName, it.avatarUrl, videos.count { v -> v.userId == it.id })
             }))
