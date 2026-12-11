@@ -59,7 +59,9 @@ jobs:
           stat -c '%s bytes' "$dest"
           gh release create "unificado-preview-$GITHUB_RUN_ID" "$dest" --target "$GITHUB_SHA" --prerelease --title "AfiliShop 1.4.24 preview · código 45" --notes "APK para teste da versão unificada."
 
+      # The signed preview has already been published as a release; artifact quota must not invalidate it.
       - name: Upload verified APKs
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: AfiliShop-1.4.24-${{ github.sha }}
@@ -72,6 +74,7 @@ jobs:
 
       - name: Upload test and lint reports
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: AfiliShop-reports-${{ github.sha }}
