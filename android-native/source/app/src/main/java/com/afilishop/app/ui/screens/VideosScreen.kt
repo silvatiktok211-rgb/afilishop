@@ -286,7 +286,7 @@ fun VideoSearchScreen(
     var draft by rememberSaveable(accountId) { mutableStateOf("") }
     var submitted by rememberSaveable(accountId) { mutableStateOf("") }
     var requestVersion by rememberSaveable(accountId) { mutableIntStateOf(0) }
-    var selectedTab by rememberSaveable(accountId) { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable(accountId) { mutableIntStateOf(1) }
     var selectedVideoId by remember(accountId) { mutableStateOf<String?>(null) }
     var result by remember(accountId) { mutableStateOf<VideoTopicSearchResult?>(null) }
     var loading by remember(accountId) { mutableStateOf(false) }
@@ -319,7 +319,7 @@ fun VideoSearchScreen(
         submitted = normalized
         saveHistory((listOf(normalized) + history.filterNot { it.equals(normalized, ignoreCase = true) }).take(20))
         editing = false
-        selectedTab = 0
+        selectedTab = 1
         selectedVideoId = null
         result = null
         error = null
@@ -486,7 +486,7 @@ fun VideoSearchScreen(
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                listOf("Principais", "Vídeos", "Criadores").forEachIndexed { index, label ->
+                listOf(1 to "Vídeos", 0 to "Principais", 2 to "Criadores").forEach { (index, label) ->
                     Column(Modifier.weight(1f).clickable { selectedTab = index }.padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(label, color = foreground.copy(alpha = if (selectedTab == index) 1f else .55f), fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal)
                         Spacer(Modifier.height(9.dp))
@@ -495,7 +495,7 @@ fun VideoSearchScreen(
                 }
             }
             when {
-                loading && currentResult == null -> SearchLoadingPanel(query = submitted)
+                loading && currentResult == null -> VideoSearchSkeleton(creatorsOnly = selectedTab == 2)
                 error != null -> SearchEmptyPanel(
                     query = submitted,
                     reason = error ?: SearchEmptyReason.SERVER,
@@ -504,12 +504,12 @@ fun VideoSearchScreen(
                     onLogin = onLogin,
                 )
                 loading && currentResult != null && when (selectedTab) {
-                    1 -> currentResult.videos.isEmpty()
+                    1 -> currentResult.videos.isEmpty() && currentResult.creators.isEmpty()
                     2 -> currentResult.creators.isEmpty()
                     else -> false
-                } -> SearchLoadingPanel(query = submitted)
+                } -> VideoSearchSkeleton(creatorsOnly = selectedTab == 2)
                 currentResult != null && when (selectedTab) {
-                    1 -> currentResult.videos.isEmpty()
+                    1 -> currentResult.videos.isEmpty() && currentResult.creators.isEmpty()
                     2 -> currentResult.creators.isEmpty()
                     else -> currentResult.videos.isEmpty() && currentResult.creators.isEmpty()
                 } -> SearchEmptyPanel(
@@ -535,16 +535,40 @@ fun VideoSearchScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (loading) item(span = { GridItemSpan(maxLineSpan) }) {
-                        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth(), color = accent)
+                    // Search starts in Videos; draw actual clips first and keep
+                    // related accounts compact, not a separate blocking screen.
+                    val firstVideos = if (selectedTab == 2) emptyList() else currentResult.videos.take(2)
+                    gridItems(firstVideos, key = { it.id }) { video ->
+                        VideoSearchTile(video, onOpen = { selectedVideoId = video.id })
                     }
-                    if (!currentResult.semantic && !loading) item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text("Resultados por palavras", color = foreground.copy(alpha = .6f), style = MaterialTheme.typography.labelSmall)
+                    if (currentResult.creators.isNotEmpty() && selectedTab != 2) {
+                        item(key = "related-creators", span = { GridItemSpan(maxLineSpan) }) {
+                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Criadores relacionados", fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.titleSmall)
+                                    TextButton(onClick = { selectedTab = 2 }) { Text("Ver todos", color = accent) }
+                                }
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    items(currentResult.creators.take(8), key = { it.id }) { creator ->
+                                        Column(Modifier.width(82.dp).clickable { onProfile(creator.id) }.padding(vertical = 4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally) {
+                                            val avatar = creator.avatarUrl ?: currentResult.videos.firstOrNull { it.userId == creator.id }?.profile?.avatarUrl
+                                            Box(Modifier.size(48.dp).clip(CircleShape).background(foreground.copy(alpha = .08f)), contentAlignment = Alignment.Center) {
+                                                if (avatar.isNullOrBlank()) Icon(Icons.Default.Person, null, tint = foreground.copy(alpha = .7f))
+                                                else AsyncImage(model = avatar, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                            }
+                                            Text(creator.displayName ?: "Criador", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if (selectedTab != 1 && currentResult.creators.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { Text("Criadores relacionados", fontWeight = FontWeight.Bold, modifier = Modifier.padding(4.dp)) }
-                        val creators = if (selectedTab == 0) currentResult.creators.take(3) else currentResult.creators
-                        creators.forEach { creator ->
+                    if (selectedTab == 2) {
+                        currentResult.creators.forEach { creator ->
                             item(key = "creator-${creator.id}", span = { GridItemSpan(maxLineSpan) }) {
                                 Row(Modifier.fillMaxWidth().clickable { onProfile(creator.id) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     val avatar = creator.avatarUrl ?: currentResult.videos.firstOrNull { it.userId == creator.id }?.profile?.avatarUrl
@@ -560,24 +584,86 @@ fun VideoSearchScreen(
                                 }
                             }
                         }
+                    } else {
+                        gridItems(currentResult.videos.drop(firstVideos.size), key = { it.id }) { video ->
+                            VideoSearchTile(video, onOpen = { selectedVideoId = video.id })
+                        }
+                        if (!loading && currentResult.videos.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text("Nenhum vídeo relacionado encontrado.", color = foreground.copy(alpha = .6f),
+                                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+                        }
                     }
-                    if (selectedTab != 2) {
-                        gridItems(currentResult.videos, key = { it.id }) { video ->
-                            Column(Modifier.fillMaxWidth().clickable { selectedVideoId = video.id }) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(6.dp)).background(Color.Black)) {
-                                    AsyncImage(model = video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: video.coverUrl?.takeIf { it.isNotBlank() }, contentDescription = video.caption ?: "Vídeo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                    Row(Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = .5f)).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                        Text(formatVideoViews(video.viewsCount), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                                Text(video.caption.orEmpty().ifBlank { video.productTitle ?: "Vídeo AfiliShop" }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                                Text(video.profile?.displayName ?: "Criador", maxLines = 1, overflow = TextOverflow.Ellipsis, color = foreground.copy(alpha = .6f), style = MaterialTheme.typography.labelSmall)
-                            }
+                    if (loading) item(key = "search-progress", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(20.dp), color = accent, strokeWidth = 2.dp)
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/** Match result geometry during load; no mascot or blocking hero illustration. */
+@Composable
+private fun VideoSearchSkeleton(creatorsOnly: Boolean) {
+    val shade = MaterialTheme.colorScheme.onSurface.copy(alpha = .07f)
+    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp),
+            color = MaterialTheme.colorScheme.primary, trackColor = shade)
+        if (creatorsOnly) {
+            repeat(5) {
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(shade))
+                    Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.fillMaxWidth(.65f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(shade))
+                        Box(Modifier.fillMaxWidth(.4f).height(9.dp).clip(RoundedCornerShape(4.dp)).background(shade))
+                    }
+                }
+            }
+        } else {
+            repeat(2) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(2) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(6.dp)).background(shade))
+                            Box(Modifier.fillMaxWidth(.85f).height(11.dp).clip(RoundedCornerShape(4.dp)).background(shade))
+                            Box(Modifier.fillMaxWidth(.55f).height(9.dp).clip(RoundedCornerShape(4.dp)).background(shade))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoSearchTile(video: SocialVideo, onOpen: () -> Unit) {
+    val foreground = MaterialTheme.colorScheme.onSurface
+    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(6.dp)).background(Color.Black),
+            contentAlignment = Alignment.Center) {
+            val cover = video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: video.coverUrl?.takeIf { it.isNotBlank() }
+            if (cover == null) Icon(Icons.Default.PlayArrow, null, tint = Color.White.copy(alpha = .55f), modifier = Modifier.size(36.dp))
+            else AsyncImage(model = cover, contentDescription = video.caption ?: "Vídeo",
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Row(Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = .5f)).padding(5.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                Text(formatVideoViews(video.viewsCount), color = Color.White, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        Text(video.caption.orEmpty().ifBlank { video.productTitle ?: "Vídeo AfiliShop" }, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(18.dp).clip(CircleShape).background(foreground.copy(alpha = .1f)), contentAlignment = Alignment.Center) {
+                val avatar = video.profile?.avatarUrl
+                if (avatar.isNullOrBlank()) Icon(Icons.Default.Person, null, tint = foreground.copy(alpha = .6f), modifier = Modifier.size(12.dp))
+                else AsyncImage(model = avatar, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            Text(video.profile?.displayName ?: "Criador", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = foreground.copy(alpha = .65f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 5.dp))
         }
     }
 }
