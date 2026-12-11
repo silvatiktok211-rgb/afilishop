@@ -3,6 +3,24 @@ package com.afilishop.app.data
 import com.afilishop.app.model.*
 import kotlinx.coroutines.flow.Flow
 
+/** Only known server guard reasons may reach the chat UI. */
+class LiveChatRejected(val reason: String, message: String) : IllegalStateException(message)
+
+internal fun liveChatRejection(reason: String?): LiveChatRejected? {
+    val notice = when (reason) {
+        "live_chat_auth_required" -> "Entre novamente para comentar."
+        "live_chat_room_closed" -> "Esta live não aceita mais comentários."
+        "live_chat_invalid_message" -> "Escreva uma mensagem válida de até 300 caracteres."
+        "live_chat_disabled" -> "O criador desativou os comentários."
+        "live_chat_muted" -> "Você está temporariamente silenciado neste chat."
+        "live_chat_keyword_blocked" -> "Esta mensagem contém um termo bloqueado nesta live."
+        "live_chat_slow_down" -> "Aguarde alguns segundos antes de comentar novamente."
+        "live_chat_duplicate" -> "Evite repetir a mesma mensagem."
+        else -> return null
+    }
+    return LiveChatRejected(requireNotNull(reason), notice)
+}
+
 interface LiveDataSource {
     suspend fun listLiveRooms(): List<LiveRoom>
     suspend fun listLiveGifts(): List<LiveGift>
