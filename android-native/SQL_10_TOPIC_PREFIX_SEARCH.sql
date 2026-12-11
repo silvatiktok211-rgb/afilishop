@@ -1,18 +1,32 @@
--- Manual rollout; review and run only with owner approval.
--- No new table, no data deletion, no change to existing RLS or moderation.
+-- Manual rollout: review and run only with owner approval.
+-- One automatic lexical index for descriptions (including hashtags), product
+-- titles and visual AI topics. No model calls, category writes or data deletion.
 BEGIN;
-CREATE OR REPLACE FUNCTION public.af_topic_search_vector(_topics text[])
+CREATE OR REPLACE FUNCTION public.af_video_lexical_vector(_description text, _product text, _topics text[])
 RETURNS tsvector LANGUAGE sql IMMUTABLE SECURITY INVOKER
 SET search_path = pg_catalog
 AS $$
-  SELECT to_tsvector('simple'::regconfig,
-    translate(lower(coalesce(array_to_string(_topics, ' '), '')),
-      'áàâãäéèêëíìîïóòôõöúùûüç','aaaaaeeeeiiiiooooouuuuc'));
+  WITH source AS (
+    SELECT left(coalesce(_description,''),6000) AS caption,
+           left(coalesce(_product,''),500) AS product,
+           left(coalesce(array_to_string(_topics,' '),''),1000) AS topics
+  ), normalized AS (
+    SELECT translate(lower(caption),'áàâãäéèêëíìîïóòôõöúùûüç','aaaaaeeeeiiiiooooouuuuc') AS caption,
+           translate(lower(product),'áàâãäéèêëíìîïóòôõöúùûüç','aaaaaeeeeiiiiooooouuuuc') AS product,
+           translate(lower(topics),'áàâãäéèêëíìîïóòôõöúùûüç','aaaaaeeeeiiiiooooouuuuc') AS topics,
+           translate(lower(regexp_replace(regexp_replace(caption,'([[:lower:][:digit:]])([[:upper:]])','\1 \2','g'),'_',' ','g')),
+             'áàâãäéèêëíìîïóòôõöúùûüç','aaaaaeeeeiiiiooooouuuuc') AS expanded
+    FROM source
+  )
+  SELECT setweight(to_tsvector('simple'::regconfig,topics),'A') ||
+         setweight(to_tsvector('simple'::regconfig,product),'B') ||
+         setweight(to_tsvector('simple'::regconfig,caption || ' ' || expanded),'C')
+  FROM normalized;
 $$;
-REVOKE ALL ON FUNCTION public.af_topic_search_vector(text[]) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.af_topic_search_vector(text[]) TO authenticated, service_role;
-CREATE INDEX IF NOT EXISTS af_video_topic_prefix_gin
-ON public.social_videos USING gin (public.af_topic_search_vector(ai_topics))
+REVOKE ALL ON FUNCTION public.af_video_lexical_vector(text,text,text[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.af_video_lexical_vector(text,text,text[]) TO authenticated, service_role;
+CREATE INDEX IF NOT EXISTS af_video_lexical_prefix_gin
+ON public.social_videos USING gin (public.af_video_lexical_vector(description,product_title,ai_topics))
 WHERE is_active = true AND moderation_disabled = false;
 CREATE OR REPLACE FUNCTION public.search_video_topic_prefix(_query text, _limit integer DEFAULT 30)
 RETURNS TABLE(video_id uuid)
@@ -35,12 +49,15 @@ AS $$
   SELECT v.id FROM public.social_videos v CROSS JOIN q
   WHERE (SELECT auth.uid()) IS NOT NULL
     AND v.is_active = true AND v.moderation_disabled = false
-    AND q.tsq IS NOT NULL AND public.af_topic_search_vector(v.ai_topics) @@ q.tsq
-  ORDER BY v.created_at DESC, v.id
+    AND q.tsq IS NOT NULL
+    AND public.af_video_lexical_vector(v.description,v.product_title,v.ai_topics) @@ q.tsq
+  ORDER BY ts_rank(public.af_video_lexical_vector(v.description,v.product_title,v.ai_topics),q.tsq) DESC,
+    v.created_at DESC, v.id
   LIMIT least(greatest(coalesce(_limit,30),1),30);
 $$;
 REVOKE ALL ON FUNCTION public.search_video_topic_prefix(text,integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.search_video_topic_prefix(text,integer) TO authenticated;
 COMMIT;
--- Validate under authenticated viewer JWT and RLS, not as service_role.
--- SELECT public.af_topic_search_vector(ARRAY['dança','dancinha','robôs']) @@ to_tsquery('simple','danc:* & robo:*');
+-- Verify authenticated viewer RLS before rollout, and EXPLAIN ANALYZE at scale.
+-- Existing rows are indexed automatically; updates/deletes update the index.
+-- User-supplied text is not an AI verdict, a commercial category or safety authorization.
