@@ -127,6 +127,23 @@ internal fun recentVideoHashtags(videos: List<SocialVideo>): List<String> {
         .take(10).map { it.key }
 }
 
+/** Emerging visual topics need independent creators, not one account flooding tags.
+ * Retain existing hashtag suggestions; never interpret popularity as safety approval.
+ */
+internal fun recentVideoDiscoveryTopics(videos: List<SocialVideo>): List<String> {
+    val byTopic = linkedMapOf<String, MutableSet<String>>()
+    videos.distinctBy { it.id }.filter { it.isActive }.forEach { video ->
+        val owner = video.userId ?: return@forEach
+        feedVisualTopics(video.aiTopics).filter { it.matches(Regex("[\\p{L}\\p{N} ]{2,40}")) }.forEach { topic ->
+            byTopic.getOrPut(topic) { linkedSetOf() }.add(owner)
+        }
+    }
+    val emerging = byTopic.entries.filter { it.value.size >= 2 }
+        .sortedWith(compareByDescending<Map.Entry<String, MutableSet<String>>> { it.value.size }.thenBy { it.key })
+        .map { it.key }.take(5)
+    return (emerging + recentVideoHashtags(videos)).distinctBy { normalizedSearchText(it) }.take(10)
+}
+
 @Serializable
 private data class ViralFeedHint(
     @SerialName("video_id") val videoId: String,
@@ -413,7 +430,7 @@ class VideoFeedRepository(context: Context) {
         val since = Instant.now().minus(7, ChronoUnit.DAYS).toString()
         val videos = searchVisibleVideos(viewer, mapOf("created_at" to "gte.$since"), 100)
         if (searchSession.read()?.user?.id != viewer) return emptyList()
-        return recentVideoHashtags(videos)
+        return recentVideoDiscoveryTopics(videos)
     }
 
     suspend fun loadVideoById(videoId: String, creatorUserId: String? = null): SocialVideo? =
