@@ -70,8 +70,40 @@ export async function searchVideosByMeaning(db: any, userDb: any, query: string)
   const terms = videoSearchTerms(query);
   if (!terms.length) return { videos: [], creators: [], semantic: false, indexed };
 
-  let semanticMatches: { video_id: string; similarity: number }[] = [];
+  // Require every meaningful term, but allow it to appear in different fields.
+  // This matches hashtags and multiword queries regardless of word order.
+  const filters = terms.map(term => `or(description.ilike.%${term}%,product_title.ilike.%${term}%)`);
+  const textQuery = userDb.from("social_videos").select("*")
+    .eq("is_active", true).eq("moderation_disabled", false)
+    .or(filters.length === 1 ? filters[0] : `and(${filters.join(",")})`)
+    .order("created_at", { ascending: false }).limit(30);
+  const { data: textVideos, error: textError } = await textQuery;
+  if (textError) throw textError;
+
+  // Prefix search includes metadata and hashtags when the manual SQL rollout
+  // is available. Older databases keep the ordinary text lookup.
+  let lexicalVideos = (textVideos ?? []) as VideoSearchSource[];
   try {
+    const { data: prefixRows, error: prefixError } = await userDb.rpc("search_video_topic_prefix", {
+      _query: query, _limit: 30,
+    });
+    if (!prefixError && Array.isArray(prefixRows)) {
+      const prefixIds = prefixRows.map((row: { video_id: string }) => row.video_id);
+      if (prefixIds.length) {
+        const { data: rows, error: readError } = await userDb.from("social_videos").select("*")
+          .in("id", prefixIds).eq("is_active", true).eq("moderation_disabled", false);
+        if (!readError) {
+          const byId = new Map<string, VideoSearchSource>((rows ?? []).map((row: VideoSearchSource) => [row.id, row]));
+          lexicalVideos = mergeVideoSearchResults(prefixIds.map((id: string) => ({ video_id: id, similarity: 1 })),
+            [...byId.values()], lexicalVideos);
+        }
+      }
+    }
+  } catch { /* Optional rollout; ordinary text lookup remains available. */ }
+
+  let semanticMatches: { video_id: string; similarity: number }[] = [];
+  if (lexicalVideos.length >= 6) semanticAvailable = false;
+  else try {
     const [queryVector] = await embed(query);
     if (!queryVector) throw new Error("Consulta semântica vazia.");
     const { data, error } = await db.rpc("search_social_videos", {
@@ -88,19 +120,10 @@ export async function searchVideosByMeaning(db: any, userDb: any, query: string)
 
   const ids = semanticMatches.map((match) => match.video_id);
   const { data: semanticVideos, error: semanticError } = ids.length
-    ? await userDb.from("social_videos").select("*").in("id", ids)
+    ? await userDb.from("social_videos").select("*").in("id", ids).eq("is_active", true).eq("moderation_disabled", false)
     : { data: [], error: null };
   if (semanticError) throw semanticError;
 
-  // Require every meaningful term, but allow it to appear in different fields.
-  // This matches hashtags and multiword queries regardless of word order.
-  const filters = terms.map(term => `or(description.ilike.%${term}%,product_title.ilike.%${term}%)`);
-  const textQuery = userDb.from("social_videos").select("*")
-    .eq("is_active", true).eq("moderation_disabled", false)
-    .or(filters.length === 1 ? filters[0] : `and(${filters.join(",")})`)
-    .order("created_at", { ascending: false }).limit(30);
-  const { data: textVideos, error: textError } = await textQuery;
-  if (textError) throw textError;
 
   // Search names through the existing public-profile RLS projection.
   // Creator results are independent of whether a video matches the query.
@@ -114,7 +137,7 @@ export async function searchVideosByMeaning(db: any, userDb: any, query: string)
   const videos = mergeVideoSearchResults(
     semanticMatches,
     (semanticVideos ?? []) as VideoSearchSource[],
-    (textVideos ?? []) as VideoSearchSource[],
+    lexicalVideos,
   );
   const userIds = [...new Set(videos.map((video) => video.user_id))];
   const { data: profiles } = userIds.length
