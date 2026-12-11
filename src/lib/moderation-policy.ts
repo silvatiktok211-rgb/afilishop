@@ -1,4 +1,5 @@
-export const CHAT_COOLDOWN_SECONDS = [30, 120, 900] as const;
+// Short automatic safety pauses only for high-confidence serious abuse.
+export const CHAT_COOLDOWN_SECONDS = [15, 30, 30] as const;
 export const MUTUAL_CHAT_PAUSE_SECONDS = 180;
 
 export const BILATERAL_OFFENSE_CATEGORIES = [
@@ -30,7 +31,7 @@ export type ChatEnforcement = "allow" | "block_message" | "restrict_sender";
 
 const SERIOUS_CHAT_CATEGORIES = new Set([
   "golpe", "phishing", "link_malicioso", "ameaca", "assedio", "discurso_de_odio",
-  "ofensa", "conteudo_sexual",
+  "conteudo_sexual",
 ]);
 
 /** Content rejection and a restriction on the sender are different decisions. */
@@ -44,6 +45,8 @@ export function chatEnforcement(verdict: ChatVerdict): ChatEnforcement {
        (verdict.categories.includes("nenhum") && categories.every(category => category === "spam_repetido")))) {
     return "allow";
   }
+  // An insult alone must not disable the composer, even if the model labels it high.
+  // Genuine threats, fraud, harassment, hate and sexual safety risks stay protected.
   if ((verdict.risk_level === "high" || verdict.risk_level === "critical") &&
       Number.isFinite(verdict.confidence) && verdict.confidence >= 0.90 &&
       categories.some(category => SERIOUS_CHAT_CATEGORIES.has(category))) {
