@@ -423,7 +423,10 @@ export async function sendModeratedMessage({ userDb, db, userId, conversationId,
 }
 
 const VIDEO_TOPICS_HINT = `
-Além disso, em "topics" liste de 3 a 8 assuntos em português, minúsculos, do que o vídeo mostra (tema principal primeiro, depois subtemas e objetos visíveis). Ex.: ["futebol","esporte","gol","estádio"] ou ["culinária","receita","bolo","cozinha"].`;
+Além da fiscalização, extraia em "topics" até 8 termos de busca úteis em português, minúsculos, cada um com até 40 caracteres. Não existe uma lista fechada de assuntos.
+Priorize: tema principal, atividade observável, subtema, objeto/ambiente relevante e sinônimo ou expressão popular que uma pessoa realmente pesquisaria. Leia também texto visível nas imagens quando relevante. Use a descrição como contexto, não como prova do que aparece. Não invente áudio, pessoas, marcas, lugares ou ações que não consegue verificar; não adivinhe atributos sensíveis. Se não houver evidência suficiente, devolva menos termos ou uma lista vazia.
+Exemplos não exclusivos: dança/dancinha/coreografia; música/canto/instrumento; humor/memes/comédia; futebol/esporte/gol; culinária/receita/bolo; jogos/gameplay; robótica/robô/tecnologia; ciência/astronomia; animais/natureza; moda/beleza; academia/saúde educativa; carros/motos/mecânica; educação/profissões; compras/achadinhos; casa/decoração; agricultura/pesca; viagens/cultura; arte/cinema/anime; família/rotina; livros/notícias/finanças; artesanato/ASMR. Reconheça novos assuntos permitidos mesmo que não apareçam nesses exemplos.
+Evite etiquetas genéricas, duplicadas ou desconectadas do vídeo; não associe conteúdo proibido a assuntos populares para ampliar seu alcance. Se adult=true, topics deve ser vazio. Nenhuma etiqueta altera o veredito de segurança ou autoriza publicação.`;
 
 const VIDEO_SAFETY_PROMPT = `Você verifica vídeos antes da publicação no AfiliShop, uma plataforma para todas as idades.
 Recebe a descrição e até três quadros do vídeo. Bloqueie (adult=true) qualquer conteúdo com:
@@ -484,8 +487,8 @@ export async function checkVideoAdultContent(text: string, imageDataUrl: string 
       for (const item of json.output ?? []) for (const c of item.content ?? []) if (c.type === "output_text") out += c.text ?? "";
     }
     const parsed = JSON.parse(out);
-    const topics = Array.isArray(parsed.topics)
-      ? parsed.topics.map((t: unknown) => String(t).trim().toLowerCase().slice(0, 40)).filter(Boolean).slice(0, 8)
+    const topics = !parsed.adult && Array.isArray(parsed.topics)
+      ? [...new Set<string>(parsed.topics.filter((t: unknown): t is string => typeof t === "string").map((t: string) => t.trim().toLowerCase().slice(0, 40)).filter(Boolean))].slice(0, 8)
       : [];
     return { adult: Boolean(parsed.adult), reason: String(parsed.reason ?? "").slice(0, 200), checked: true, topics };
   } catch (e) {
