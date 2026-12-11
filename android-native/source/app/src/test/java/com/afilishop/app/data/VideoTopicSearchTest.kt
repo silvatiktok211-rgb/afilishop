@@ -17,6 +17,24 @@ class VideoTopicSearchTest {
         assertTrue(videoTopicTerms("%_,").isEmpty())
     }
 
+    @Test fun spellingAlternativesMatchRobotsAndAccents() {
+        assertTrue("robôs" in videoSearchVariants("robo"))
+        assertTrue("café" in videoSearchVariants("cafe"))
+        assertTrue(videoSearchVariants("x),foo").isEmpty())
+        assertTrue(videoSearchVariants("tecnologia").size <= 16)
+    }
+
+    @Test fun partialResultsKeepCreatorsAndAvoidDuplicates() {
+        val video = SocialVideo(id = "v", videoUrl = "https://example.test/v", userId = "u", aiTopics = listOf("robôs"))
+        val first = VideoTopicSearchResult(listOf(video), listOf(VideoTopicCreator("u", "Ana")))
+        val next = VideoTopicSearchResult(listOf(video.copy(aiTopics = emptyList())), semantic = true)
+        val merged = mergeTopicSearch(first, next)
+        assertEquals(1, merged.videos.size)
+        assertEquals(listOf("robôs"), merged.videos.single().aiTopics)
+        assertEquals("Ana", merged.creators.single().displayName)
+        assertTrue(merged.semantic)
+    }
+
     @Test fun trendsUseDistinctActualVideos() {
         val one = SocialVideo(id = "1", videoUrl = "https://example.test/1", caption = "#viagem #viagem #praia")
         val two = SocialVideo(id = "2", videoUrl = "https://example.test/2", caption = "#viagem")
