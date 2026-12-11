@@ -197,6 +197,9 @@ class AfiliShopViewModel(
     private var socialProfileLoadJob: Job? = null
     private var profileCoverRevision = 0L
     private val videoInteractions = VideoInteractionTracker()
+    // Only passive screen-entry refreshes are throttled; confirmed writes
+    // still refresh counts directly via refreshVideoCounts.
+    private val passiveVideoCountRequests = linkedMapOf<Pair<String?, String>, Long>()
     private val videoRepostMutex = Mutex()
     private var activeUploadTarget: Pair<String, String>? = null
     private val _uiState = MutableStateFlow(AfiliShopUiState())
@@ -1154,7 +1157,19 @@ class AfiliShopViewModel(
 
     fun refreshVideoInteractionCounts(videoId: String) {
         if (videoId.isBlank()) return
-        viewModelScope.launch { refreshVideoCounts(videoId) }
+        val viewer = _uiState.value.user?.id
+        val key = viewer to videoId
+        val now = SystemClock.elapsedRealtime()
+        val previous = passiveVideoCountRequests[key]
+        if (previous != null && now - previous < 15_000L) return
+        passiveVideoCountRequests.remove(key)
+        passiveVideoCountRequests[key] = now
+        while (passiveVideoCountRequests.size > 256) {
+            passiveVideoCountRequests.remove(passiveVideoCountRequests.keys.first())
+        }
+        viewModelScope.launch {
+            if (_uiState.value.user?.id == viewer) refreshVideoCounts(videoId)
+        }
     }
 
     /** Traz do banco os números reais do vídeo para o app nunca voltar a zero. */
@@ -3574,6 +3589,7 @@ class AfiliShopViewModel(
         socialProfileLoadJob?.cancel()
         socialProfileLoadJob = null
         videoInteractions.reset()
+        passiveVideoCountRequests.clear()
         viewModelScope.launch {
             liveController.close()
             liveController.reset()
