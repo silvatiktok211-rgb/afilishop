@@ -4524,6 +4524,19 @@ export type Database = {
         Args: { _ip?: string; _reason?: string; _video_id: string }
         Returns: undefined
       }
+      admin_get_video_review_draft: {
+        Args: { _source_url: string; _video_id: string }
+        Returns: Json
+      }
+      admin_hold_video_review: {
+        Args: {
+          _labels: string[]
+          _note: string
+          _source_url: string
+          _video_id: string
+        }
+        Returns: string
+      }
       admin_moderate_user: {
         Args: { _action: string; _reason?: string; _user_id: string }
         Returns: boolean
@@ -4551,6 +4564,28 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      admin_review_social_text: {
+        Args: { _decision: string; _event_id: string; _note: string }
+        Returns: boolean
+      }
+      admin_save_video_review_draft: {
+        Args: {
+          _labels: string[]
+          _note: string
+          _source_url: string
+          _video_id: string
+        }
+        Returns: string
+      }
+      admin_save_video_viewer_review: {
+        Args: {
+          _labels: string[]
+          _note: string
+          _source_url: string
+          _video_id: string
+        }
+        Returns: string
+      }
       admin_set_video_metrics: {
         Args: {
           _likes: number
@@ -4571,6 +4606,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_social_text_violations: { Args: { _limit?: number }; Returns: Json }
       admin_user_history: {
         Args: { _user_id: string }
         Returns: {
@@ -4578,6 +4614,15 @@ export type Database = {
           detail: string
           id: string
           kind: string
+        }[]
+      }
+      admin_video_ai_candidates: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          analisado_em: string
+          parecer: Json
+          status: string
+          video_id: string
         }[]
       }
       adult_features_allowed: { Args: { _user_id: string }; Returns: boolean }
@@ -5203,6 +5248,11 @@ export type Database = {
       video_copy_validate_job: {
         Args: { p_attempt: number; p_job_id: string }
         Returns: boolean
+      }
+      video_viewer_warning_batch: { Args: { _videos: Json }; Returns: Json }
+      video_viewer_warnings: {
+        Args: { _source_url: string; _video_id: string }
+        Returns: string[]
       }
       vip_ai_daily_limit: { Args: { _user_id: string }; Returns: number }
       vip_ai_plan_daily_limit: { Args: { _user_id: string }; Returns: number }
