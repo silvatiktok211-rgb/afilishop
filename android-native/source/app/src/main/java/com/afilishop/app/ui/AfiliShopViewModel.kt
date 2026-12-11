@@ -260,6 +260,13 @@ class AfiliShopViewModel(
         }
     }
 
+    // Passive sync failures are diagnostics, not failed user actions. Keep
+    // cached content and never surface raw backend bodies or account data.
+    private fun logPassiveRefreshFailure(source: String, failure: Throwable? = null) {
+        val backend = failure as? com.afilishop.app.data.BackendFailure
+        android.util.Log.w("AfiliShopSync", "$source: ${backend?.kind?.name ?: failure?.javaClass?.simpleName ?: "unavailable"}")
+    }
+
     private fun startInitialLoad() {
         homeRefreshJob?.cancel()
         val generation = ++homeRefreshGeneration
@@ -288,24 +295,35 @@ class AfiliShopViewModel(
             } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
                 val message = "O catálogo demorou mais de 20 segundos para responder. Tente novamente."
                 if (!_startupReady.value) failStartup(message)
-                else _uiState.update { it.copy(isLoading = false, usingOfflineData = true, error = message) }
+                else {
+                    logPassiveRefreshFailure("startup_catalog_timeout", timeout)
+                    _uiState.update { it.copy(isLoading = false, usingOfflineData = true) }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 val message = backendFailureMessage(error, "catálogo")
                 if (!_startupReady.value) failStartup(message)
-                else _uiState.update { it.copy(isLoading = false, usingOfflineData = true, error = message) }
+                else {
+                    logPassiveRefreshFailure("startup_catalog", error)
+                    _uiState.update { it.copy(isLoading = false, usingOfflineData = true) }
+                }
             }
         }
     }
 
-    private fun applyHomeRefresh(result: com.afilishop.app.data.HomeLoadResult, startup: Boolean = false) {
+    private fun applyHomeRefresh(result: com.afilishop.app.data.HomeLoadResult, startup: Boolean = false, manual: Boolean = false) {
         if (!hasUsableStartupHome(result.home)) {
             val message = result.errorMessage ?: "Ainda não há produtos disponíveis para mostrar."
             if (startup && !_startupReady.value) failStartup(message)
-            else _uiState.update { it.copy(isLoading = false, error = message) }
+            else _uiState.update { current ->
+                if (hasUsableStartupHome(current.home) && !manual) {
+                    current.copy(isLoading = false, usingOfflineData = true)
+                } else current.copy(isLoading = false, error = message)
+            }
             return
         }
+        if (result.errorMessage != null && !manual) logPassiveRefreshFailure("catalogue_partial")
         if (!result.usingOfflineData && result.errorMessage == null) homeRefreshPolicy.markSuccess()
         _uiState.update { current ->
             val refreshedHome = if (result.bannersAvailable && !homeBannersLoadedSeparately) result.home
@@ -314,18 +332,19 @@ class AfiliShopViewModel(
                 home = if (productFilterActive) refreshedHome.copy(products = current.home.products) else refreshedHome,
                 isLoading = false,
                 usingOfflineData = result.usingOfflineData,
-                error = result.errorMessage,
+                error = if (manual && result.errorMessage != null) result.errorMessage else current.error,
                 lastSyncedAt = if (!result.usingOfflineData) Instant.now().toString() else current.lastSyncedAt,
             )
         }
         onStartupHomePresented(result.home)
     }
 
-    private fun applyVideoRefresh(result: com.afilishop.app.data.cache.PublicRefreshResult<List<SocialVideo>>) {
+    private fun applyVideoRefresh(result: com.afilishop.app.data.cache.PublicRefreshResult<List<SocialVideo>>, manual: Boolean = false) {
+        if (result.failure != null && !manual) logPassiveRefreshFailure("video_prefetch", result.failure)
         _uiState.update { current ->
             current.copy(
                 videos = if (result.failure == null || result.value.isNotEmpty()) result.value else current.videos,
-                error = result.failure?.let { backendFailureMessage(it, "vídeos") } ?: current.error,
+                error = if (manual) result.failure?.let { backendFailureMessage(it, "vídeos") } ?: current.error else current.error,
             )
         }
     }
@@ -441,7 +460,8 @@ class AfiliShopViewModel(
         throw cancelled
     } catch (error: Exception) {
         val message = backendFailureMessage(error, "sessão")
-        _uiState.update { it.copy(authMessage = message, error = message) }
+        logPassiveRefreshFailure("session_sync", error)
+        _uiState.update { it.copy(authMessage = message) }
         null
     }
 
@@ -562,18 +582,20 @@ class AfiliShopViewModel(
                     _uiState.update { current -> current.copy(home = if (homeBannersLoadedSeparately) cachedHome.copy(banners = current.home.banners) else cachedHome, isLoading = false) }
                 }
                 val (_, videos) = repository.loadHomeAndVideos(forceRefresh) { result ->
-                    if (generation == homeRefreshGeneration) applyHomeRefresh(result, startupRefresh)
+                    if (generation == homeRefreshGeneration) applyHomeRefresh(result, startupRefresh, manualRefresh)
                 }
-                if (generation == homeRefreshGeneration) applyVideoRefresh(videos)
+                if (generation == homeRefreshGeneration) applyVideoRefresh(videos, manualRefresh)
             } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
                 val message = "O catálogo demorou mais de 20 segundos para responder. Tente novamente."
-                _uiState.update { it.copy(error = message, usingOfflineData = true) }
+                if (!manualRefresh) logPassiveRefreshFailure("catalogue_timeout", timeout)
+                _uiState.update { it.copy(error = if (manualRefresh || !hasUsableStartupHome(it.home)) message else it.error, usingOfflineData = true) }
                 if (startupRefresh && !_startupReady.value) failStartup(message)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 val message = backendFailureMessage(error, "catálogo")
-                _uiState.update { it.copy(error = message, usingOfflineData = true) }
+                if (!manualRefresh) logPassiveRefreshFailure("catalogue_refresh", error)
+                _uiState.update { it.copy(error = if (manualRefresh || !hasUsableStartupHome(it.home)) message else it.error, usingOfflineData = true) }
                 if (startupRefresh && !_startupReady.value) failStartup(message)
             } finally {
                 if (generation == homeRefreshGeneration) {
@@ -603,7 +625,7 @@ class AfiliShopViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _uiState.update { it.copy(error = backendFailureMessage(error, "sincronização")) }
+                logPassiveRefreshFailure("site_sync", error)
             } finally {
                 siteSyncMutex.unlock()
             }
@@ -2419,9 +2441,9 @@ class AfiliShopViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _uiState.update { state ->
-                    if (state.user?.id == userId) state.copy(error = backendFailureMessage(error, "conta")) else state
-                }
+                // Account extras load automatically at startup and on resume.
+                // A denied optional read must not show a global retry snackbar.
+                logPassiveRefreshFailure("account_snapshot", error)
             } finally {
                 _uiState.update { state ->
                     if (state.user?.id == userId) state.copy(isSavedVideosLoading = false) else state
