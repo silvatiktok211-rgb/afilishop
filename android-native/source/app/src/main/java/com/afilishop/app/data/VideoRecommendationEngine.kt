@@ -16,6 +16,12 @@ internal fun feedVisualTopics(raw: List<String>): List<String> =
         .filter { it.isNotBlank() && it.length <= 40 }
         .distinct().take(8).toList()
 
+/** Stable relevance order for unseen items; replay oldest first only on exhaustion. */
+internal fun <T> preferFreshPlayback(items: List<T>, seen: Map<String, Long>, id: (T) -> String): List<T> {
+    val (fresh, repeated) = items.distinctBy(id).partition { id(it) !in seen }
+    return fresh + repeated.sortedBy { seen[id(it)] ?: Long.MIN_VALUE }
+}
+
 /** Android adapter. Catalog fetching stays separate; ranking never calls a server/model. */
 class VideoRecommendationEngine(context: Context, viewerId: String?) {
     private val key = viewerId?.takeIf(String::isNotBlank) ?: "guest"
@@ -107,8 +113,18 @@ class VideoRecommendationEngine(context: Context, viewerId: String?) {
         val (limited, regular) = rest.partition { hasReducedRecommendationReach(it.viewerWarningCodes) }
         // Stable demotion after all regular candidates; never bypass it during
         // exhaustion, personalization, or the queue's preserve-candidates step.
-        return listOfNotNull(selected) + regular + limited
+        val seen = core.playbackRecency()
+        return listOfNotNull(selected) + preferFreshPlayback(regular, seen, SocialVideo::id) +
+            preferFreshPlayback(limited, seen, SocialVideo::id)
     }
+
+    fun hasFreshOrganic(videos: List<SocialVideo>): Boolean {
+        val seen = core.playbackRecency()
+        return videos.any { it.id !in seen && it.promotionCampaignId == null &&
+            !hasReducedRecommendationReach(it.viewerWarningCodes) }
+    }
+
+    fun rememberPlayback(video: SocialVideo) = core.rememberPlayback(video.id)
 
     fun explain(videoId: String): String = core.decision(videoId)?.reason ?: "Aberto a partir da sua seleção"
     fun recordExposure(video: SocialVideo) = core.expose(candidate(video))
