@@ -210,6 +210,7 @@ class VideoFeedRepository(context: Context) {
      */
     suspend fun searchVideoTopics(
         query: String,
+        includeSemantic: Boolean = true,
         onPartial: (VideoTopicSearchResult) -> Unit = {},
     ): VideoTopicSearchResult = coroutineScope {
         val normalized = query.trim().take(120)
@@ -262,9 +263,13 @@ class VideoFeedRepository(context: Context) {
             val conditions = terms.take(4).joinToString(",") { term ->
                 "or(" + videoSearchVariants(term).joinToString(",") { "ai_topics.cs.{$it}" } + ")"
             }
-            VideoTopicSearchResult(videos = searchVisibleVideos(viewer, mapOf("and" to "($conditions)"), 30, thematicOnly = true))
+            val ids = searchTopicPrefixIds(viewer, normalized)
+            val videos = if (ids == null) searchVisibleVideos(viewer, mapOf("and" to "($conditions)"), 30, thematicOnly = true)
+                else if (ids.isEmpty()) emptyList()
+                else searchVisibleVideos(viewer, mapOf("id" to "in.(${ids.joinToString(",")})"), 30, thematicOnly = true)
+            VideoTopicSearchResult(videos = videos)
         }
-        launchSearch(5_000) {
+        if (includeSemantic) launchSearch(5_000) {
             val response = searchRequest(viewer) { token ->
                 client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-search") {
                     bearerAuth(token)
@@ -279,7 +284,7 @@ class VideoFeedRepository(context: Context) {
         var successes = 0
         var received = 0
         // Names and their publications each send exactly one outcome.
-        val expected = 5
+        val expected = if (includeSemantic) 5 else 4
         var sessionFailure = false
         while (received < expected) {
             val outcome = outcomes.receive()
@@ -302,6 +307,24 @@ class VideoFeedRepository(context: Context) {
         } ?: combined
         if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         hydrated
+    }
+
+    /** Optional indexed prefix RPC. Older deployments retain exact topic matching. */
+    private suspend fun searchTopicPrefixIds(viewer: String, query: String): List<String>? {
+        val response = searchRequest(viewer) { token ->
+            client.post("$supabaseUrl/rest/v1/rpc/search_video_topic_prefix") {
+                header("apikey", anonKey)
+                bearerAuth(token)
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { put("_query", query); put("_limit", 30) })
+            }
+        }
+        if (response.status.value == 404) return null
+        if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
+        return response.body<JsonArray>().mapNotNull { row ->
+            ((row as? JsonObject)?.get("video_id") as? JsonPrimitive)?.contentOrNull
+        }.filter { id -> runCatching { java.util.UUID.fromString(id).toString() == id.lowercase() }.getOrDefault(false) }
+            .distinct().take(30)
     }
 
     private suspend fun searchNamedCreators(viewer: String, terms: List<String>): List<VideoTopicCreator> {
