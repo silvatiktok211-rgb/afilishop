@@ -3434,7 +3434,12 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         if (response.status.value == 409) {
             return getTable<LiveChatRow>("live_chat_messages", mapOf("select" to "*", "id" to "eq.${row.id}", "user_id" to "eq.${row.userId}", "live_id" to "eq.${row.liveId}", "limit" to "1")).single()
         }
-        requireBackendSuccess(response, "live_chat_messages")
+        if (response.status.value !in 200..299) {
+            val body = response.bodyAsText()
+            val reason = runCatching { wireJson.parseToJsonElement(body).jsonObject["message"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+            liveChatRejection(reason)?.let { throw it }
+            throw BackendFailure.http(response.status.value, "live_chat_messages", body)
+        }
         return response.body<List<LiveChatRow>>().single()
     }
 
