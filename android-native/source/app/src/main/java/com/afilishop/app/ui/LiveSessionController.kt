@@ -66,6 +66,10 @@ class LiveSessionController(
     private val giftIds = LinkedHashSet<String>()
     private val entrances = LinkedHashMap<String, Long>()
     private var entrance: LiveEntrance? = null
+    private var chatLimitRoom: String? = null
+    private val chatSendTimes = ArrayDeque<Long>()
+    private var previousChatText = ""
+    private var previousChatTime: Long? = null
 
     private fun current(id: String, generation: Long = roomGeneration) = generation == roomGeneration && mutable.value.active?.live?.id == id && account == userId()
     fun clearError() { mutable.update { it.copy(error = null) } }
@@ -304,8 +308,32 @@ class LiveSessionController(
         if (mutable.value.ended || !allow("comentar na live")) return false
         val content = text.trim().take(300)
         if (content.isEmpty() || mutable.value.chat.count { it.pending } >= 3) return false
+        if (retryId != null && mutable.value.chat.none {
+            it.id == retryId && it.userId == owner && it.failed && !it.pending && it.text == content
+        }) return false
+        if (chatLimitRoom != id) {
+            chatLimitRoom = id
+            chatSendTimes.clear()
+            previousChatText = ""
+            previousChatTime = null
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        while (chatSendTimes.firstOrNull()?.let { now - it >= 10_000 } == true) chatSendTimes.removeFirst()
+        val canonical = java.text.Normalizer.normalize(content, java.text.Normalizer.Form.NFKC)
+            .lowercase(java.util.Locale.ROOT).replace(Regex("\\s+"), " ")
+        val tooFast = chatSendTimes.size >= 5 || chatSendTimes.lastOrNull()?.let { now - it < 1_000 } == true
+        val duplicate = retryId == null && canonical == previousChatText &&
+            previousChatTime?.let { now - it < 15_000 } == true
+        if (tooFast || duplicate) {
+            mutable.update { it.copy(error = if (duplicate) "Evite repetir a mesma mensagem." else "Aguarde alguns segundos para comentar novamente.") }
+            return false
+        }
+        chatSendTimes.addLast(now)
+        previousChatText = canonical
+        previousChatTime = now
         val row = LiveChatRow(retryId ?: UUID.randomUUID().toString(), id, owner, content)
         val generation = roomGeneration
+        mutable.update { it.copy(error = null) }
         addChat(id, LiveChatEvent(row.id, owner, content, people[owner], pending = true))
         scope.launch {
             try { val saved = repository.sendLiveChat(row); if (current(id, generation)) addChat(id, event(saved), generation)
@@ -478,6 +506,7 @@ class LiveSessionController(
         roomJob?.cancel(); loadJob?.cancel(); likeJob?.cancel(); refreshJob?.cancel(); entryJob?.cancel()
         balanceJob?.cancel(); giftImagesJob?.cancel(); balanceLoadedAt = 0
         people.clear(); giftIds.clear(); entrances.clear(); entrance = null; loadedAt = 0; account = null
+        chatLimitRoom = null; chatSendTimes.clear(); previousChatText = ""; previousChatTime = null
         mutable.value = NativeLiveState()
     }
 }
