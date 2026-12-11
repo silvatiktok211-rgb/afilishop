@@ -269,7 +269,28 @@ class VideoFeedRepository(context: Context) {
                 else searchVisibleVideos(viewer, mapOf("id" to "in.(${ids.joinToString(",")})"), 30, thematicOnly = true)
             VideoTopicSearchResult(videos = videos)
         }
-        if (includeSemantic) launchSearch(5_000) {
+        var combined = VideoTopicSearchResult()
+        var successes = 0
+        var received = 0
+        // Names and their publications each send exactly one outcome.
+        val expected = 4
+        var sessionFailure = false
+        while (received < expected) {
+            val outcome = outcomes.receive()
+            received++
+            if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+            outcome.onSuccess { part ->
+                successes++
+                combined = mergeTopicSearch(combined, part)
+                onPartial(combined)
+            }.onFailure { failure ->
+                if ((failure as? VideoSearchFailure)?.kind == VideoSearchFailureKind.SESSION) sessionFailure = true
+            }
+        }
+        if (sessionFailure) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+        // AI is a fallback for sparse lexical results, never a requirement for ordinary queries.
+        if (includeSemantic && combined.videos.size < 6) {
+            launchSearch(5_000) {
             val response = searchRequest(viewer) { token ->
                 client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-search") {
                     bearerAuth(token)
@@ -280,17 +301,9 @@ class VideoFeedRepository(context: Context) {
             if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
             decodeVideoTopicResponse(response.bodyAsText())
         }
-        var combined = VideoTopicSearchResult()
-        var successes = 0
-        var received = 0
-        // Names and their publications each send exactly one outcome.
-        val expected = if (includeSemantic) 5 else 4
-        var sessionFailure = false
-        while (received < expected) {
-            val outcome = outcomes.receive()
-            received++
+            val extra = outcomes.receive()
             if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
-            outcome.onSuccess { part ->
+            extra.onSuccess { part ->
                 successes++
                 combined = mergeTopicSearch(combined, part)
                 onPartial(combined)
