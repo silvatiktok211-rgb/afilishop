@@ -67,6 +67,8 @@ data class FeedMemory(
     val interests: MutableList<String> = mutableListOf(),
     var exposures: Int = 0,
     var lastPositiveCategory: String? = null,
+    // Local-only playback history, independent of public view/engagement writes.
+    val lastPlaybackAt: MutableMap<String, Long> = mutableMapOf(),
 )
 
 interface FeedMemoryStorage {
@@ -118,6 +120,32 @@ class LocalFeedRanker(
         }
         val days = (atMs / DAY_MS - stored.updatedDay).coerceAtLeast(0)
         return if (days == 0L) stored.value else (stored.value * 0.97.pow(days.toDouble())).coerceAtLeast(0.05)
+    }
+
+    @Synchronized
+    fun rememberPlayback(videoId: String) {
+        if (videoId.isBlank()) return
+        val now = clock()
+        memory.lastPlaybackAt[videoId] = now
+        val cutoff = now - 30 * DAY_MS
+        memory.lastPlaybackAt.entries.removeAll { it.value < cutoff }
+        if (memory.lastPlaybackAt.size > 2000) {
+            memory.lastPlaybackAt.entries.sortedBy { it.value }
+                .take(memory.lastPlaybackAt.size - 2000).map { it.key }
+                .forEach { memory.lastPlaybackAt.remove(it) }
+        }
+        save()
+    }
+
+    /** Includes the previous persisted 30-id history during upgrade. */
+    @Synchronized
+    fun playbackRecency(): Map<String, Long> {
+        val now = clock()
+        val result = memory.lastPlaybackAt.filterValues { it >= now - 30 * DAY_MS }.toMutableMap()
+        memory.recentIds.forEachIndexed { index, id ->
+            if (id !in result) result[id] = now - (memory.recentIds.size - index) * 1000L
+        }
+        return result
     }
 
     @Synchronized
