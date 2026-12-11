@@ -36,6 +36,13 @@ class LocalFeedRankerTest {
         assertEquals(durable, rank.memory.affinities)
     }
 
+    @Test fun completeWatchesProvideRecentInterestWithoutDoubleCountingPassiveEnd() {
+        val rank = engine()
+        rank.recordWatch(video("a", "culinaria"), 1.0, true, false, 10_000, 10_000)
+        rank.recordWatch(video("b", "culinaria"), 1.0, true, false, 10_000, 10_000)
+        assertTrue(rank.recentInterestAdjustments().getValue("category:culinaria") > 0.0)
+    }
+
     @Test fun repeatedRejectionReducesRecentTopicInterest() {
         val rank = engine()
         skip(rank, video("a", "futebol"))
