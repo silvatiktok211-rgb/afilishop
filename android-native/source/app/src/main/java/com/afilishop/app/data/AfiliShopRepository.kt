@@ -2078,10 +2078,22 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
     suspend fun deleteOwnVideo(videoId: String): Boolean {
         val userId = session?.user?.id ?: return false
         if (videoId.isBlank()) return false
-        val deleted = deleteTable(
-            "social_videos",
-            mapOf("id" to "eq.$videoId", "user_id" to "eq.$userId"),
-        )
+        // A 204 with no affected rows is not a confirmed deletion.
+        val response = requestWithSessionRefresh(session?.accessToken, { token ->
+            client.delete("$supabaseUrl/rest/v1/social_videos") {
+                header("apikey", anonKey)
+                token?.let { bearerAuth(it) }
+                header("Prefer", "return=representation")
+                url.parameters.append("id", "eq.$videoId")
+                url.parameters.append("user_id", "eq.$userId")
+                url.parameters.append("select", "id,user_id")
+            }
+        }, ::refreshAfterUnauthorized)
+        requireBackendSuccess(response, "social_videos")
+        val deleted = response.body<List<JsonObject>>().any {
+            it["id"]?.jsonPrimitive?.contentOrNull == videoId &&
+                it["user_id"]?.jsonPrimitive?.contentOrNull == userId
+        }
         if (deleted) publicContentCache.invalidateVideos()
         return deleted
     }
