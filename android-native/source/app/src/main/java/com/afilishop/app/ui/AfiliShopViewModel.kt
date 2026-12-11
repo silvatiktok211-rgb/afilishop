@@ -2018,26 +2018,28 @@ class AfiliShopViewModel(
     }
 
     fun deleteOwnVideo(videoId: String) {
-        val snapshot = _uiState.value
-        val ownedVideo = (snapshot.videos + snapshot.profileVideos + snapshot.savedVideos)
-            .firstOrNull { it.id == videoId && it.userId == snapshot.user?.id }
-        val photoAlbum = ownedVideo?.videoUrl?.let { PhotoAlbum.fromVideoUrl(it) }
+        val owner = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            val ok = repository.deleteOwnVideo(videoId)
+            val ok = try {
+                repository.deleteOwnVideo(videoId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
             _uiState.update {
-                if (ok) {
-                    it.copy(
-                        videos = it.videos.filterNot { video -> video.id == videoId },
-                        profileVideos = it.profileVideos.filterNot { video -> video.id == videoId },
-                        moderationMessage = "Vídeo excluído.",
-                    )
-                } else {
-                    it.copy(moderationMessage = "Não foi possível excluir o vídeo.")
-                }
+                if (it.user?.id != owner) it
+                else if (ok) it.copy(
+                    videos = it.videos.filterNot { video -> video.id == videoId },
+                    profileVideos = it.profileVideos.filterNot { video -> video.id == videoId },
+                    savedVideos = it.savedVideos.filterNot { video -> video.id == videoId },
+                    savedVideoIds = it.savedVideoIds - videoId,
+                    likedVideoIds = it.likedVideoIds - videoId,
+                    moderationMessage = "Vídeo excluído.",
+                ) else it.copy(moderationMessage = "Não foi possível confirmar a exclusão do vídeo.")
             }
-            if (ok && photoAlbum != null && photoAlbum.storageDirectory.startsWith("${snapshot.user?.id}/")) {
-                photoAlbum.storagePaths.forEach { repository.deleteStorageObject("videos", it) }
-            }
+            // Storage cleanup is registered by the database trigger. Do not
+            // delete shared files or evidence based on an outdated local row.
         }
     }
 
