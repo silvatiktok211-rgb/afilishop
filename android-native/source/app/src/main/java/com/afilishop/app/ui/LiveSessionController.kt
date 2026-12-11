@@ -102,23 +102,30 @@ class LiveSessionController(
         if (account != userId()) reset()
         account = userId()
         loadRooms(force)
-        if (loadJob?.isActive == true || (!force && loadedAt > 0 && System.currentTimeMillis() - loadedAt < 15_000)) return
+        if (loadJob?.isActive == true || (!force && loadedAt > 0 && nowMillis() - loadedAt < 15_000)) return
         val owner = account
         mutable.update { it.copy(loading = true, error = null) }
         loadJob = scope.launch {
             try {
                 supervisorScope {
-                    val gifts = async { repository.listLiveGifts() }
-                    val eligible = async { owner?.let { repository.liveEligibility(it) } }
-                    val g = gifts.await()
-                    if (owner == userId()) mutable.update { it.copy(gifts = g) }
-                    val e = eligible.await()
-                    if (owner == userId()) mutable.update { it.copy(eligibility = e) }
-                    loadedAt = System.currentTimeMillis()
+                    // Gifts must never delay or prevent a fresh hosting permission.
+                    val gifts = launch {
+                        try {
+                            val g = repository.listLiveGifts()
+                            if (owner == userId()) mutable.update { it.copy(gifts = g) }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { /* Keep the previous gift catalog. */ }
+                    }
+                    val eligible = owner?.let { repository.liveEligibility(it) }
+                    if (owner == userId()) {
+                        mutable.update { it.copy(eligibility = eligible) }
+                        loadedAt = nowMillis()
+                    }
+                    gifts.join()
                 }
             } catch (e: CancellationException) { throw e
             } catch (_: Exception) {
-                if (owner == userId()) mutable.update { it.copy(error = "Não foi possível atualizar as lives. Tente novamente.") }
+                if (owner == userId()) mutable.update { it.copy(eligibility = null, error = "Não foi possível consultar sua autorização de live. Atualize e tente novamente.") }
             } finally { if (owner == userId()) mutable.update { it.copy(loading = false) } }
         }
     }
