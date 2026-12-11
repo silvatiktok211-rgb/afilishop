@@ -303,6 +303,9 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                     }
                 }
                 if (!compact) Text(elapsed, color = Color.White.copy(alpha = .85f), fontSize = 11.sp)
+                if (!isHost && !state.ended && !keyboardOpen) IconButton(onClick = { dismissKeyboard(); settings = true }) {
+                    Icon(Icons.Default.Tune, "Preferências da live", modifier = Modifier.size(20.dp), tint = Color.White)
+                }
             }
             if (!compact) Text(room.title ?: "Live AfiliShop", Modifier.padding(top = 6.dp), color = Color.White.copy(alpha = .85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (status != null && !state.ended) Text(status.orEmpty(), Modifier.padding(vertical = 4.dp), color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -349,13 +352,11 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                         canSend = message.isNotBlank() && !state.busy && state.chat.count { it.pending } < 3,
                         enabled = !state.busy,
                         keyboardOpen = keyboardOpen,
-                        narrow = maxWidth < 320.dp,
                         giftBusy = state.sendingGift,
                         onSend = { send() },
                         onGift = { openGifts() },
                         onLike = { controller.like(); heart++ },
                         onShare = { share() },
-                        onSettings = { dismissKeyboard(); settings = true },
                     )
                 } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(message, { message = it.take(300) }, Modifier.weight(1f), placeholder = { Text("Comentar…", fontSize = 13.sp) }, shape = RoundedCornerShape(24.dp), singleLine = true,
@@ -427,10 +428,10 @@ private fun MiniLiveGiftBox() {
 @Composable
 private fun CompactLiveComposer(
     message: String, onMessage: (String) -> Unit, canSend: Boolean, enabled: Boolean,
-    keyboardOpen: Boolean, narrow: Boolean, giftBusy: Boolean,
-    onSend: () -> Unit, onGift: () -> Unit, onLike: () -> Unit, onShare: () -> Unit, onSettings: () -> Unit,
+    keyboardOpen: Boolean, giftBusy: Boolean,
+    onSend: () -> Unit, onGift: () -> Unit, onLike: () -> Unit, onShare: () -> Unit,
 ) {
-    val actionSize = if (narrow) 44.dp else 48.dp
+    val actionSize = 48.dp
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         BasicTextField(
@@ -466,9 +467,6 @@ private fun CompactLiveComposer(
             IconButton(onClick = onShare, modifier = Modifier.size(actionSize)) {
                 Icon(Icons.Default.Share, "Compartilhar live", Modifier.size(24.dp), tint = Color.White)
             }
-            IconButton(onClick = onSettings, modifier = Modifier.size(actionSize)) {
-                Icon(Icons.Default.Tune, "Preferências da live", Modifier.size(20.dp), tint = Color.White)
-            }
         }
     }
 }
@@ -497,7 +495,7 @@ private fun CompactLiveGiftCatalog(
         if (state.giftReceipt != null && state.giftReceipt.id != receiptAtOpen) onDismiss()
     }
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-    val panelHeight = (screenHeight * .50f).coerceIn(200.dp, 440.dp)
+    val panelHeight = (screenHeight * if (screenHeight < 480.dp) .82f else .55f).coerceAtMost(440.dp)
     ModalBottomSheet(
         onDismissRequest = { if (!state.sendingGift) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -564,7 +562,7 @@ private fun CompactLiveGiftCatalog(
                 }
             }
             state.error?.let { Text(it, color = Color(0xFFFFB4AB), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            if (selected != null && !state.sendingGift) {
+            if (selected != null && !state.sendingGift && panelHeight >= 340.dp) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     Text("Quantidade", fontSize = 11.sp, color = Color.LightGray)
                     TextButton(onClick = { quantity = (quantity - 1).coerceAtLeast(1) }, enabled = quantity > 1,
@@ -595,10 +593,8 @@ private fun CompactLiveGiftCatalog(
             if (selected != null && balance != null && cost > balance.toLong()) {
                 Text("Saldo insuficiente · total: $cost moedas", fontSize = 11.sp, color = Color(0xFFFFC46C))
             }
-            TextButton(onClick = onMore, enabled = !state.sendingGift,
-                modifier = Modifier.align(Alignment.End), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
-                Text("Mais opções", color = Color.LightGray, fontSize = 11.sp)
-            }
+            Text("Mais opções", color = Color.LightGray, fontSize = 11.sp,
+                modifier = Modifier.align(Alignment.End).clickable(enabled = !state.sendingGift, onClick = onMore).padding(4.dp))
         }
         Spacer(Modifier.height(4.dp))
     }
