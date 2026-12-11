@@ -753,19 +753,18 @@ private fun VideoFeedContent(
         // pages before replaying anything. Preserve cursor and existing safety filters.
         if (ordinaryFeed && feedLoadError == null && videos.isEmpty() &&
             !recommendationEngine.hasFreshOrganic(refreshedVideos)) {
-            repeat(2) {
-                if (!feedExhausted && !recommendationEngine.hasFreshOrganic(refreshedVideos)) {
-                    try {
-                        val page = feedRepository.loadVideos(limit = initialLimit, offset = nextFeedOffset)
-                        nextFeedOffset += page.size
-                        if (page.size < initialLimit) feedExhausted = true
-                        refreshedVideos = (refreshedVideos + page).distinctBy { it.id }
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        nextPageError = "Não foi possível buscar mais vídeos. Tentar novamente"
-                        return@repeat
-                    }
+            for (attempt in 0 until 2) {
+                if (feedExhausted || recommendationEngine.hasFreshOrganic(refreshedVideos)) break
+                try {
+                    val page = feedRepository.loadVideos(limit = initialLimit, offset = nextFeedOffset)
+                    nextFeedOffset += page.size
+                    if (page.size < initialLimit) feedExhausted = true
+                    refreshedVideos = (refreshedVideos + page).distinctBy { it.id }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    nextPageError = "Não foi possível buscar mais vídeos. Tentar novamente"
+                    break
                 }
             }
         }
