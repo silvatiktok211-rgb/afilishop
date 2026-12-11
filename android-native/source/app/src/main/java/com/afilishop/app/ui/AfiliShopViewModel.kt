@@ -1191,16 +1191,20 @@ class AfiliShopViewModel(
         }
     }
 
-    fun beginVideoView(videoId: String, impressionId: String) {
-        if (videoId.isBlank() || impressionId.isBlank()) return
-        viewModelScope.launch { repository.beginVideoView(videoId, impressionId) }
+    fun beginVideoView(videoId: String, impressionId: String, viewerId: String? = _uiState.value.user?.id) {
+        if (viewerId == null || viewerId != _uiState.value.user?.id || videoId.isBlank() || impressionId.isBlank()) return
+        viewModelScope.launch {
+            if (_uiState.value.user?.id == viewerId) repository.beginVideoView(videoId, impressionId, viewerId)
+        }
     }
 
-    fun recordVideoView(videoId: String, impressionId: String, watchedMs: Long) {
-        if (videoId.isBlank() || impressionId.isBlank() || watchedMs < 3_000L) return
-        val write = videoInteractions.begin(videoId, _uiState.value.user?.id, membership = false)
+    fun recordVideoView(videoId: String, impressionId: String, watchedMs: Long, viewerId: String? = _uiState.value.user?.id) {
+        if (viewerId == null || viewerId != _uiState.value.user?.id ||
+            videoId.isBlank() || impressionId.isBlank() || watchedMs < 3_000L) return
+        val write = videoInteractions.begin(videoId, viewerId, membership = false)
         viewModelScope.launch {
-            val receipt = repository.recordVideoView(videoId, impressionId, watchedMs)
+            if (_uiState.value.user?.id != viewerId) return@launch
+            val receipt = repository.recordVideoView(videoId, impressionId, watchedMs, viewerId)
             if (!videoInteractions.finish(write, _uiState.value.user?.id)) return@launch
             // Only display a server count. A retry/cooldown never adds a local +1.
             receipt?.viewsCount?.let { total ->
@@ -2399,6 +2403,16 @@ class AfiliShopViewModel(
             )
         }
         return false
+    }
+
+    // Query the publishing entitlement directly, not the default zero in the account snapshot.
+    suspend fun confirmedPublishingTier(userId: String): Int? {
+        if (_uiState.value.user?.id != userId) return null
+        return try {
+            val tier = withTimeoutOrNull(12_000L) { repository.confirmedTier(userId) }
+            tier?.takeIf { _uiState.value.user?.id == userId }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null }
     }
 
     fun requestAgeVerification(action: String = "usar este recurso"): Boolean =
