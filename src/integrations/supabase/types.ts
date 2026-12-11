@@ -2968,6 +2968,7 @@ export type Database = {
       }
       social_videos: {
         Row: {
+          ai_topics: string[]
           comments_count: number
           created_at: string
           description: string | null
@@ -2994,6 +2995,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          ai_topics?: string[]
           comments_count?: number
           created_at?: string
           description?: string | null
@@ -3019,6 +3021,7 @@ export type Database = {
           views_count?: number
         }
         Update: {
+          ai_topics?: string[]
           comments_count?: number
           created_at?: string
           description?: string | null
@@ -4932,6 +4935,13 @@ export type Database = {
       notification_route_is_valid: {
         Args: { _link: string; _viewer: string }
         Returns: boolean
+      }
+      personalized_video_feed: {
+        Args: { _limit?: number; _offset?: number }
+        Returns: {
+          score: number
+          video_id: string
+        }[]
       }
       play_age_band: {
         Args: { _age_lower: number; _age_upper: number }

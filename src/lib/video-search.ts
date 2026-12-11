@@ -2,6 +2,7 @@ export type VideoSearchSource = {
   id: string;
   user_id: string;
   description?: string | null;
+  ai_topics?: string[] | null;
   product_title?: string | null;
   likes_count?: number | null;
   views_count?: number | null;
@@ -24,7 +25,7 @@ export function normalizeVideoQuery(value: string) {
 }
 
 export function buildVideoSearchDocument(video: VideoSearchSource) {
-  return [video.description, video.product_title]
+  return [video.description, video.product_title, video.ai_topics?.length ? `Assuntos: ${video.ai_topics.join(", ")}` : null]
     .filter((value): value is string => Boolean(value?.trim()))
     .join("\n")
     .trim()

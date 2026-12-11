@@ -422,6 +422,9 @@ export async function sendModeratedMessage({ userDb, db, userId, conversationId,
   return { allowed: false, risk_level: verdict.risk_level, reason: verdict.reason, ...penalty };
 }
 
+const VIDEO_TOPICS_HINT = `
+Além disso, em "topics" liste de 3 a 8 assuntos em português, minúsculos, do que o vídeo mostra (tema principal primeiro, depois subtemas e objetos visíveis). Ex.: ["futebol","esporte","gol","estádio"] ou ["culinária","receita","bolo","cozinha"].`;
+
 const VIDEO_SAFETY_PROMPT = `Você verifica vídeos antes da publicação no AfiliShop, uma plataforma para todas as idades.
 Recebe a descrição e até três quadros do vídeo. Bloqueie (adult=true) qualquer conteúdo com:
 - nudez, partes íntimas expostas, ato sexual, pornografia, erotismo explícito ou divulgação de conteúdo adulto;
@@ -434,8 +437,12 @@ Explique o motivo em português, em até 120 caracteres.`;
 const ADULT_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["adult", "reason"],
-  properties: { adult: { type: "boolean" }, reason: { type: "string" } },
+  required: ["adult", "reason", "topics"],
+  properties: {
+    adult: { type: "boolean" },
+    reason: { type: "string" },
+    topics: { type: "array", items: { type: "string" } },
+  },
 };
 
 /** Pre-publish safety check (text + up to three frames). AI errors fail open; missing frames do not. */
@@ -458,7 +465,7 @@ export async function checkVideoAdultContent(text: string, imageDataUrl: string 
         model: "openai/gpt-6.1-sol",
         store: false,
         reasoning: { effort: "low" },
-        instructions: VIDEO_SAFETY_PROMPT,
+        instructions: VIDEO_SAFETY_PROMPT + VIDEO_TOPICS_HINT,
         input: [{ role: "user", content }],
         text: { format: { type: "json_schema", name: "adult_check", strict: true, schema: ADULT_SCHEMA } },
       }),
@@ -477,7 +484,10 @@ export async function checkVideoAdultContent(text: string, imageDataUrl: string 
       for (const item of json.output ?? []) for (const c of item.content ?? []) if (c.type === "output_text") out += c.text ?? "";
     }
     const parsed = JSON.parse(out);
-    return { adult: Boolean(parsed.adult), reason: String(parsed.reason ?? "").slice(0, 200), checked: true };
+    const topics = Array.isArray(parsed.topics)
+      ? parsed.topics.map((t: unknown) => String(t).trim().toLowerCase().slice(0, 40)).filter(Boolean).slice(0, 8)
+      : [];
+    return { adult: Boolean(parsed.adult), reason: String(parsed.reason ?? "").slice(0, 200), checked: true, topics };
   } catch (e) {
     console.error("[video-check] failed", e);
     return { adult: false, reason: "", checked: false };

@@ -277,7 +277,9 @@ function PostarPage() {
 
       if (insertedVideo) {
         try {
-          await indexVideoForSearch({ data: { videoId: insertedVideo.id } });
+          await indexVideoForSearch({
+            data: { videoId: insertedVideo.id, topics: "topics" in verdict && Array.isArray(verdict.topics) ? verdict.topics : [] },
+          });
         } catch {
           // O feed tenta indexar novamente em segundo plano; a publicação não falha por isso.
         }

@@ -52,7 +52,7 @@ export async function indexVideos(db: any, videos: VideoSearchSource[]) {
 export async function indexPendingVideos(db: any, limit = 24) {
   const { data, error } = await db
     .from("social_videos")
-    .select("id,user_id,description,product_title")
+    .select("id,user_id,description,product_title,ai_topics")
     .eq("is_active", true)
     .eq("moderation_disabled", false)
     .is("search_embedding", null)

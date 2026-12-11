@@ -404,11 +404,12 @@ const ApiPublicAiModerationRoute = ApiPublicAiModerationRouteImport.update({
   path: '/api/public/ai-moderation',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicSecondaryReviewRoute = ApiPublicSecondaryReviewRouteImport.update({
-  id: '/api/public/secondary-review',
-  path: '/api/public/secondary-review',
-  getParentRoute: () => rootRouteImport,
-} as any)
+const ApiPublicSecondaryReviewRoute =
+  ApiPublicSecondaryReviewRouteImport.update({
+    id: '/api/public/secondary-review',
+    path: '/api/public/secondary-review',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicSendPushRoute = ApiPublicSendPushRouteImport.update({
   id: '/api/public/send-push',
   path: '/api/public/send-push',

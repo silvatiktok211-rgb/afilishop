@@ -123,12 +123,7 @@ function VideosFeed() {
           /* métricas automáticas não podem bloquear o feed */
         }
 
-        const { data, error } = await supabase
-          .from("social_videos")
-          .select("*")
-          .eq("is_active", true)
-          .order("created_at", { ascending: false })
-          .limit(PAGE_SIZE); // Carregar apenas PAGE_SIZE inicialmente
+        const { data, error } = await loadFeedPage(0);
 
         if (error) throw error;
 
@@ -198,12 +193,10 @@ function VideosFeed() {
 
     setLoadingMore(true);
     try {
-      const { data, error } = await supabase
-        .from("social_videos")
-        .select("*")
-        .eq("is_active", true)
-        .order("created_at", { ascending: false })
-        .range(allVideos.length, allVideos.length + PAGE_SIZE - 1);
+      const { data: rawData, error } = await loadFeedPage(allVideos.length);
+      const known = new Set(allVideos.map((video) => video.id));
+      const data = rawData?.filter((video) => !known.has(video.id)) ?? null;
+      if (rawData && rawData.length > 0 && data && data.length === 0) return;
 
       if (error) throw error;
 
