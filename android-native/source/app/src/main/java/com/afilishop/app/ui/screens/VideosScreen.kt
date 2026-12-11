@@ -289,7 +289,7 @@ fun VideoSearchScreen(
         val now = System.currentTimeMillis()
         val event = SearchChoice(q, now, videoId, creatorId)
         // Retry/rapid repeated taps are not independent preference signals.
-        if (choices.any { it.query == q && it.videoId == videoId && it.creatorId == creatorId && now - it.atMs in 0..30_000 }) return
+        if (choices.any { it.query == q && it.videoId == videoId && it.creatorId == creatorId && now - it.atMs in 0L..30_000L }) return
         saveChoices(listOf(event) + choices)
     }
     var history by remember(historyKey) {
@@ -514,9 +514,9 @@ fun VideoSearchScreen(
                 }
                 if (topicMatches.isNotEmpty()) {
                     item {
-                        Text(if (draft.isBlank()) "Assuntos em alta" else "Hashtags relacionadas",
+                        Text(if (draft.isBlank()) "Assuntos em alta" else "Assuntos relacionados",
                             fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
-                        Text("Hashtags de vídeos recentes", color = foreground.copy(alpha = .55f),
+                        Text("Assuntos de vídeos recentes", color = foreground.copy(alpha = .55f),
                             style = MaterialTheme.typography.labelSmall)
                     }
                     items(topicMatches, key = { "trend-$it" }) { topic ->
@@ -546,6 +546,20 @@ fun VideoSearchScreen(
                         Text(label, color = foreground.copy(alpha = if (selectedTab == index) 1f else .55f), fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal)
                         Spacer(Modifier.height(9.dp))
                         Box(Modifier.fillMaxWidth(.65f).height(2.dp).background(if (selectedTab == index) accent else Color.Transparent))
+                    }
+                }
+            }
+            val relatedHistory = if (editing) adaptiveSearchSuggestions(history,
+                pruneSearchChoices(choices, System.currentTimeMillis()), activeQuery)
+                .filterNot { normalizedSearchText(it) == normalizedSearchText(activeQuery) }.take(4) else emptyList()
+            if (relatedHistory.isNotEmpty()) {
+                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(relatedHistory, key = { it }) { term ->
+                        Text(term, modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                            .background(foreground.copy(alpha = .07f)).clickable { submit(term) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
