@@ -111,6 +111,33 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
     )
 }
 
+/** Compact chat overlay, independent of the video, gifts and room controls. */
+@Composable
+private fun LiveCompactChatRow(event: LiveChatEvent, host: Boolean, own: Boolean, onRetry: () -> Unit) {
+    val normal = event.kind == LiveEventKind.CHAT
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LiveProfileAvatar(event.userId, event.person?.avatarUrl, event.person?.displayName, 24.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(event.person?.displayName ?: if (own) "Você" else "Participante",
+                    Modifier.weight(1f, fill = false),
+                    color = Color.White.copy(alpha = .72f), fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (host) Text("CRIADOR", fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFFB16A),
+                    modifier = Modifier.background(Color.Black.copy(alpha = .4f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+            }
+            Text(event.text, color = if (normal) Color.White.copy(alpha = if (event.pending) .6f else 1f) else Color(0xFFFFC586),
+                fontSize = 13.sp, lineHeight = 17.sp,
+                style = MaterialTheme.typography.bodySmall.copy(shadow = androidx.compose.ui.graphics.Shadow(
+                    Color.Black.copy(alpha = .9f), blurRadius = 4f)))
+            if (own && event.pending) Text("Enviando…", color = Color.White.copy(alpha = .55f), fontSize = 10.sp)
+            if (own && event.failed) Text("Não enviado · tentar novamente", color = Color(0xFFFFB4AB), fontSize = 11.sp,
+                modifier = Modifier.clickable(onClick = onRetry).padding(vertical = 4.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller: LiveSessionController) {
@@ -158,7 +185,12 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     BackHandler { if (keyboardOpen) dismissKeyboard() else leave() }
     KeepLiveScreenAwake(keepAwake && !state.ended)
     LaunchedEffect(heart) { if (heart > 0) { heartProgress.snapTo(0f); heartProgress.animateTo(1f, tween(1100)) } }
-    LaunchedEffect(state.chat.lastOrNull()?.id) { if (chatScroll.firstVisibleItemIndex <= 1) chatScroll.animateScrollToItem(0) }
+    // Reverse layout already anchors the newest message at the bottom. Avoid
+    // starting an animation for every incoming comment during busy streams.
+    val newestChat = state.chat.lastOrNull()?.id
+    LaunchedEffect(newestChat) {
+        if (!chatScroll.isScrollInProgress && chatScroll.firstVisibleItemIndex == 0) chatScroll.scrollToItem(0)
+    }
     LaunchedEffect(state.giftReceipt?.id) { if (state.giftReceipt != null) { delay(4_000); controller.clearGiftReceipt() } }
     LaunchedEffect(room.startedAt, lifecycle, state.ended) {
         val start = runCatching { java.time.Instant.parse(room.startedAt).toEpochMilli() }.getOrNull()
@@ -223,22 +255,28 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
             Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
                 LiveEntranceBanner(state.entranceNotices.firstOrNull(), !compact && showEntrances && !state.ended, controller::entranceFinished)
                 state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                if (!state.ended) LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 280.dp), state = chatScroll, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                if (!state.ended) LazyColumn(
+                    Modifier.fillMaxWidth(if (compact) 1f else .86f)
+                        .weight(1f, fill = false).heightIn(max = if (compact) 150.dp else 260.dp),
+                    state = chatScroll, reverseLayout = true,
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                ) {
                     items(state.chat.asReversed(), key = { it.id }) { event ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            LiveProfileAvatar(event.userId, event.person?.avatarUrl, event.person?.displayName)
-                            Column(Modifier.weight(1f).background(Color.Black.copy(alpha = if (event.kind == LiveEventKind.CHAT) .32f else .16f), RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(event.person?.displayName ?: "Participante", Modifier.weight(1f, fill = false), color = Color(0xFFFFC586), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (event.userId == room.hostId) Text("CRIADOR", color = Color(0xFFFFC586), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                }
-                                Text(event.text, color = Color.White.copy(alpha = if (event.pending) .65f else .95f), fontSize = 13.sp)
-                                if (event.failed) Text("Falhou · tocar para reenviar", color = Color(0xFFFFB4AB), fontSize = 11.sp, modifier = Modifier.clickable { controller.sendChat(event.text, event.id) }.padding(vertical = 4.dp))
-                            }
-                        }
+                        LiveCompactChatRow(event, event.userId == room.hostId, event.userId == userId,
+                            onRetry = { controller.sendChat(event.text, event.id) })
                     }
                 }
-                if (!state.ended && chatScroll.firstVisibleItemIndex > 1) TextButton(onClick = { scope.launch { chatScroll.animateScrollToItem(0) } }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("↓ Mensagens recentes", color = Color.White) }
+                if (!state.ended && chatScroll.firstVisibleItemIndex > 0) {
+                    Surface(
+                        onClick = { scope.launch { chatScroll.scrollToItem(0) } },
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 3.dp),
+                        color = Color.Black.copy(alpha = .65f), shape = RoundedCornerShape(20.dp),
+                    ) {
+                        Text("↓ Mensagens recentes", color = Color.White, fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                    }
+                }
             }
             if (!giftSheet) {
                 state.error?.let { Text(it, Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Color(0xFFFFB4AB), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -249,11 +287,18 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                 AfiliButton(controller::leave, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = !state.busy) { Text("Voltar às lives") }
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(message, { message = it.take(300) }, Modifier.weight(1f), placeholder = { Text("Enviar mensagem…", fontSize = 13.sp) }, shape = RoundedCornerShape(28.dp), maxLines = 2,
+                    OutlinedTextField(message, { message = it.take(300) }, Modifier.weight(1f), placeholder = { Text("Comentar…", fontSize = 13.sp) }, shape = RoundedCornerShape(24.dp), singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
                         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedContainerColor = Color.Black.copy(alpha = .5f), unfocusedContainerColor = Color.Black.copy(alpha = .5f), unfocusedPlaceholderColor = Color.White.copy(alpha = .65f), focusedPlaceholderColor = Color.White.copy(alpha = .65f)),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }), enabled = !state.busy)
-                    FilledIconButton(onClick = { send() }, enabled = message.isNotBlank() && !state.busy && state.chat.count { it.pending } < 3) { Icon(Icons.Default.Send, "Enviar mensagem") }
+                    FilledIconButton(onClick = { send() }, enabled = message.isNotBlank() && !state.busy && state.chat.count { it.pending } < 3,
+                        modifier = Modifier.size(42.dp),
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFFF7900), contentColor = Color.White)) {
+                        Icon(Icons.Default.Send, "Enviar mensagem", modifier = Modifier.size(20.dp))
+                    }
                 }
+                if (keyboardOpen && message.length >= 250) Text("${message.length}/300", color = Color.White.copy(alpha = .75f),
+                    fontSize = 11.sp, modifier = Modifier.align(Alignment.End).padding(top = 2.dp))
                 if (!keyboardOpen) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     if (isHost) {
                         IconButton(onClick = { mic = !mic }) { Icon(if (mic) Icons.Default.Mic else Icons.Default.MicOff, if (mic) "Desligar microfone" else "Ligar microfone", tint = if (mic) Color.White else Color(0xFFFFB4AB)) }
