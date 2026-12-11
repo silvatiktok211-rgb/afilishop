@@ -770,7 +770,7 @@ private fun VideoSearchTile(video: SocialVideo, onOpen: () -> Unit) {
                 style = MaterialTheme.typography.labelSmall)
             Icon(Icons.Default.FavoriteBorder, contentDescription = "Curtidas", tint = foreground.copy(alpha = .65f),
                 modifier = Modifier.size(14.dp))
-            Text(formatVideoViews(video.likesCount.toLong()), color = foreground.copy(alpha = .65f),
+            Text(formatVideoViews((video.likesCount ?: 0).toLong()), color = foreground.copy(alpha = .65f),
                 style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
     }
