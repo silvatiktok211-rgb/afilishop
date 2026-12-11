@@ -79,7 +79,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -1967,7 +1966,7 @@ private fun VideoFeedItem(
             },
         )
     }
-    if (showPromotion) {
+    if (showPromotion && isOwner) {
         VideoBoostReferenceScreen(
             videoId = video.id,
             onDismiss = { showPromotion = false },
@@ -1995,12 +1994,6 @@ private fun VideoFeedItem(
             captionsAvailable = captionsAvailable,
             captionsEnabled = captionsEnabled,
             onDismiss = { showActions = false },
-            onPromote = {
-                showActions = false
-                if (viewModel.requestAgeVerification("impulsionar vídeos")) {
-                    showPromotion = true
-                }
-            },
             onDelete = {
                 showActions = false
                 showDelete = true
@@ -2056,6 +2049,13 @@ private fun VideoFeedItem(
             video = video, viewerId = state.user?.id, viewModel = viewModel,
             saved = saved, savePending = savePending, isOwner = isOwner,
             repostCount = repostCount,
+            onPromote = {
+                showShareSheet = false
+                if (isOwner && viewModel.uiState.value.user?.id == video.userId &&
+                    viewModel.requestAgeVerification("impulsionar vídeos")) {
+                    showPromotion = true
+                }
+            },
             onDismiss = { showShareSheet = false },
             onLogin = { showShareSheet = false; onRequireLogin() },
             onShared = {
@@ -2381,45 +2381,6 @@ private fun VideoFeedItem(
                             )
                         }
 
-                        if (isOwner) {
-                            Card(
-                                onClick = { showPromotion = true },
-                                modifier = Modifier.padding(top = 10.dp).widthIn(max = 310.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = Color.Black.copy(alpha = 0.62f),
-                                ),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.RocketLaunch,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFF7A1A),
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            "Impulsione seu vídeo",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                        Text(
-                                            "Veja público, orçamento e estimativa",
-                                            color = Color.White.copy(alpha = 0.76f),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
 
                         AnimatedVisibility(
                             visible = showProductCard,
@@ -2536,7 +2497,6 @@ private fun VideoFeedItem(
                         comments = comments,
                         shares = shares,
                         saves = saves,
-                        repostCount = repostCount,
                         soundTitle = soundLabel,
                         onProfile = onProfile,
                         onLike = {
