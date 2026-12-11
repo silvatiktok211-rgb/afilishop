@@ -40,7 +40,7 @@ BEGIN
     -- A report on a conversation is not a license to retain all of a user's chats.
     SELECT coalesce(jsonb_agg(to_jsonb(f)), '[]'::jsonb) INTO flags
       FROM public.message_flags f WHERE f.message_id=OLD.id;
-    keep_evidence := (OLD.is_flagged IS TRUE AND OLD.flag_severity IN ('high','critical'))
+    keep_evidence := coalesce(OLD.is_flagged IS TRUE AND OLD.flag_severity IN ('high','critical'),false)
       OR EXISTS (SELECT 1 FROM public.message_flags f WHERE f.message_id=OLD.id AND f.severity IN ('high','critical'))
       OR EXISTS (SELECT 1 FROM public.ai_moderation_events e WHERE e.content_type='message'
                  AND e.content_id=OLD.id AND e.action NOT IN ('approved','released')
@@ -77,9 +77,9 @@ BEGIN
       SET last_message_preview=coalesce((SELECT left(m.content,140) FROM public.messages m
                   WHERE m.conversation_id=OLD.conversation_id AND m.deleted_at IS NULL
                   ORDER BY m.created_at DESC,m.id DESC LIMIT 1),''),
-          last_message_at=(SELECT m.created_at FROM public.messages m
+          last_message_at=coalesce((SELECT m.created_at FROM public.messages m
                   WHERE m.conversation_id=OLD.conversation_id AND m.deleted_at IS NULL
-                  ORDER BY m.created_at DESC,m.id DESC LIMIT 1)
+                  ORDER BY m.created_at DESC,m.id DESC LIMIT 1),c.created_at)
       WHERE c.id=OLD.conversation_id;
     RETURN OLD;
 END $$;
