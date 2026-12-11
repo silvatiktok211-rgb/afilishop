@@ -9,18 +9,18 @@ import {
   shouldBlockBeforeDelivery,
 } from "../src/lib/moderation-policy.ts";
 
-test("primeira ofensa gera pausa de exatamente 30 segundos", () => {
-  assert.equal(cooldownSecondsForOffense(1), 30);
+test("primeira infração grave gera pausa curta de 15 segundos", () => {
+  assert.equal(cooldownSecondsForOffense(1), 15);
 });
 
-test("segunda ofensa em 24 horas gera pausa de exatamente 2 minutos", () => {
-  assert.equal(cooldownSecondsForOffense(2), 120);
+test("segunda infração grave gera pausa de 30 segundos", () => {
+  assert.equal(cooldownSecondsForOffense(2), 30);
 });
 
-test("terceira ofensa e seguintes geram pausa de exatamente 15 minutos", () => {
-  assert.equal(cooldownSecondsForOffense(3), 900);
-  assert.equal(cooldownSecondsForOffense(8), 900);
-  assert.deepEqual(CHAT_COOLDOWN_SECONDS, [30, 120, 900]);
+test("infrações graves repetidas não aumentam pausa automática acima de 30 segundos", () => {
+  assert.equal(cooldownSecondsForOffense(3), 30);
+  assert.equal(cooldownSecondsForOffense(8), 30);
+  assert.deepEqual(CHAT_COOLDOWN_SECONDS, [15, 30, 30]);
 });
 
 test("conflito bilateral pausa ambos por exatamente 3 minutos", () => {
@@ -56,4 +56,13 @@ test("infrações graves com evidência mantêm proteção", () => {
     assert.equal(chatEnforcement({risk_level:"high",categories:[category],confidence:0.98}),"restrict_sender");
     assert.equal(chatEnforcement({risk_level:"critical",categories:[category],confidence:0.98}),"restrict_sender");
   }
+});
+
+test("ofensa isolada não desativa o chat mesmo com classificação alta", () => {
+  for (const risk_level of ["medium","high","critical"]) {
+    assert.equal(chatEnforcement({risk_level,categories:["ofensa"],confidence:0.99}),"block_message");
+  }
+});
+test("ameaça acompanhada de insulto mantém a proteção grave", () => {
+  assert.equal(chatEnforcement({risk_level:"critical",categories:["ofensa","ameaca"],confidence:0.99}),"restrict_sender");
 });
