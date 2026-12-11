@@ -104,6 +104,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.History
@@ -319,7 +324,7 @@ fun VideoSearchScreen(
     var lexicalDone by remember(accountId, activeQuery, requestVersion) { mutableStateOf(false) }
     var enriching by remember(accountId, activeQuery, requestVersion) { mutableStateOf(false) }
     val latestEditing by rememberUpdatedState(editing)
-    val listState = key(accountId, activeQuery, requestVersion) { rememberLazyListState() }
+    val gridState = key(accountId, activeQuery, requestVersion) { rememberLazyGridState() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
@@ -629,19 +634,21 @@ fun VideoSearchScreen(
                     },
                     onAlternative = { selectedTab = if (selectedTab == 1) 2 else 1 },
                 )
-                currentResult != null -> LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                currentResult != null -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    state = gridState,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     // Search starts in Videos; draw actual clips first and keep
                     // related accounts compact, not a separate blocking screen.
-                    val firstVideos = if (selectedTab == 2) emptyList() else currentResult.videos.take(1)
-                    items(firstVideos, key = { it.id }) { video ->
+                    val firstVideos = if (selectedTab == 2) emptyList() else currentResult.videos.take(2)
+                    gridItems(firstVideos, key = { "video-${it.id}" }) { video ->
                         VideoSearchTile(video, onOpen = { openSearchVideo(video) })
                     }
                     if (currentResult.creators.isNotEmpty() && selectedTab != 2) {
-                        item(key = "related-creators") {
+                        item(key = "related-creators", span = { GridItemSpan(maxLineSpan) }) {
                             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween) {
@@ -668,7 +675,7 @@ fun VideoSearchScreen(
                     }
                     if (selectedTab == 2) {
                         currentResult.creators.forEach { creator ->
-                            item(key = "creator-${creator.id}") {
+                            item(key = "creator-${creator.id}", span = { GridItemSpan(maxLineSpan) }) {
                                 Row(Modifier.fillMaxWidth().clickable { openSearchCreator(creator.id) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     val avatar = creator.avatarUrl ?: currentResult.videos.firstOrNull { it.userId == creator.id }?.profile?.avatarUrl
                                     Box(Modifier.size(44.dp).clip(CircleShape).background(foreground.copy(alpha = .1f)), contentAlignment = Alignment.Center) {
@@ -684,15 +691,15 @@ fun VideoSearchScreen(
                             }
                         }
                     } else {
-                        items(currentResult.videos.drop(firstVideos.size), key = { it.id }) { video ->
+                        gridItems(currentResult.videos.drop(firstVideos.size), key = { "video-${it.id}" }) { video ->
                             VideoSearchTile(video, onOpen = { openSearchVideo(video) })
                         }
-                        if (!loading && !enriching && currentResult.videos.isEmpty()) item {
+                        if (!loading && !enriching && currentResult.videos.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                             Text("Nenhum vídeo relacionado encontrado.", color = foreground.copy(alpha = .6f),
                                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
                         }
                     }
-                    if (loading || enriching) item(key = "search-progress") {
+                    if (loading || enriching) item(key = "search-progress", span = { GridItemSpan(maxLineSpan) }) {
                         Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(20.dp), color = accent, strokeWidth = 2.dp)
                         }
@@ -722,13 +729,14 @@ private fun VideoSearchSkeleton(creatorsOnly: Boolean) {
                 }
             }
         } else {
-            repeat(3) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.width(116.dp).aspectRatio(3f / 4f).clip(RoundedCornerShape(8.dp)).background(shade))
-                    Column(Modifier.weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.fillMaxWidth(.95f).height(13.dp).clip(RoundedCornerShape(4.dp)).background(shade))
-                        Box(Modifier.fillMaxWidth(.7f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(shade))
-                        Box(Modifier.fillMaxWidth(.45f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(shade))
+            repeat(2) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    repeat(2) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(9f / 14f).clip(RoundedCornerShape(5.dp)).background(shade))
+                            Box(Modifier.fillMaxWidth(.95f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(shade))
+                            Box(Modifier.fillMaxWidth(.72f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(shade))
+                        }
                     }
                 }
             }
@@ -739,34 +747,32 @@ private fun VideoSearchSkeleton(creatorsOnly: Boolean) {
 @Composable
 private fun VideoSearchTile(video: SocialVideo, onOpen: () -> Unit) {
     val foreground = MaterialTheme.colorScheme.onSurface
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-        Box(Modifier.width(116.dp).aspectRatio(3f / 4f).clip(RoundedCornerShape(8.dp)).background(Color.Black),
+    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(9f / 14f).clip(RoundedCornerShape(5.dp)).background(Color.Black),
             contentAlignment = Alignment.Center) {
             val cover = video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: video.coverUrl?.takeIf { it.isNotBlank() }
             if (cover == null) Icon(Icons.Default.PlayArrow, null, tint = Color.White.copy(alpha = .55f), modifier = Modifier.size(36.dp))
             else AsyncImage(model = cover, contentDescription = video.caption ?: "Vídeo",
                 modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Row(Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = .5f)).padding(5.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                Text(formatVideoViews(video.viewsCount), color = Color.White, style = MaterialTheme.typography.labelSmall)
-            }
         }
-        Column(Modifier.weight(1f).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(video.caption.orEmpty().ifBlank { video.productTitle ?: "Vídeo AfiliShop" }, maxLines = 3,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(24.dp).clip(CircleShape).background(foreground.copy(alpha = .1f)), contentAlignment = Alignment.Center) {
-                    val avatar = video.profile?.avatarUrl
-                    if (avatar.isNullOrBlank()) Icon(Icons.Default.Person, null, tint = foreground.copy(alpha = .6f), modifier = Modifier.size(15.dp))
-                    else AsyncImage(model = avatar, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                }
-                Text(video.profile?.displayName ?: "Criador", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = foreground.copy(alpha = .65f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp))
+        Text(video.caption.orEmpty().ifBlank { video.productTitle ?: "Vídeo AfiliShop" },
+            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(top = 5.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.size(18.dp).clip(CircleShape).background(foreground.copy(alpha = .1f)), contentAlignment = Alignment.Center) {
+                val avatar = video.profile?.avatarUrl
+                if (avatar.isNullOrBlank()) Icon(Icons.Default.Person, null, tint = foreground.copy(alpha = .6f), modifier = Modifier.size(12.dp))
+                else AsyncImage(model = avatar, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
-            Text("${formatVideoViews(video.viewsCount)} visualizações", color = foreground.copy(alpha = .55f),
+            Text(video.profile?.displayName ?: "Criador", modifier = Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, color = foreground.copy(alpha = .65f),
                 style = MaterialTheme.typography.labelSmall)
+            Icon(Icons.Default.FavoriteBorder, contentDescription = "Curtidas", tint = foreground.copy(alpha = .65f),
+                modifier = Modifier.size(14.dp))
+            Text(formatVideoViews(video.likesCount.toLong()), color = foreground.copy(alpha = .65f),
+                style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
     }
 }
