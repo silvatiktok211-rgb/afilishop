@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
  */
 @OptIn(UnstableApi::class)
 object PublishMediaComposer {
-    private const val COMPRESSION_TRIGGER_BYTES = 20L * 1024L * 1024L
+    private const val COMPRESSION_TRIGGER_BYTES = SmartVideoCompression.MAX_BYTES
     // Native pages retain JPEG quality. This compatibility-only MP4 must fit
     // the existing 40 MB upload ceiling even for a 35-photo / 210s album.
     private const val PHOTO_COMPATIBILITY_BITRATE = 1_000_000
@@ -102,17 +102,34 @@ object PublishMediaComposer {
                         if (finished) return
                         val size = output.length()
                         if (!isImage && size > SmartVideoCompression.MAX_BYTES && !retried) {
-                            val base = plan ?: SmartVideoCompression.plan(
-                                info.durationMs, info.shortSide, info.fps, info.complexity)
+                            val base = runCatching {
+                                plan ?: SmartVideoCompression.plan(info.durationMs,
+                                    SmartVideoCompression.cappedShortSide(requireNotNull(info.width), requireNotNull(info.height)),
+                                    info.fps, info.complexity)
+                            }.getOrElse { fail(it); return }
                             // Post rather than starting a new export inside the encoder callback.
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                export(info, SmartVideoCompression.retry(base, size), true)
+                                if (!finished) runCatching {
+                                    export(info, SmartVideoCompression.retry(base, size), true)
+                                }.onFailure { fail(it) }
                             }
                             return
                         }
                         if (size <= 0L || size > SmartVideoCompression.MAX_BYTES) {
                             fail(IllegalArgumentException("Não foi possível preparar um arquivo de até 40 MB. Tente um vídeo mais curto."))
                             return
+                        }
+                        if (!isImage) {
+                            val width = exportResult.width
+                            val height = exportResult.height
+                            val expectedSide = plan?.shortSide ?: info.shortSide ?: 0
+                            if (width <= 0 || height <= 0 ||
+                                minOf(width, height) > SmartVideoCompression.MAX_SHORT_SIDE ||
+                                maxOf(width, height) > SmartVideoCompression.MAX_LONG_SIDE ||
+                                minOf(width, height) < expectedSide - 2) {
+                                fail(IllegalArgumentException("Não foi possível preservar a qualidade HD neste aparelho. Tente outro vídeo."))
+                                return
+                            }
                         }
                         finished = true
                         onResult(Result.success(Uri.fromFile(output)))
@@ -147,10 +164,17 @@ object PublishMediaComposer {
                 }
             }
             if (finished) return@launch
-            val plan = if (compress || (!isImage && (info.shortSide ?: 0) > 1080))
-                SmartVideoCompression.plan(info.durationMs, info.shortSide, info.fps, info.complexity)
-            else null
-            export(info, plan, false)
+            runCatching {
+                val plan = if (isImage) null else {
+                    val width = info.width ?: throw IllegalArgumentException("Não foi possível identificar a resolução do vídeo. Tente outro arquivo.")
+                    val height = info.height ?: throw IllegalArgumentException("Não foi possível identificar a resolução do vídeo. Tente outro arquivo.")
+                    val targetSide = SmartVideoCompression.cappedShortSide(width, height)
+                    if (compress || targetSide < minOf(width, height))
+                        SmartVideoCompression.plan(info.durationMs, targetSide, info.fps, info.complexity)
+                    else null // compatible tracks can be copied without losing quality
+                }
+                export(info, plan, false)
+            }.onFailure { fail(it) }
         }
         return {
             if (!finished) {
