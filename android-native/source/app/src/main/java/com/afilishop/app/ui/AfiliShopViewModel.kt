@@ -2119,17 +2119,6 @@ class AfiliShopViewModel(
     suspend fun reviewSocialSafety(id: String, decision: String, note: String): Boolean =
         repository.reviewSocialSafety(id, decision, note).also { if (it) loadAdminData() }
 
-    suspend fun publishStudioGift(
-        name: String, points: Int, order: Int,
-        cover: Uri, imageType: String, video: Uri, videoType: String,
-    ): String {
-        val current = _uiState.value
-        check(current.user != null && current.adminAccessOwner == current.user?.id && current.isAdmin) {
-            "Acesso restrito à conta administradora autorizada."
-        }
-        return repository.publishStudioGift(name, points, order, cover, imageType, video, videoType)
-    }
-
     fun uploadAdminBannerMedia(uri: Uri, contentType: String) {
         val current = _uiState.value
         val userId = current.user?.id
