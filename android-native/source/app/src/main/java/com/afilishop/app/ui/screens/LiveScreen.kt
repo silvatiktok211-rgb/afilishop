@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -35,6 +36,22 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalConfiguration
+import coil3.compose.AsyncImage
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -193,6 +210,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     }
     var confirmEnd by remember(room.id) { mutableStateOf(false) }
     var giftSheet by remember(room.id) { mutableStateOf(false) }
+    var legacyGiftSheet by remember(room.id) { mutableStateOf(false) }
     var giftInitial by remember(room.id) { mutableStateOf<String?>(null) }
     var settings by remember(room.id) { mutableStateOf(false) }
     var audience by remember(room.id) { mutableStateOf(false) }
@@ -230,7 +248,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         }
     }
     val effect = state.effects.firstOrNull()
-    val displayEffect = effect != null && !state.ended && !keyboardOpen && if (effect.welcome) showEntrances else showGifts
+    val displayEffect = effect != null && !state.ended && if (effect.welcome) showEntrances else showGifts
     LaunchedEffect(effect?.id, displayEffect) { if (effect != null && !displayEffect) controller.effectFinished(effect.id) }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
@@ -246,7 +264,6 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                     !chatScroll.isScrollInProgress
             }
         }
-        val showQuickRose = maxWidth >= 360.dp
         if (!state.ended && session.appId != null && session.channel != null && session.uid != null) {
             AgoraLiveView(session.appId, session.token, session.channel, session.uid, isHost, Modifier.fillMaxSize(), mic, camera, cameraSwitch, onStatus = { status = it }, initialFrontCamera = state.broadcastSettings.frontCamera)
         }
@@ -317,7 +334,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                     }
                 }
             }
-            if (!giftSheet) {
+            if (!giftSheet && !legacyGiftSheet) {
                 state.error?.let { Text(it, Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Color(0xFFFFB4AB), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 state.giftReceipt?.let { Text("✓ ${it.name} ×${it.quantity} enviado!", Modifier.padding(vertical = 4.dp), color = Color(0xFFFFC586), fontSize = 12.sp) }
             }
@@ -325,7 +342,22 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                 Text("Esta live foi encerrada", style = MaterialTheme.typography.headlineSmall, color = Color.White)
                 AfiliButton(controller::leave, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = !state.busy) { Text("Voltar às lives") }
             } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!isHost) {
+                    CompactLiveComposer(
+                        message = message,
+                        onMessage = { message = it.take(300) },
+                        canSend = message.isNotBlank() && !state.busy && state.chat.count { it.pending } < 3,
+                        enabled = !state.busy,
+                        keyboardOpen = keyboardOpen,
+                        narrow = maxWidth < 320.dp,
+                        giftBusy = state.sendingGift,
+                        onSend = { send() },
+                        onGift = { openGifts() },
+                        onLike = { controller.like(); heart++ },
+                        onShare = { share() },
+                        onSettings = { dismissKeyboard(); settings = true },
+                    )
+                } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(message, { message = it.take(300) }, Modifier.weight(1f), placeholder = { Text("Comentar…", fontSize = 13.sp) }, shape = RoundedCornerShape(24.dp), singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
                         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedContainerColor = Color.Black.copy(alpha = .5f), unfocusedContainerColor = Color.Black.copy(alpha = .5f), unfocusedPlaceholderColor = Color.White.copy(alpha = .65f), focusedPlaceholderColor = Color.White.copy(alpha = .65f)),
@@ -338,27 +370,25 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                 }
                 if (keyboardOpen && message.length >= 250) Text("${message.length}/300", color = Color.White.copy(alpha = .75f),
                     fontSize = 11.sp, modifier = Modifier.align(Alignment.End).padding(top = 2.dp))
-                if (!keyboardOpen) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                if (!keyboardOpen && isHost) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     if (isHost) {
                         IconButton(onClick = { mic = !mic }) { Icon(if (mic) Icons.Default.Mic else Icons.Default.MicOff, if (mic) "Desligar microfone" else "Ligar microfone", tint = if (mic) Color.White else Color(0xFFFFB4AB)) }
                         IconButton(onClick = { camera = !camera }) { Icon(if (camera) Icons.Default.Videocam else Icons.Default.VideocamOff, if (camera) "Desligar câmera" else "Ligar câmera", tint = Color.White) }
                         IconButton(onClick = { cameraSwitch++ }, enabled = camera) { Icon(Icons.Default.Cameraswitch, "Alternar câmera", tint = Color.White) }
                         IconButton(onClick = { share() }) { Icon(Icons.Default.Share, "Compartilhar live", tint = Color.White) }
                         TextButton(onClick = { confirmEnd = true }, enabled = !state.busy) { Text("Encerrar", color = Color(0xFFFFB4AB)) }
-                    } else {
-                        IconButton(onClick = { controller.like(); heart++ }) { Icon(Icons.Default.Favorite, "Curtir live", tint = MaterialTheme.colorScheme.primary) }
-                        val rose = state.gifts.firstOrNull { it.name.contains("rosa", true) || it.name.contains("rose", true) }
-                        if (rose != null && showQuickRose) IconButton(onClick = { openGifts(rose.id) }, enabled = !state.sendingGift) { Text("🌹", fontSize = 24.sp) }
-                        FilledTonalButton(onClick = { openGifts() }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) { Icon(Icons.Default.CardGiftcard, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Presentes", fontSize = 12.sp) }
-                        IconButton(onClick = { share() }) { Icon(Icons.Default.Share, "Compartilhar live", tint = Color.White) }
-                        IconButton(onClick = { dismissKeyboard(); settings = true }) { Icon(Icons.Default.Tune, "Preferências da live", tint = Color.White) }
                     }
                 }
             }
         }
     }
     if (confirmEnd) AlertDialog(onDismissRequest = { if (!state.busy) confirmEnd = false }, title = { Text("Encerrar transmissão?") }, text = { Text("A live será encerrada para todos os espectadores.") }, confirmButton = { TextButton(onClick = { confirmEnd = false; controller.leave() }, enabled = !state.busy) { Text("Encerrar live") } }, dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Continuar") } })
-    if (giftSheet && !state.ended) LiveGiftSheet(state, controller, giftInitial) { giftSheet = false }
+    if (giftSheet && !state.ended) CompactLiveGiftCatalog(
+        state, controller, giftInitial,
+        onMore = { giftSheet = false; legacyGiftSheet = true },
+        onDismiss = { giftSheet = false },
+    )
+    if (legacyGiftSheet && !state.ended) LiveGiftSheet(state, controller, giftInitial) { legacyGiftSheet = false }
     if (audience) LiveAudienceSheet(room, state.recentViewers) { audience = false }
     if (settings && !state.ended) LiveSettingsSheet(isHost, mic, camera, showEntrances, showGifts, effectSound, keepAwake,
         onMic = { enabled ->
@@ -367,6 +397,211 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
             } else mic = enabled
         }, onCamera = { camera = it }, onFlip = { cameraSwitch++ },
         onEntrances = { showEntrances = it }, onGifts = { showGifts = it }, onSound = { effectSound = it }, onAwake = { keepAwake = it }, onDismiss = { settings = false })
+}
+
+
+/** Small vector animation, without a GIF decoder or a network dependency. */
+@Composable
+private fun MiniLiveGiftBox() {
+    val pulse = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            pulse.animateTo(1.06f, tween(700))
+            pulse.animateTo(1f, tween(700))
+            delay(1600)
+        }
+    }
+    Canvas(Modifier.size(26.dp).graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }) {
+        val u = size.width / 26f
+        fun pt(x: Float, y: Float) = Offset(x * u, y * u)
+        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFFFAB24), Color(0xFFF35A10))),
+            topLeft = pt(3f, 10f), size = Size(20*u, 14*u), cornerRadius = CornerRadius(2*u))
+        drawRoundRect(Color(0xFFFF8A16), topLeft = pt(1f, 8f), size = Size(24*u, 5*u), cornerRadius = CornerRadius(1.5f*u))
+        drawRect(Color(0xFFFFE2A0), topLeft = pt(11f, 8f), size = Size(4*u, 16*u))
+        drawOval(Color(0xFFFFD581), topLeft = pt(5f, 2f), size = Size(8*u, 7*u), style = Stroke(1.8f*u))
+        drawOval(Color(0xFFFFD581), topLeft = pt(13f, 2f), size = Size(8*u, 7*u), style = Stroke(1.8f*u))
+        drawCircle(Color(0xFFFFF1BA).copy(alpha = .85f), radius = 1.3f*u, center = pt(24f, 5f))
+    }
+}
+
+@Composable
+private fun CompactLiveComposer(
+    message: String, onMessage: (String) -> Unit, canSend: Boolean, enabled: Boolean,
+    keyboardOpen: Boolean, narrow: Boolean, giftBusy: Boolean,
+    onSend: () -> Unit, onGift: () -> Unit, onLike: () -> Unit, onShare: () -> Unit, onSettings: () -> Unit,
+) {
+    val actionSize = if (narrow) 44.dp else 48.dp
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        BasicTextField(
+            value = message, onValueChange = onMessage, enabled = enabled,
+            modifier = Modifier.weight(1f), singleLine = true,
+            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+            cursorBrush = SolidColor(Color.White),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+            decorationBox = { inner ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color.Black.copy(alpha = .42f))
+                    .border(1.dp, Color.White.copy(alpha = .38f), RoundedCornerShape(24.dp))
+                    .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        if (message.isEmpty()) Text("Comentar…", color = Color.White.copy(alpha = .72f),
+                            fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        inner()
+                    }
+                    IconButton(onClick = onSend, enabled = canSend, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Default.Send, "Enviar mensagem", Modifier.size(18.dp),
+                            tint = Color.White.copy(alpha = if (canSend) 1f else .45f))
+                    }
+                }
+            },
+        )
+        if (!keyboardOpen) {
+            IconButton(onClick = onGift, enabled = !giftBusy, modifier = Modifier.size(actionSize).semantics { contentDescription = "Presentes" }) { MiniLiveGiftBox() }
+            IconButton(onClick = onLike, modifier = Modifier.size(actionSize)) {
+                Icon(Icons.Default.FavoriteBorder, "Curtir live", Modifier.size(25.dp), tint = Color.White)
+            }
+            IconButton(onClick = onShare, modifier = Modifier.size(actionSize)) {
+                Icon(Icons.Default.Share, "Compartilhar live", Modifier.size(24.dp), tint = Color.White)
+            }
+            IconButton(onClick = onSettings, modifier = Modifier.size(actionSize)) {
+                Icon(Icons.Default.Tune, "Preferências da live", Modifier.size(20.dp), tint = Color.White)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CompactLiveGiftCatalog(
+    state: NativeLiveState, controller: LiveSessionController, initialId: String?,
+    onMore: () -> Unit, onDismiss: () -> Unit,
+) {
+    val orange = Color(0xFFFF7900)
+    val gifts = state.gifts.filter { it.isActive }
+    var selectedId by rememberSaveable(initialId) { mutableStateOf(initialId) }
+    var specials by rememberSaveable { mutableStateOf(false) }
+    // Specials are animated gifts; use actual catalog metadata rather than fabricated items.
+    val shown = if (specials) gifts.filter { !it.videoUrl.isNullOrBlank() } else gifts
+    val selected = shown.firstOrNull { it.id == selectedId } ?: shown.firstOrNull()
+    var quantity by rememberSaveable(selected?.id) { mutableIntStateOf(1) }
+    val cost = (selected?.costPoints?.toLong() ?: 0L) * quantity
+    val balance = state.giftBalance
+    val canSend = selected != null && selected.costPoints >= 0 && !state.sendingGift &&
+        !state.balanceLoading && !state.balanceError && balance != null && cost <= balance.toLong()
+    val receiptAtOpen = remember { state.giftReceipt?.id }
+    LaunchedEffect(Unit) { controller.prepareGifts() }
+    LaunchedEffect(state.giftReceipt?.id) {
+        if (state.giftReceipt != null && state.giftReceipt.id != receiptAtOpen) onDismiss()
+    }
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val panelHeight = (screenHeight * .50f).coerceIn(200.dp, 440.dp)
+    ModalBottomSheet(
+        onDismissRequest = { if (!state.sendingGift) onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(0xFF17181C),
+        contentColor = Color.White,
+        scrimColor = Color.Black.copy(alpha = .12f),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().height(panelHeight).padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.CardGiftcard, null, Modifier.size(24.dp), tint = orange)
+                Spacer(Modifier.width(8.dp))
+                Text("Presentes", Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onDismiss, enabled = !state.sendingGift) {
+                    Icon(Icons.Default.Close, "Fechar presentes", tint = Color.White)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (special in listOf(false, true)) {
+                    val active = special == specials
+                    Surface(
+                        onClick = { specials = special },
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (active) orange else Color(0xFF2C2D32),
+                    ) {
+                        Text(if (special) "Especiais" else "Todos", Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                            color = if (active) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = .12f))
+            if (shown.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(if (specials) "Nenhum presente especial disponível." else "Nenhum presente disponível no momento.",
+                        color = Color.White.copy(alpha = .68f), textAlign = TextAlign.Center, fontSize = 13.sp)
+                }
+            } else {
+                LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 82.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp)) {
+                    items(shown, key = { it.id }) { gift ->
+                        val active = selected?.id == gift.id
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(if (active) Color(0xFF28272A) else Color.Transparent)
+                                .border(1.dp, if (active) orange else Color.White.copy(alpha = .07f), RoundedCornerShape(12.dp))
+                                .selectable(selected = active, role = Role.RadioButton, enabled = !state.sendingGift, onClick = { selectedId = gift.id })
+                                .padding(5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+                                val image = state.giftImages[gift.id] ?: gift.imageUrl
+                                if (!image.isNullOrBlank()) AsyncImage(model = image, contentDescription = gift.name,
+                                    modifier = Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit)
+                                else Text(gift.emoji ?: "🎁", fontSize = 32.sp)
+                            }
+                            Text(gift.name, color = Color.White, fontSize = 11.sp, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                            Text("🪙 ${gift.costPoints}", fontSize = 11.sp, color = Color(0xFFFFC46C), maxLines = 1)
+                        }
+                    }
+                }
+            }
+            state.error?.let { Text(it, color = Color(0xFFFFB4AB), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            if (selected != null && !state.sendingGift) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Quantidade", fontSize = 11.sp, color = Color.LightGray)
+                    TextButton(onClick = { quantity = (quantity - 1).coerceAtLeast(1) }, enabled = quantity > 1,
+                        contentPadding = PaddingValues(0.dp), modifier = Modifier.width(42.dp)) { Text("−", color = Color.White) }
+                    Text(quantity.toString(), fontSize = 13.sp)
+                    TextButton(onClick = { quantity = (quantity + 1).coerceAtMost(99) }, enabled = quantity < 99,
+                        contentPadding = PaddingValues(0.dp), modifier = Modifier.width(42.dp)) { Text("+", color = Color.White) }
+                }
+            }
+            Row(Modifier.fillMaxWidth().background(Color(0xFF23242A), RoundedCornerShape(16.dp)).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Saldo", color = Color.LightGray, fontSize = 11.sp)
+                    Text(if (state.balanceLoading) "…" else balance?.let { "🪙 $it" } ?: "—",
+                        color = Color.White, fontSize = 13.sp, maxLines = 1)
+                }
+                OutlinedButton(onClick = { controller.refreshGiftBalance(force = true) },
+                    enabled = !state.balanceLoading && !state.sendingGift,
+                    contentPadding = PaddingValues(horizontal = 8.dp), border = BorderStroke(1.dp, orange)) {
+                    Text("Atualizar", color = Color.White, fontSize = 11.sp)
+                }
+                Button(onClick = { selected?.let { controller.sendGift(it, quantity) } }, enabled = canSend,
+                    colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = Color.Black),
+                    contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Text(if (state.sendingGift) "Enviando…" else "Enviar", fontSize = 12.sp, maxLines = 1)
+                }
+            }
+            if (selected != null && balance != null && cost > balance.toLong()) {
+                Text("Saldo insuficiente · total: $cost moedas", fontSize = 11.sp, color = Color(0xFFFFC46C))
+            }
+            TextButton(onClick = onMore, enabled = !state.sendingGift,
+                modifier = Modifier.align(Alignment.End), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                Text("Mais opções", color = Color.LightGray, fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+    }
 }
 
 private tailrec fun Context.liveActivity(): Activity? = when (this) {
