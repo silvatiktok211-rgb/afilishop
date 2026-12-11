@@ -35,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -211,22 +210,6 @@ internal fun VideoInteractionRail(
             countSize = dimensions.countSize,
             onClick = onShare,
         )
-
-        if (repostCount != null) {
-            Row(
-                modifier = Modifier.clickable(onClick = onShare)
-                    .semantics { contentDescription = "$repostCount republicações" }
-                    .padding(vertical = 5.dp, horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Icon(Icons.Default.Repeat, contentDescription = null,
-                    tint = Color.White, modifier = Modifier.size(14.dp))
-                Text(compactVideoCount(repostCount), color = Color.White,
-                    fontSize = dimensions.countSize, fontWeight = FontWeight.Medium,
-                    style = TextStyle(shadow = Shadow(color = Color.Black.copy(alpha = .85f), blurRadius = 4f)))
-            }
-        }
 
         Spacer(Modifier.height(dimensions.gap + 5.dp))
 
