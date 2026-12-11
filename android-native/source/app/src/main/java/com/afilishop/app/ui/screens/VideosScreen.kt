@@ -612,7 +612,8 @@ private fun VideoFeedContent(
     val recommendationEngine = remember(state.user?.id) {
         VideoRecommendationEngine(context, state.user?.id)
     }
-    recommendationEngine.setCategoryNames(state.home.categories.associate { it.id to it.name })
+    val feedCategoryNames = remember(state.home.categories) { state.home.categories.associate { it.id to it.name } }
+    recommendationEngine.setCategoryNames(feedCategoryNames)
     val ordinaryFeed = creatorUserId == null && topicQuery == null && startVideoId == null
     // Paint unseen cached videos immediately; an exhausted cache must not
     // force the last watched clip to play before looking for new candidates.
@@ -1415,6 +1416,11 @@ private fun VideoFeedItem(
     var infoMessage by remember(video.id) { mutableStateOf<String?>(null) }
     var showProductCard by remember(video.id) { mutableStateOf(false) }
     var playbackError by remember(video.id) { mutableStateOf(false) }
+    var playerPlaying by remember(player) { mutableStateOf(player.isPlaying) }
+    var firstVideoFrame by remember(player) { mutableStateOf(false) }
+    val loadingPoster = remember(video.thumbnailUrl, video.coverUrl) {
+        video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: video.coverUrl?.takeIf { it.isNotBlank() }
+    }
     var backgroundAudioEnabled by remember(video.id) { mutableStateOf(false) }
     var captionsAvailable by remember(video.id) { mutableStateOf(false) }
     var captionsEnabled by remember(video.id) { mutableStateOf(false) }
@@ -1579,13 +1585,11 @@ private fun VideoFeedItem(
     // Remember real local playback even for visitors, without creating a public
     // view or calling the backend. One write per active exposure, never per loop.
     var seenThisExposure by remember(video.id, state.user?.id, isActive) { mutableStateOf(false) }
-    LaunchedEffect(video.id, state.user?.id, isActive, isAppForeground, paused, photoAlbum) {
+    LaunchedEffect(video.id, state.user?.id, isActive, isAppForeground, paused, photoAlbum, playerPlaying) {
         if (!isActive || !isAppForeground || paused || seenThisExposure) return@LaunchedEffect
         if (photoAlbum != null) {
             delay(1_000)
-        } else {
-            while (!player.isPlaying) delay(100)
-        }
+        } else if (!playerPlaying) return@LaunchedEffect
         if (!currentIsActive || !currentIsForeground) return@LaunchedEffect
         seenThisExposure = true
         currentOnSeenLocally()
@@ -1593,9 +1597,8 @@ private fun VideoFeedItem(
 
     // Start the server challenge on real playback. Qualification happens only
     // after 3 seconds of foreground playing time in the tick loop below.
-    LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum, impression?.id) {
-        if (photoAlbum == null && isActive && isAppForeground && !paused) {
-            while (isActive && isAppForeground && !paused && !player.isPlaying) delay(50)
+    LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum, impression?.id, playerPlaying) {
+        if (photoAlbum == null && isActive && isAppForeground && !paused && playerPlaying) {
             val activeImpression = impression
             if (player.isPlaying && activeImpression != null && !activeImpression.viewStarted) {
                 activeImpression.viewStarted = true
@@ -1615,8 +1618,9 @@ private fun VideoFeedItem(
 
     // Checkpoint cumulative real playing time at 5 seconds, then every 15 seconds.
     // Final submission uses the same impression. No per-second network events.
-    LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum, impression?.id) {
-        if (photoAlbum == null && isActive && isAppForeground && !paused) {
+    LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum, impression?.id, playerPlaying) {
+        if (photoAlbum == null && isActive && isAppForeground && !paused &&
+            impression != null && playerPlaying) {
             var lastTick = SystemClock.elapsedRealtime()
             while (isActive && isAppForeground && !paused) {
                 delay(250)
@@ -1678,7 +1682,12 @@ private fun VideoFeedItem(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playerPlaying = isPlaying
                 updateQualifiedView(isPlaying)
+            }
+
+            override fun onRenderedFirstFrame() {
+                firstVideoFrame = true
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -1712,6 +1721,7 @@ private fun VideoFeedItem(
             }
         }
         player.addListener(listener)
+        playerPlaying = player.isPlaying
         onDispose {
             finishImpression()
             player.removeListener(listener)
@@ -1912,6 +1922,23 @@ private fun VideoFeedItem(
                 it.resizeMode = videoResizeMode
             },
         )
+
+        // Use the existing cached cover only while the first real frame loads.
+        // No indefinite shimmer, extra video download or animation over playback.
+        if (photoAlbum == null && loadingPoster != null) {
+            AnimatedVisibility(
+                visible = !firstVideoFrame && !playbackError,
+                enter = fadeIn(tween(100)),
+                exit = fadeOut(tween(160)),
+            ) {
+                AsyncImage(
+                    model = loadingPoster,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+        }
 
         // Camada de gesto acima do AndroidView: garante que o player nativo não engula
         // o toque simples (pausar/continuar) nem o toque duplo (curtir + coração).
