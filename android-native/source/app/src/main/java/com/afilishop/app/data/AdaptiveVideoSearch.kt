@@ -63,7 +63,7 @@ internal fun adaptiveSearchOrder(result: VideoTopicSearchResult, query: String, 
     if (past.isEmpty()) return result
     val creatorNames = result.creators.associate { it.id to it.displayName.orEmpty() }
     fun relevance(v: SocialVideo): Int {
-        val name = normalizedSearchText(v.profile?.displayName ?: creatorNames[v.userId].orEmpty())
+        val name = normalizedSearchText(v.profile?.displayName ?: v.userId?.let(creatorNames::get).orEmpty())
         val fields = normalizedSearchText(listOf(v.caption.orEmpty(), v.productTitle.orEmpty(), v.aiTopics.joinToString(" "), name).joinToString(" "))
         val tokens = fields.split(" ")
         return if (words.all { w -> tokens.any { it.startsWith(w) } }) 2
