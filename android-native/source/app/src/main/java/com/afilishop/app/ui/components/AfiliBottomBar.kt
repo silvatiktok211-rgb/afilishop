@@ -85,6 +85,8 @@ fun AfiliBottomBar(selectedRoute: String, unreadMessageCount: Int = 0, onNavigat
                 val interaction = remember(item.route) { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
                 val scale by animateFloatAsState(if (pressed) .94f else 1f, tween(120), label = "nav-press")
+                val selectionAlpha by animateFloatAsState(if (selected) .12f else 0f, tween(180), label = "nav-selection")
+                val iconScale by animateFloatAsState(if (selected) 1.06f else 1f, tween(180), label = "nav-icon")
                 Column(
                     modifier = Modifier.weight(1f)
                         .selectable(selected = selected, role = Role.Tab, interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current, onClick = {
@@ -98,11 +100,11 @@ fun AfiliBottomBar(selectedRoute: String, unreadMessageCount: Int = 0, onNavigat
                         if (item.route == "upload") {
                             AfiliCreateBadge(Modifier.size(width = 50.dp, height = 40.dp))
                         } else {
-                            if (selected) Box(Modifier.size(44.dp, 34.dp)
-                                .background(activeColor.copy(alpha = .12f), RoundedCornerShape(14.dp)))
+                            Box(Modifier.size(44.dp, 34.dp)
+                                .background(activeColor.copy(alpha = selectionAlpha), RoundedCornerShape(14.dp)))
                             Icon(
                                 if (selected && item.route == "home") Icons.Filled.Home else item.icon,
-                                contentDescription = null, tint = tint, modifier = Modifier.size(24.dp),
+                                contentDescription = null, tint = tint, modifier = Modifier.size(24.dp).scale(iconScale),
                             )
                             if (item.route == "community" && unreadMessageCount > 0) {
                                 val countLabel = if (unreadMessageCount > 99) "99+" else unreadMessageCount.toString()
