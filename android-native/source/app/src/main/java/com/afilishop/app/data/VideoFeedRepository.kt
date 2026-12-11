@@ -26,6 +26,9 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import com.afilishop.app.model.AuthSession
 import io.ktor.client.statement.HttpResponse
@@ -78,6 +81,38 @@ internal fun videoTopicTerms(query: String): List<String> {
         .map { it.value.lowercase(java.util.Locale.ROOT) }.filter { it.length >= 2 }.toList()
     val meaningful = words.filterNot { it in setOf("de", "da", "do", "das", "dos", "em", "um", "uma", "com", "para") }
     return (meaningful.ifEmpty { words }).distinct().take(6)
+}
+
+/** Small, safe Portuguese spelling alternatives. No arbitrary PostgREST syntax. */
+internal fun videoSearchVariants(term: String): List<String> {
+    val plain = java.text.Normalizer.normalize(term, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT)
+    if (!plain.matches(Regex("[\\p{L}\\p{N}]+"))) return emptyList()
+    val accent = mapOf('a' to "áàâã", 'e' to "éê", 'i' to "í", 'o' to "óôõ", 'u' to "ú", 'c' to "ç")
+    val forms = linkedSetOf(term, plain)
+    for (i in plain.indices.reversed()) {
+        for (letter in accent[plain[i]].orEmpty()) {
+            forms.add(plain.replaceRange(i, i + 1, letter.toString()))
+        }
+    }
+    return forms.take(8).flatMap { listOf(it, if (it.endsWith("s") && it.length > 3) it.dropLast(1) else it + "s") }
+        .distinct().take(16)
+}
+
+internal fun mergeTopicSearch(first: VideoTopicSearchResult, next: VideoTopicSearchResult): VideoTopicSearchResult {
+    val videos = (first.videos + next.videos).filter { it.isActive }.groupBy { it.id }.values.map { rows ->
+        val original = rows.first()
+        val latest = rows.last()
+        latest.copy(profile = latest.profile ?: original.profile, product = latest.product ?: original.product,
+            aiTopics = latest.aiTopics.ifEmpty { original.aiTopics })
+    }
+    val creators = (first.creators + next.creators).groupBy { it.id }.values.map { rows ->
+        val original = rows.first()
+        val latest = rows.last()
+        latest.copy(displayName = latest.displayName ?: original.displayName, avatarUrl = latest.avatarUrl ?: original.avatarUrl,
+            videoCount = maxOf(rows.maxOf { it.videoCount }, videos.count { it.userId == latest.id }))
+    }.take(12)
+    return VideoTopicSearchResult(videos.take(60), creators, first.semantic || next.semantic)
 }
 
 internal fun recentVideoHashtags(videos: List<SocialVideo>): List<String> {
@@ -170,13 +205,66 @@ class VideoFeedRepository(context: Context) {
         return response
     }
 
-    /** Search is authenticated and uses the same Lovable ranking as the web feed. */
-    suspend fun searchVideoTopics(query: String): VideoTopicSearchResult {
+    /** Local lexical/name queries and optional semantic search run independently.
+     *  Deliver each verified result as it arrives, without waiting for hydration.
+     */
+    suspend fun searchVideoTopics(
+        query: String,
+        onPartial: (VideoTopicSearchResult) -> Unit = {},
+    ): VideoTopicSearchResult = coroutineScope {
         val normalized = query.trim().take(120)
         val terms = videoTopicTerms(normalized)
         if (terms.isEmpty()) throw VideoSearchFailure(VideoSearchFailureKind.INVALID_QUERY)
         val viewer = searchSession.read()?.user?.id ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
-        val primary = try {
+        if (!configured) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
+        val outcomes = Channel<Result<VideoTopicSearchResult>>(Channel.UNLIMITED)
+        fun launchSearch(timeoutMs: Long, block: suspend () -> VideoTopicSearchResult) = launch {
+            val outcome = try {
+                Result.success(withTimeoutOrNull(timeoutMs) { block() }
+                    ?: throw VideoSearchFailure(VideoSearchFailureKind.SERVER))
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { Result.failure(failure) }
+            outcomes.send(outcome)
+        }
+        // Names never wait for a model or video query. Show creators immediately.
+        launch {
+            val names = try {
+                Result.success(withTimeoutOrNull(3_000) { searchNamedCreators(viewer, terms) }
+                    ?: throw VideoSearchFailure(VideoSearchFailureKind.SERVER))
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { Result.failure(failure) }
+            outcomes.send(names.map { VideoTopicSearchResult(creators = it) })
+            val profiles = names.getOrNull().orEmpty()
+            val ids = profiles.map { it.id }.filter { runCatching {
+                java.util.UUID.fromString(it).toString() == it.lowercase()
+            }.getOrDefault(false) }
+            val byCreator = try {
+                if (names.isFailure) Result.failure(names.exceptionOrNull()!!)
+                else Result.success(VideoTopicSearchResult(
+                    videos = if (ids.isEmpty()) emptyList() else withTimeoutOrNull(2_000) {
+                        searchVisibleVideos(viewer, mapOf("user_id" to "in.(${ids.joinToString(",")})"), 30)
+                    } ?: throw VideoSearchFailure(VideoSearchFailureKind.SERVER),
+                    creators = profiles,
+                ))
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { Result.failure(failure) }
+            outcomes.send(byCreator)
+        }
+        launchSearch(4_000) {
+            val conditions = terms.take(4).joinToString(",") { term ->
+                val variants = videoSearchVariants(term).take(8)
+                "or(" + variants.flatMap { listOf("description.ilike.*$it*", "product_title.ilike.*$it*") }.joinToString(",") + ")"
+            }
+            VideoTopicSearchResult(videos = searchVisibleVideos(viewer, mapOf("and" to "($conditions)"), 30))
+        }
+        launchSearch(4_000) {
+            // Array containment uses actual stored topics; e.g. robo matches robôs.
+            val conditions = terms.take(4).joinToString(",") { term ->
+                "or(" + videoSearchVariants(term).joinToString(",") { "ai_topics.cs.{$it}" } + ")"
+            }
+            VideoTopicSearchResult(videos = searchVisibleVideos(viewer, mapOf("and" to "($conditions)"), 30, thematicOnly = true))
+        }
+        launchSearch(5_000) {
             val response = searchRequest(viewer) { token ->
                 client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-search") {
                     bearerAuth(token)
@@ -184,58 +272,82 @@ class VideoFeedRepository(context: Context) {
                     setBody(buildJsonObject { put("query", normalized) })
                 }
             }
-            when (response.status.value) {
-                400, 422 -> throw VideoSearchFailure(VideoSearchFailureKind.INVALID_QUERY)
-                in 200..299 -> decodeVideoTopicResponse(response.bodyAsText())
-                else -> null
+            if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
+            decodeVideoTopicResponse(response.bodyAsText())
+        }
+        var combined = VideoTopicSearchResult()
+        var successes = 0
+        var received = 0
+        // Names and their publications each send exactly one outcome.
+        val expected = 5
+        var sessionFailure = false
+        while (received < expected) {
+            val outcome = outcomes.receive()
+            received++
+            if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+            outcome.onSuccess { part ->
+                successes++
+                combined = mergeTopicSearch(combined, part)
+                onPartial(combined)
+            }.onFailure { failure ->
+                if ((failure as? VideoSearchFailure)?.kind == VideoSearchFailureKind.SESSION) sessionFailure = true
             }
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: VideoSearchFailure) { throw failure }
-        catch (_: Exception) { null }
-        // Use the same viewer and RLS, never an anonymous or admin fallback.
-        val fallback = if (primary == null || primary.creators.isNotEmpty() || primary.videos.isEmpty()) {
-            try { searchTextTopics(viewer, terms, primary == null || primary.videos.isEmpty()) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: VideoSearchFailure) { if (failure.kind == VideoSearchFailureKind.SESSION || primary == null) throw failure else null }
-            catch (_: Exception) { if (primary == null) throw VideoSearchFailure(VideoSearchFailureKind.SERVER) else null }
-        } else null
-        val videos = (primary?.videos.orEmpty() + fallback?.videos.orEmpty()).filter { it.isActive }.distinctBy { it.id }
-        val creators = (fallback?.creators.orEmpty() + primary?.creators.orEmpty()).distinctBy { it.id }.take(12)
-        val hydrated = attachCachedProducts(attachRemoteRelations(videos))
+        }
+        if (sessionFailure) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+        if (successes == 0) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
+        // Small best-effort profile hydration, after results are already visible.
+        val hydrated = withTimeoutOrNull(1_200) {
+            attachSearchProfiles(viewer, combined)
+        } ?: combined
         if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
-        return VideoTopicSearchResult(hydrated, creators, primary?.semantic == true)
+        hydrated
     }
 
-    private suspend fun searchTextTopics(viewer: String, terms: List<String>, includeText: Boolean): VideoTopicSearchResult = coroutineScope {
-        if (!configured) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
-        val named = async {
+    private suspend fun searchNamedCreators(viewer: String, terms: List<String>): List<VideoTopicCreator> {
+        val conditions = terms.take(4).joinToString(",") { term ->
+            "or(" + videoSearchVariants(term).take(8).joinToString(",") { "display_name.ilike.*$it*" } + ")"
+        }
+        val response = searchRequest(viewer) { token ->
+            client.get("$supabaseUrl/rest/v1/profiles_public") {
+                header("apikey", anonKey)
+                bearerAuth(token)
+                url.parameters.append("select", "id,display_name,avatar_url")
+                url.parameters.append("and", "($conditions)")
+                url.parameters.append("limit", "12")
+            }
+        }
+        if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
+        return response.body<List<VideoTopicCreator>>()
+    }
+
+    private suspend fun attachSearchProfiles(viewer: String, result: VideoTopicSearchResult): VideoTopicSearchResult {
+        val ids = result.videos.filter { it.profile == null }.mapNotNull { it.userId }.distinct().filter {
+            runCatching { java.util.UUID.fromString(it).toString() == it.lowercase() }.getOrDefault(false)
+        }
+        if (ids.isEmpty()) return result
+        return try {
             val response = searchRequest(viewer) { token ->
                 client.get("$supabaseUrl/rest/v1/profiles_public") {
                     header("apikey", anonKey)
                     bearerAuth(token)
                     url.parameters.append("select", "id,display_name,avatar_url")
-                    terms.forEach { url.parameters.append("display_name", "ilike.*$it*") }
-                    url.parameters.append("limit", "12")
+                    url.parameters.append("id", "in.(${ids.joinToString(",")})")
                 }
             }
-            if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
-            response.body<List<VideoTopicCreator>>()
-        }
-        val text = async {
-            if (!includeText) emptyList() else {
-                val conditions = terms.joinToString(",") { "or(description.ilike.*$it*,product_title.ilike.*$it*)" }
-                searchVisibleVideos(viewer, mapOf("and" to "($conditions)"), 40)
-            }
-        }
-        val profiles = named.await()
-        val validIds = profiles.map { it.id }.filter { runCatching { java.util.UUID.fromString(it).toString() == it.lowercase() }.getOrDefault(false) }
-        val byCreator = if (validIds.isEmpty()) emptyList() else
-            searchVisibleVideos(viewer, mapOf("user_id" to "in.(${validIds.joinToString(",")})"), 40)
-        val videos = (text.await() + byCreator).distinctBy { it.id }
-        VideoTopicSearchResult(videos, profiles.map { p -> p.copy(videoCount = videos.count { it.userId == p.id }) }, false)
+            if (response.status.value !in 200..299) return result
+            val profiles = response.body<List<Profile>>()
+            val byId = profiles.associateBy { it.id }
+            val videos = result.videos.map { it.copy(profile = it.profile ?: byId[it.userId]) }
+            mergeTopicSearch(result, VideoTopicSearchResult(videos, profiles.map {
+                VideoTopicCreator(it.id, it.displayName, it.avatarUrl, videos.count { v -> v.userId == it.id })
+            }))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: VideoSearchFailure) { if (failure.kind == VideoSearchFailureKind.SESSION) throw failure else result }
+        catch (_: Exception) { result }
     }
 
-    private suspend fun searchVisibleVideos(viewer: String, filters: Map<String, String>, limit: Int): List<SocialVideo> {
+    private suspend fun searchVisibleVideos(viewer: String, filters: Map<String, String>, limit: Int,
+        thematicOnly: Boolean = false): List<SocialVideo> {
         suspend fun request(select: String): List<SocialVideo>? {
             val response = searchRequest(viewer) { token ->
                 client.get("$supabaseUrl/rest/v1/social_videos") {
@@ -253,7 +365,9 @@ class VideoFeedRepository(context: Context) {
             if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
             return response.body<List<SocialVideo>>()
         }
-        return request(THEMATIC_VIDEO_SELECT) ?: request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT))
+        return if (thematicOnly) request(THEMATIC_VIDEO_SELECT)
+            ?: throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
+        else request(THEMATIC_VIDEO_SELECT) ?: request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT))
     }
 
     /** Recent visible hashtags, based on real posts rather than fabricated searches. */
