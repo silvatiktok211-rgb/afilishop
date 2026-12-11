@@ -354,6 +354,7 @@ class LocalFeedRanker(
                 row.video.viralStage >= 2 && row.video.viralUntilMs > now &&
                     // Collective momentum never overrides recent repeated rejection.
                     (recentInterest["category:${row.video.category}"] ?: 0.0) >= -0.05 &&
+                    row.video.tags.none { (recentInterest["tag:$it"] ?: 0.0) < -0.05 } &&
                     row.video.viralScore.isFinite() && row.video.viralScore >= .60 &&
                     row.video.category !in rejectionCategories &&
                     (row.video.creatorId == null || chosen.none { it.creatorId == row.video.creatorId }) &&
@@ -426,7 +427,8 @@ class LocalFeedRanker(
     @Synchronized
     internal fun recentInterestAdjustments(now: Long = clock()): Map<String, Double> {
         val recent = sessionEvents.takeLast(80).filter {
-            it.atMs <= now && now - it.atMs < 20 * 60_000L && it.action.signal != 0.0
+            it.atMs <= now && now - it.atMs < 20 * 60_000L &&
+                it.action.signal != 0.0 && it.action != FeedAction.PASSIVE_END
         }
         val byEntity = mutableMapOf<String, MutableMap<String, Double>>()
         for (event in recent) {
