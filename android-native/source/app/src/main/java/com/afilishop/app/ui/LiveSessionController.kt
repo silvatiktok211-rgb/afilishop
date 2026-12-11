@@ -337,7 +337,15 @@ class LiveSessionController(
         addChat(id, LiveChatEvent(row.id, owner, content, people[owner], pending = true))
         scope.launch {
             try { val saved = repository.sendLiveChat(row); if (current(id, generation)) addChat(id, event(saved), generation)
-            } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            } catch (e: CancellationException) { throw e }
+            catch (e: com.afilishop.app.data.LiveChatRejected) {
+                if (current(id, generation)) mutable.update { state ->
+                    val retryable = e.reason == "live_chat_slow_down"
+                    state.copy(error = e.message, chat = if (retryable)
+                        state.chat.map { if (it.id == row.id && it.pending) it.copy(pending = false, failed = true) else it }
+                    else state.chat.filterNot { it.id == row.id && it.pending })
+                }
+            } catch (_: Exception) {
                 if (current(id, generation)) mutable.update { state -> state.copy(chat = state.chat.map { if (it.id == row.id && it.pending) it.copy(pending = false, failed = true) else it }) }
             }
         }
