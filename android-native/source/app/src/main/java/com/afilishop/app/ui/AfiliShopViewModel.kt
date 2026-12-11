@@ -1185,6 +1185,68 @@ class AfiliShopViewModel(
         }
     }
 
+    private val pendingDirectVideoShares = mutableSetOf<Triple<String, String, String>>()
+
+    /** A confirmed send belongs to the ViewModel, not the disappearing share sheet. */
+    fun sendVideoToFriends(
+        context: android.content.Context,
+        viewerId: String,
+        video: SocialVideo,
+        recipientIds: List<String>,
+        message: String,
+        onShared: () -> Unit,
+    ): Boolean {
+        if (_uiState.value.user?.id != viewerId || !ensureSocialFeatures("compartilhar vídeos")) return false
+        val recipients = recipientIds.distinct().filter { it.isNotBlank() && it != viewerId }.take(5)
+        if (recipients.isEmpty() || message.isBlank()) return false
+        val accepted = recipients.filter { pendingDirectVideoShares.add(Triple(viewerId, video.id, it)) }
+        if (accepted.isEmpty()) return false
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            var sent = 0
+            var community: com.afilishop.app.data.CommunityRepository? = null
+            try {
+                val client = com.afilishop.app.data.CommunityRepository(appContext)
+                community = client
+                for (id in accepted) {
+                    if (_uiState.value.user?.id != viewerId) break
+                    try {
+                        check(feedFollowingStatus(viewerId, id))
+                        check(_uiState.value.user?.id == viewerId)
+                        val conversationId = client.startConversation(id).getOrThrow()
+                        val conversation = client.loadConversation(conversationId, reportFailure = true)
+                            ?: error("Conversa indisponível")
+                        check(conversation.otherUserId(viewerId) == id)
+                        val messages = client.loadMessages(conversationId, reportFailure = true)
+                        check(com.afilishop.app.data.conversationAccess(viewerId, conversation.status,
+                            conversation.requestedBy, messages.any { it.senderId == viewerId },
+                            false, conversation.moderationLocked).canSend)
+                        check(_uiState.value.user?.id == viewerId)
+                        client.sendMessage(conversationId, message).getOrThrow()
+                        sent++
+                        if (_uiState.value.user?.id == viewerId) onShared()
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { /* Report only confirmed sends. No automatic duplicate retries. */ }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Report the failed batch below. */ }
+            finally {
+                community?.close()
+                accepted.forEach { pendingDirectVideoShares.remove(Triple(viewerId, video.id, it)) }
+            }
+            if (_uiState.value.user?.id == viewerId) {
+                val feedback = when {
+                    sent == accepted.size && sent == 1 -> "Vídeo enviado."
+                    sent == accepted.size -> "Vídeo enviado para $sent pessoas."
+                    sent == 0 -> "Não foi possível confirmar o envio. Confira a conversa antes de tentar novamente."
+                    else -> "$sent de ${accepted.size} envios confirmados. Confira as conversas restantes."
+                }
+                _uiState.update { if (it.user?.id == viewerId) it.copy(videoActionMessage = feedback) else it }
+            }
+        }
+        return true
+    }
+
     fun recordVideoShare(videoId: String, displayedVideo: SocialVideo? = null) {
         if (_uiState.value.user != null && !ensureSocialFeatures("interagir com vídeos")) return
         // Compartilhar continua disponível sem login, mas a tabela de métricas
