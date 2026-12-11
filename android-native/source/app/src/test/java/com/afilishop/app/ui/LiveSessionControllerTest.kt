@@ -64,10 +64,10 @@ class LiveSessionControllerTest {
         override suspend fun setFollow(followerId: String, followingId: String, following: Boolean) = following
     }
 
-    private fun checkLive(allowed: Boolean = true, block: suspend (Backend, LiveSessionController) -> Unit) = runBlocking {
+    private fun checkLive(allowed: Boolean = true, chatClock: () -> Long = { System.nanoTime() / 1_000_000L }, block: suspend (Backend, LiveSessionController) -> Unit) = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val backend = Backend()
-        val controller = LiveSessionController(backend, scope, { "viewer" }, { allowed })
+        val controller = LiveSessionController(backend, scope, { "viewer" }, { allowed }, chatNowMillis = chatClock)
         try { controller.load(); block(backend, controller) } finally { scope.cancel() }
     }
 
@@ -225,15 +225,34 @@ class LiveSessionControllerTest {
         assertFalse(c.state.value.chat.single().failed)
     }
 
-    @Test fun retryRetainsMessageIdAfterLostResponse() = checkLive { backend, c ->
-        c.enter(liveId = "room"); backend.failSend = true
-        c.sendChat("Olá")
-        val failed = c.state.value.chat.single()
-        assertTrue(failed.failed)
-        backend.failSend = false
-        c.sendChat(failed.text, failed.id)
-        assertEquals(1, backend.sent.map { it.id }.distinct().size)
-        assertFalse(c.state.value.chat.single().failed)
+    @Test fun retryRetainsMessageIdAfterLostResponse() {
+        var now = 10_000L
+        checkLive(chatClock = { now }) { backend, c ->
+            c.enter(liveId = "room"); backend.failSend = true
+            assertTrue(c.sendChat("Olá"))
+            val failed = c.state.value.chat.single()
+            assertTrue(failed.failed)
+            backend.failSend = false
+            assertFalse(c.sendChat(failed.text, failed.id))
+            now += 1_000
+            assertTrue(c.sendChat(failed.text, failed.id))
+            assertEquals(2, backend.sent.size)
+            assertEquals(1, backend.sent.map { it.id }.distinct().size)
+            assertFalse(c.state.value.chat.single().failed)
+        }
+    }
+
+    @Test fun liveChatUsesMonotonicClockAndRetainsSpamLimits() {
+        var now = 10_000L
+        checkLive(chatClock = { now }) { backend, c ->
+            c.enter(liveId = "room")
+            assertTrue(c.sendChat("Primeira"))
+            assertFalse(c.sendChat("Segunda"))
+            now += 1_000
+            assertFalse(c.sendChat("Primeira"))
+            assertTrue(c.sendChat("Segunda"))
+            assertEquals(2, backend.sent.size)
+        }
     }
 
     @Test fun historyRefreshDoesNotRestoreFailedStatusOverSavedMessage() = checkLive { backend, c ->
