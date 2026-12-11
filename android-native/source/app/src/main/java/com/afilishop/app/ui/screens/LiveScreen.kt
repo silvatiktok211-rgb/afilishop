@@ -237,9 +237,9 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         val compact = keyboardOpen || maxHeight < 420.dp
         // The weighted column also respects the actual IME / system insets.
         // These are maximums, not forced heights on small or landscape screens.
-        val chatHeight = if (compact) (maxHeight * .24f).coerceAtMost(128.dp)
-            else (maxHeight * .32f).coerceAtMost(240.dp)
-        val chatFade = if (keyboardOpen) 38.dp else 30.dp
+        val chatHeight = if (keyboardOpen) (maxHeight * .24f).coerceAtMost(128.dp)
+            else (maxHeight * .20f).coerceAtMost(144.dp)
+        val chatFade = if (keyboardOpen) 38.dp else 24.dp
         val fadeLiveChat by remember(chatScroll) {
             derivedStateOf {
                 chatScroll.firstVisibleItemIndex == 0 && chatScroll.canScrollForward &&
