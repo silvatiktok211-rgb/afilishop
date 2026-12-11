@@ -292,7 +292,7 @@ fun VideoSearchScreen(
     var loading by remember(accountId) { mutableStateOf(false) }
     var error by remember(accountId) { mutableStateOf<SearchEmptyReason?>(null) }
     var editing by rememberSaveable(accountId) { mutableStateOf(true) }
-    val gridState = rememberLazyGridState()
+    val gridState = key(accountId, submitted, requestVersion) { rememberLazyGridState() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
@@ -334,7 +334,6 @@ fun VideoSearchScreen(
         loading = true
         error = null
         try {
-            gridState.scrollToItem(0)
             val found = repository.searchVideoTopics(submitted) { partial ->
                 if (partial.videos.isNotEmpty() || partial.creators.isNotEmpty()) result = partial
             }
