@@ -249,7 +249,20 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     }
     val effect = state.effects.firstOrNull()
     val displayEffect = effect != null && !state.ended && if (effect.welcome) showEntrances else showGifts
-    LaunchedEffect(effect?.id, displayEffect) { if (effect != null && !displayEffect) controller.effectFinished(effect.id) }
+    // Only video gifts take over the chat region. Static gifts and visitor
+    // welcomes retain the normal chat. Keep messages in the controller and
+    // restore the same list as soon as the current effect leaves the queue.
+    val giftCinematicActive = displayEffect && effect != null &&
+        !effect.welcome && !effect.videoUrl.isNullOrBlank()
+    LaunchedEffect(effect?.id, displayEffect) {
+        if (effect != null && !displayEffect) controller.effectFinished(effect.id)
+        else if (effect != null && giftCinematicActive) {
+            // A failed/stalled player must never leave the chat hidden forever.
+            // Normal completion uses the existing player's onFinished callback.
+            delay(30_000)
+            controller.effectFinished(effect.id)
+        }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val compact = keyboardOpen || maxHeight < 420.dp
@@ -271,7 +284,12 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .85f)))))
         if (!isHost && !state.ended) Box(Modifier.fillMaxSize().pointerInput(room.id) { detectTapGestures(onDoubleTap = { controller.like(); heart++ }) })
         if (heartProgress.value < 1f) Icon(Icons.Default.Favorite, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.Center).size(80.dp).graphicsLayer { translationY = -240 * heartProgress.value; alpha = 1 - heartProgress.value })
-        if (displayEffect && effect != null) key(effect.id) { LiveEffectOverlay(effect, onFinished = { controller.effectFinished(effect.id) }, soundOn = effectSound) }
+        // Keep the authored gift canvas at its original adaptive viewport size.
+        // The host video stays live underneath; transparent regions reveal it.
+        // The composer and room controls are composed above the gift.
+        if (displayEffect && effect != null) key(effect.id) {
+            LiveEffectOverlay(effect, onFinished = { controller.effectFinished(effect.id) }, soundOn = effectSound)
+        }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Surface(Modifier.weight(1f), shape = RoundedCornerShape(28.dp), color = Color.Black.copy(alpha = .5f)) {
@@ -311,9 +329,9 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
             if (status != null && !state.ended) Text(status.orEmpty(), Modifier.padding(vertical = 4.dp), color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Only the scrollable chat gives up height to the keyboard. Photos keep their diameter.
             Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
-                LiveEntranceBanner(state.entranceNotices.firstOrNull(), !compact && showEntrances && !state.ended, controller::entranceFinished)
-                state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                if (!state.ended) LazyColumn(
+                LiveEntranceBanner(state.entranceNotices.firstOrNull(), !giftCinematicActive && !compact && showEntrances && !state.ended, controller::entranceFinished)
+                if (!giftCinematicActive) state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (!state.ended && !giftCinematicActive) LazyColumn(
                     Modifier.fillMaxWidth(if (compact) 1f else .86f)
                         .weight(1f, fill = false).heightIn(max = chatHeight)
                         .liveChatTopFade(chatFade, fadeLiveChat),
@@ -326,7 +344,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                             onRetry = { controller.sendChat(event.text, event.id) })
                     }
                 }
-                if (!state.ended && chatScroll.firstVisibleItemIndex > 0) {
+                if (!state.ended && !giftCinematicActive && chatScroll.firstVisibleItemIndex > 0) {
                     Surface(
                         onClick = { scope.launch { chatScroll.scrollToItem(0) } },
                         modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 3.dp),
@@ -339,7 +357,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
             }
             if (!giftSheet && !legacyGiftSheet) {
                 state.error?.let { Text(it, Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Color(0xFFFFB4AB), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                state.giftReceipt?.let { Text("✓ ${it.name} ×${it.quantity} enviado!", Modifier.padding(vertical = 4.dp), color = Color(0xFFFFC586), fontSize = 12.sp) }
+                if (!giftCinematicActive) state.giftReceipt?.let { Text("✓ ${it.name} ×${it.quantity} enviado!", Modifier.padding(vertical = 4.dp), color = Color(0xFFFFC586), fontSize = 12.sp) }
             }
             if (state.ended) {
                 Text("Esta live foi encerrada", style = MaterialTheme.typography.headlineSmall, color = Color.White)
