@@ -283,7 +283,12 @@ class LocalFeedRanker(
         val result = mutableListOf<FeedDecision>()
         val chosen = (sessionShown + preceding).takeLast(2).toMutableList()
         val totalViews = catalog.sumOf { it.views.coerceAtLeast(0).toLong() } + memory.quality.values.sumOf { it.views.toLong() }
-        val preferred = pool.maxWithOrNull(compareBy<FeedCandidate> { affinity("category:${it.category}", now) }.thenByDescending { it.category })?.category
+        // A bounded, ephemeral adjustment from distinct recent videos. The
+        // persisted affinity and shopping-intent rules remain unchanged.
+        val recentInterest = if (mode == FeedMode.DESCOBRINDO) recentInterestAdjustments(now) else emptyMap()
+        val preferred = pool.maxWithOrNull(compareBy<FeedCandidate> {
+            rankingAffinity("category:${it.category}", now, recentInterest)
+        }.thenByDescending { it.category })?.category
         val focusOpen = sessionEvents.lastOrNull { it.action in setOf(FeedAction.PRODUCT_OPEN, FeedAction.CART) }?.video
         val focus = if (mode in setOf(FeedMode.COMPARAR, FeedMode.COMPRAR)) focusOpen?.category else preferred
         val from = memory.lastPositiveCategory
@@ -292,7 +297,7 @@ class LocalFeedRanker(
         val band = acceptedPriceBand()
         val startingExposure = memory.exposures + preceding.size
         val initialExplorationCoefficient = explorationCoefficient(startingExposure)
-        val baseScores = pool.associate { it.id to score(it, mode, emptyList(), totalViews, band, now, startingExposure) }
+        val baseScores = pool.associate { it.id to score(it, mode, emptyList(), totalViews, band, now, startingExposure, recentInterest) }
         while (pool.isNotEmpty() && result.size < limit.coerceIn(0, 200)) {
             val offset = sessionShown.size - modeStartAt + preceding.size + result.size
             val exposureIndex = startingExposure + result.size
@@ -347,6 +352,8 @@ class LocalFeedRanker(
                 exposureIndex >= 4 && exposureIndex % 5 == 4
             val viralQueue = if (viralSlot) scored.filter { row ->
                 row.video.viralStage >= 2 && row.video.viralUntilMs > now &&
+                    // Collective momentum never overrides recent repeated rejection.
+                    (recentInterest["category:${row.video.category}"] ?: 0.0) >= -0.05 &&
                     row.video.viralScore.isFinite() && row.video.viralScore >= .60 &&
                     row.video.category !in rejectionCategories &&
                     (row.video.creatorId == null || chosen.none { it.creatorId == row.video.creatorId }) &&
@@ -369,6 +376,13 @@ class LocalFeedRanker(
             val diverse = queue.filter { previous == null || it.video.category != previous.category ||
                 it.video.brand == null || it.video.brand != previous.brand }
             if (diverse.isNotEmpty()) queue = diverse
+            // Prefer another creator when alternatives exist in the same lane.
+            // This is not a hard access restriction or a reason to skip a page.
+            if (mode == FeedMode.DESCOBRINDO && !useViral && !coldInterests) {
+                val lastCreators = chosen.takeLast(2).mapNotNull { it.creatorId }.toSet()
+                val differentCreators = queue.filter { it.video.creatorId != null && it.video.creatorId !in lastCreators }
+                if (differentCreators.isNotEmpty()) queue = differentCreators
+            }
             if (useViral) {
                 // Blend momentum with existing relevance, not raw popularity.
                 val viral = queue.maxWithOrNull(compareBy<FeedScore> {
@@ -406,10 +420,43 @@ class LocalFeedRanker(
         it.action == FeedAction.PRODUCT_OPEN && it.video.productId == productId
     }?.video
 
+    /** Last 20 minutes, at most 80 signals, and at least two distinct videos per entity.
+     *  A single looping video cannot generate a short-term trend. No extra persistence.
+     */
+    @Synchronized
+    internal fun recentInterestAdjustments(now: Long = clock()): Map<String, Double> {
+        val recent = sessionEvents.takeLast(80).filter {
+            it.atMs <= now && now - it.atMs < 20 * 60_000L && it.action.signal != 0.0
+        }
+        val byEntity = mutableMapOf<String, MutableMap<String, Double>>()
+        for (event in recent) {
+            val decay = 0.5.pow((now - event.atMs) / 300_000.0)
+            val signal = event.action.signal.coerceIn(-1.0, 1.0) * decay
+            val keys = listOf("category:${event.video.category}") +
+                event.video.tags.distinct().take(64).map { "tag:$it" }
+            for (key in keys) {
+                val values = byEntity.getOrPut(key) { mutableMapOf() }
+                // Latest meaningful event per distinct video; repeated taps or loops
+                // never accumulate multiple votes for the same entity/video.
+                values[event.video.id] = signal
+            }
+        }
+        return byEntity.mapNotNull { (key, values) ->
+            val positive = values.values.count { it >= 0.25 }
+            val negative = values.values.count { it <= -0.25 }
+            if (positive < 2 && negative < 2) null
+            else key to (0.20 * values.values.average()).coerceIn(-0.20, 0.20)
+        }.toMap()
+    }
+
+    private fun rankingAffinity(key: String, now: Long, recentInterest: Map<String, Double>): Double =
+        (affinity(key, now) + (recentInterest[key] ?: 0.0)).coerceIn(0.0, 1.0)
+
     private fun score(video: FeedCandidate, mode: FeedMode, chosen: List<FeedCandidate>, totalViews: Long,
-                      band: ClosedFloatingPointRange<Double>?, now: Long, exposureIndex: Int): FeedScore {
-        val category = 0.34 * affinity("category:${video.category}", now)
-        val tag = 0.22 * if (video.tags.isEmpty()) 0.0 else video.tags.map { affinity("tag:$it", now) }.average()
+                      band: ClosedFloatingPointRange<Double>?, now: Long, exposureIndex: Int,
+                      recentInterest: Map<String, Double>): FeedScore {
+        val category = 0.34 * rankingAffinity("category:${video.category}", now, recentInterest)
+        val tag = 0.22 * if (video.tags.isEmpty()) 0.0 else video.tags.map { rankingAffinity("tag:$it", now, recentInterest) }.average()
         val brand = 0.14 * (video.brand?.let { affinity("brand:$it", now) } ?: 0.0)
         val local = memory.quality[video.id]
         val priorStats = memory.categoryQuality[video.category]
