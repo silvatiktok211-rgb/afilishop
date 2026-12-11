@@ -116,6 +116,13 @@ import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.key
 import com.afilishop.app.data.VideoTopicSearchResult
+import com.afilishop.app.data.SearchChoice
+import com.afilishop.app.data.normalizedSearchText
+import com.afilishop.app.data.pruneSearchChoices
+import com.afilishop.app.data.decodeSearchChoices
+import com.afilishop.app.data.encodeSearchChoices
+import com.afilishop.app.data.adaptiveSearchSuggestions
+import com.afilishop.app.data.adaptiveSearchOrder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -267,6 +274,24 @@ fun VideoSearchScreen(
         context.applicationContext.getSharedPreferences("video_topic_search_history", Context.MODE_PRIVATE)
     }
     val historyKey = accountId?.let { "recent_$it" }
+    val choiceKey = accountId?.let { "adaptive_$it" }
+    var choices by remember(choiceKey) {
+        mutableStateOf(pruneSearchChoices(decodeSearchChoices(choiceKey?.let { preferences.getString(it, null) }),
+            System.currentTimeMillis()))
+    }
+    fun saveChoices(items: List<SearchChoice>) {
+        choices = pruneSearchChoices(items, System.currentTimeMillis())
+        choiceKey?.let { preferences.edit().putString(it, encodeSearchChoices(choices)).apply() }
+    }
+    fun rememberChoice(query: String, videoId: String? = null, creatorId: String? = null) {
+        val q = normalizedSearchText(query.take(120))
+        if (choiceKey == null || q.length < 2) return
+        val now = System.currentTimeMillis()
+        val event = SearchChoice(q, now, videoId, creatorId)
+        // Retry/rapid repeated taps are not independent preference signals.
+        if (choices.any { it.query == q && it.videoId == videoId && it.creatorId == creatorId && now - it.atMs in 0..30_000 }) return
+        saveChoices(listOf(event) + choices)
+    }
     var history by remember(historyKey) {
         mutableStateOf(
             historyKey?.let { k ->
@@ -321,6 +346,7 @@ fun VideoSearchScreen(
         draft = normalized
         submitted = normalized
         saveHistory((listOf(normalized) + history.filterNot { it.equals(normalized, ignoreCase = true) }).take(20))
+        rememberChoice(normalized)
         editing = false
         selectedTab = 1
         selectedVideoId = null
@@ -337,14 +363,15 @@ fun VideoSearchScreen(
         result = null
         error = null
         loading = false
-        if (accountId == null || activeQuery.length < if (editing) 3 else 2) return@LaunchedEffect
+        if (accountId == null || activeQuery.length < (if (editing) 3 else 2)) return@LaunchedEffect
         loading = true
         try {
             if (editing) delay(400)
+            val memory = pruneSearchChoices(choices, System.currentTimeMillis())
             val found = repository.searchVideoTopics(activeQuery, includeSemantic = !editing) { partial ->
-                if (partial.videos.isNotEmpty() || partial.creators.isNotEmpty()) result = partial
+                if (partial.videos.isNotEmpty() || partial.creators.isNotEmpty()) result = adaptiveSearchOrder(partial, activeQuery, memory)
             }
-            result = found
+            result = adaptiveSearchOrder(found, activeQuery, memory)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -365,6 +392,24 @@ fun VideoSearchScreen(
         }
     }
 
+    fun openSearchVideo(video: SocialVideo) {
+        if (accountId != null) {
+            saveHistory((listOf(activeQuery) + history.filterNot { normalizedSearchText(it) == normalizedSearchText(activeQuery) }).take(20))
+            rememberChoice(activeQuery)
+            rememberChoice(activeQuery, video.id, video.userId)
+        }
+        keyboard?.hide()
+        selectedVideoId = video.id
+    }
+    fun openSearchCreator(id: String) {
+        if (accountId != null) {
+            saveHistory((listOf(activeQuery) + history.filterNot { normalizedSearchText(it) == normalizedSearchText(activeQuery) }).take(20))
+            rememberChoice(activeQuery)
+            rememberChoice(activeQuery, creatorId = id)
+        }
+        keyboard?.hide()
+        onProfile(id)
+    }
     val selected = selectedVideoId
     val currentResult = result.takeIf { resultQuery == activeQuery }
     if (selected != null && currentResult != null) {
@@ -439,13 +484,13 @@ fun VideoSearchScreen(
         }
 
         if (activeQuery.length < (if (editing) 3 else 2) || accountId == null) {
-            val matching = if (draft.isBlank()) history else history.filter { it.contains(draft.trim(), ignoreCase = true) }
+            val matching = adaptiveSearchSuggestions(history, pruneSearchChoices(choices, System.currentTimeMillis()), draft)
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                 if (matching.isNotEmpty()) {
                     item {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(if (draft.isBlank()) "Pesquisas recentes" else "Pesquisas relacionadas", fontWeight = FontWeight.Bold)
-                            if (draft.isBlank()) TextButton(onClick = { saveHistory(emptyList()) }) { Text("Limpar", color = accent) }
+                            if (draft.isBlank()) TextButton(onClick = { saveHistory(emptyList()); saveChoices(emptyList()) }) { Text("Limpar", color = accent) }
                         }
                     }
                     items(matching, key = { it }) { term ->
@@ -455,7 +500,10 @@ fun VideoSearchScreen(
                         ) {
                             Icon(Icons.Default.History, null, tint = foreground.copy(alpha = .55f), modifier = Modifier.size(20.dp))
                             Text(term, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            IconButton(onClick = { saveHistory(history.filterNot { it == term }) }, modifier = Modifier.size(28.dp)) {
+                            IconButton(onClick = {
+                                saveHistory(history.filterNot { it == term })
+                                saveChoices(choices.filterNot { it.query == normalizedSearchText(term) })
+                            }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Default.Close, "Excluir pesquisa", tint = foreground.copy(alpha = .55f), modifier = Modifier.size(16.dp))
                             }
                         }
@@ -546,7 +594,7 @@ fun VideoSearchScreen(
                     // related accounts compact, not a separate blocking screen.
                     val firstVideos = if (selectedTab == 2) emptyList() else currentResult.videos.take(2)
                     gridItems(firstVideos, key = { it.id }) { video ->
-                        VideoSearchTile(video, onOpen = { keyboard?.hide(); selectedVideoId = video.id })
+                        VideoSearchTile(video, onOpen = { openSearchVideo(video) })
                     }
                     if (currentResult.creators.isNotEmpty() && selectedTab != 2) {
                         item(key = "related-creators", span = { GridItemSpan(maxLineSpan) }) {
@@ -559,7 +607,7 @@ fun VideoSearchScreen(
                                 }
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     items(currentResult.creators.take(8), key = { it.id }) { creator ->
-                                        Column(Modifier.width(82.dp).clickable { onProfile(creator.id) }.padding(vertical = 4.dp),
+                                        Column(Modifier.width(82.dp).clickable { openSearchCreator(creator.id) }.padding(vertical = 4.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally) {
                                             val avatar = creator.avatarUrl ?: currentResult.videos.firstOrNull { it.userId == creator.id }?.profile?.avatarUrl
                                             Box(Modifier.size(48.dp).clip(CircleShape).background(foreground.copy(alpha = .08f)), contentAlignment = Alignment.Center) {
@@ -577,7 +625,7 @@ fun VideoSearchScreen(
                     if (selectedTab == 2) {
                         currentResult.creators.forEach { creator ->
                             item(key = "creator-${creator.id}", span = { GridItemSpan(maxLineSpan) }) {
-                                Row(Modifier.fillMaxWidth().clickable { onProfile(creator.id) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.fillMaxWidth().clickable { openSearchCreator(creator.id) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     val avatar = creator.avatarUrl ?: currentResult.videos.firstOrNull { it.userId == creator.id }?.profile?.avatarUrl
                                     Box(Modifier.size(44.dp).clip(CircleShape).background(foreground.copy(alpha = .1f)), contentAlignment = Alignment.Center) {
                                         if (avatar.isNullOrBlank()) Icon(Icons.Default.Person, null, tint = foreground)
@@ -593,7 +641,7 @@ fun VideoSearchScreen(
                         }
                     } else {
                         gridItems(currentResult.videos.drop(firstVideos.size), key = { it.id }) { video ->
-                            VideoSearchTile(video, onOpen = { keyboard?.hide(); selectedVideoId = video.id })
+                            VideoSearchTile(video, onOpen = { openSearchVideo(video) })
                         }
                         if (!loading && currentResult.videos.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                             Text("Nenhum vídeo relacionado encontrado.", color = foreground.copy(alpha = .6f),
