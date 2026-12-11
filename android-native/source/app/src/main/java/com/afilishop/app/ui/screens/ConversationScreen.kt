@@ -1650,7 +1650,29 @@ internal fun MessageBubble(
                 allowEdit = shared == null,
                 onOpen = if (shared != null && publication != null && !message.isFlagged) ({ onOpenVideo(shared.id) }) else null,
             ) { interactionModifier ->
-                Surface(
+                if (shared != null) {
+                    // Shared videos are standalone media cards, not tinted text
+                    // bubbles. Keep the existing long press and tap behavior.
+                    Column(interactionModifier.widthIn(max = maxWidth),
+                        horizontalAlignment = if (own) Alignment.End else Alignment.Start) {
+                        SharedChatVideoCard(publication, previewLoading, previewFailed,
+                            onRetry = { previewRetry++ })
+                        if (shared.note.isNotBlank()) {
+                            Surface(
+                                modifier = Modifier.padding(top = 4.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (own) outgoingColor else ConversationIncoming,
+                                contentColor = if (own) Color(0xFFFFF4E9) else ConversationText,
+                            ) {
+                                Text(shared.note, style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = fontSizeSp.sp, lineHeight = (fontSizeSp + 7).sp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            }
+                        }
+                        MessageMetadata(message, own, Modifier.align(Alignment.End).padding(top = 4.dp),
+                            bubbleColor = ConversationBlack)
+                    }
+                } else Surface(
                     modifier = interactionModifier.widthIn(max = maxWidth),
                     shape = RoundedCornerShape(
                         topStart = 17.dp, topEnd = 17.dp,
@@ -1661,15 +1683,7 @@ internal fun MessageBubble(
                     contentColor = if (own) Color(0xFFFFF4E9) else ConversationText,
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        if (shared != null) {
-                            SharedChatVideoCard(publication, previewLoading, previewFailed, onRetry = { previewRetry++ })
-                            if (shared.note.isNotBlank()) {
-                                Text(shared.note, style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontSize = fontSizeSp.sp, lineHeight = (fontSizeSp + 7).sp),
-                                    modifier = Modifier.padding(top = 6.dp))
-                            }
-                            MessageMetadata(message, own, Modifier.align(Alignment.End).padding(top = 4.dp), bubbleColor = if (own) outgoingColor else ConversationIncoming)
-                        } else if (!message.attachmentType.isNullOrBlank()) {
+                        if (!message.attachmentType.isNullOrBlank()) {
                             ChatAttachmentPreview(repository, message.attachmentType, message.attachmentUrl, own, onProduct)
                             if (!message.content.isNullOrBlank()) {
                                 Text(message.content, style = MaterialTheme.typography.bodyLarge.copy(
@@ -1749,10 +1763,10 @@ private fun SharedChatVideoCard(
             val author = video.profile?.displayName?.takeIf { it.isNotBlank() }
                 ?: video.profile?.username?.takeIf { it.isNotBlank() }
                 ?: "Vídeo compartilhado"
-            Text(author, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+            Text(author, color = ConversationText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
             video.caption?.takeIf { it.isNotBlank() }?.let {
-                Text(it, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(it, color = ConversationMuted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
