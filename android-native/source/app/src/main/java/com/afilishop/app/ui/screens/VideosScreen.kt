@@ -613,11 +613,15 @@ private fun VideoFeedContent(
         VideoRecommendationEngine(context, state.user?.id)
     }
     recommendationEngine.setCategoryNames(state.home.categories.associate { it.id to it.name })
-    // Paint cached feed immediately. Personalization of refreshed candidates runs
+    val ordinaryFeed = creatorUserId == null && topicQuery == null && startVideoId == null
+    // Paint unseen cached videos immediately; an exhausted cache must not
+    // force the last watched clip to play before looking for new candidates.
+    // Personalization of refreshed candidates runs
     // on Dispatchers.Default below so regex/affinity scoring never blocks first frame.
     val initialVideos = remember(creatorUserId, state.user?.id) {
         when {
             topicQuery != null -> initialTopicResult?.videos.orEmpty()
+            ordinaryFeed && !recommendationEngine.hasFreshOrganic(state.videos) -> emptyList()
             creatorUserId == null -> recommendationEngine.orderQueue(
                 state.videos,
                 selectedVideoId = startVideoId,
@@ -635,6 +639,7 @@ private fun VideoFeedContent(
     var nextFeedOffset by remember(creatorUserId, state.user?.id) { mutableIntStateOf(40) }
     var loadingMore by remember(creatorUserId, state.user?.id) { mutableStateOf(false) }
     var refreshingFeed by remember(creatorUserId, state.user?.id) { mutableStateOf(true) }
+    var protectedVideoPrefix by remember(creatorUserId, startVideoId, state.user?.id) { mutableIntStateOf(0) }
     var feedLoadError by remember(creatorUserId, state.user?.id) { mutableStateOf<String?>(null) }
     var feedRetryToken by remember(creatorUserId, state.user?.id) { mutableIntStateOf(0) }
     var feedExhausted by remember(creatorUserId, state.user?.id) { mutableStateOf(false) }
@@ -717,7 +722,7 @@ private fun VideoFeedContent(
             feedRepository.loadVideos(
                 limit = initialLimit,
                 creatorUserId = creatorUserId,
-                forceRefresh = feedRetryToken > 0,
+                forceRefresh = feedRetryToken > 0 || ordinaryFeed,
                 offset = 0,
             )
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -744,6 +749,26 @@ private fun VideoFeedContent(
             nextPageError = null
             loadingMore = false
         }
+        // If the first candidate page is all repeats, search up to two more
+        // pages before replaying anything. Preserve cursor and existing safety filters.
+        if (ordinaryFeed && feedLoadError == null && videos.isEmpty() &&
+            !recommendationEngine.hasFreshOrganic(refreshedVideos)) {
+            repeat(2) {
+                if (!feedExhausted && !recommendationEngine.hasFreshOrganic(refreshedVideos)) {
+                    try {
+                        val page = feedRepository.loadVideos(limit = initialLimit, offset = nextFeedOffset)
+                        nextFeedOffset += page.size
+                        if (page.size < initialLimit) feedExhausted = true
+                        refreshedVideos = (refreshedVideos + page).distinctBy { it.id }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        nextPageError = "Não foi possível buscar mais vídeos. Tentar novamente"
+                        return@repeat
+                    }
+                }
+            }
+        }
         if (startVideoId != null && refreshedVideos.none { it.id == startVideoId }) {
             val target = try {
                 feedRepository.loadVideoById(startVideoId, creatorUserId)
@@ -756,7 +781,7 @@ private fun VideoFeedContent(
             else requestedVideoUnavailable = true
         }
         if (refreshedVideos.isNotEmpty() || videos.isEmpty()) {
-            videos = if (creatorUserId == null) {
+            val ordered = if (creatorUserId == null) {
                 withContext(Dispatchers.Default) {
                     recommendationEngine.orderQueue(
                         refreshedVideos,
@@ -767,14 +792,22 @@ private fun VideoFeedContent(
             } else {
                 refreshedVideos
             }
+            // Refresh metadata and reorder only unconsumed candidates. Never
+            // replace a currently playing cached item just because it is now seen.
+            val freshById = ordered.associateBy { it.id }
+            val prefix = if (ordinaryFeed) videos.take(protectedVideoPrefix) else emptyList()
+            videos = if (prefix.isNotEmpty() && prefix.all { it.id in freshById }) {
+                prefix.map { freshById.getValue(it.id) } +
+                    ordered.filterNot { item -> prefix.any { it.id == item.id } }
+            } else ordered
         }
         loading = false
         refreshingFeed = false
     }
     // Late-arriving shared Home results must be visible even if the first
     // feed request completed with an empty result or a network failure.
-    LaunchedEffect(state.videos, creatorUserId, startVideoId) {
-        if (topicQuery == null && creatorUserId == null && videos.isEmpty() && state.videos.isNotEmpty()) {
+    LaunchedEffect(state.videos, creatorUserId, startVideoId, refreshingFeed) {
+        if (!refreshingFeed && topicQuery == null && creatorUserId == null && videos.isEmpty() && state.videos.isNotEmpty()) {
             videos = withContext(Dispatchers.Default) {
                 recommendationEngine.orderQueue(
                     state.videos,
@@ -850,6 +883,21 @@ private fun VideoFeedContent(
         pages.indexOfFirst { it is FeedPage.Video && it.id == startVideoId }.coerceAtLeast(0)
     }
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { pages.size })
+    // Navigation may restore a stale numeric pager index. On a new ordinary
+    // feed entry use the freshly ranked first item, not yesterday's position.
+    var entryPositionReady by remember(pagerState, state.user?.id, ordinaryFeed) { mutableStateOf(!ordinaryFeed) }
+    LaunchedEffect(pagerState, state.user?.id, ordinaryFeed) {
+        if (ordinaryFeed) {
+            pagerState.scrollToPage(0)
+            entryPositionReady = true
+        }
+    }
+    androidx.compose.runtime.SideEffect {
+        if (ordinaryFeed && entryPositionReady) {
+            protectedVideoPrefix = protectedFeedVideoCount(pages, pagerState.currentPage,
+                pagerState.targetPage, pagerState.settledPage)
+        }
+    }
     var initialSelectionHandled by rememberSaveable(startVideoId, creatorUserId, state.user?.id) { mutableStateOf(false) }
 
     LaunchedEffect(liveState.rooms, videos.size, showLiveDiscovery, excludedLiveHosts) {
@@ -869,8 +917,8 @@ private fun VideoFeedContent(
 
     val visibleVideo = pages.getOrNull(pagerState.currentPage) as? FeedPage.Video
     val currentCampaignId = visibleVideo?.let { videos.getOrNull(it.videoIndex)?.promotionCampaignId }
-    LaunchedEffect(visibleVideo?.id, currentCampaignId, appInForeground) {
-        if (!appInForeground) return@LaunchedEffect
+    LaunchedEffect(visibleVideo?.id, currentCampaignId, appInForeground, entryPositionReady) {
+        if (!appInForeground || !entryPositionReady) return@LaunchedEffect
         val campaignId = currentCampaignId
         if (!campaignId.isNullOrBlank()) {
             promotionRepository.recordEvent(campaignId, "impression")
@@ -910,7 +958,13 @@ private fun VideoFeedContent(
                 }
                 if (appended.isNotEmpty()) {
                     val currentIds = videos.mapTo(HashSet(videos.size)) { it.id }
-                    videos = videos + appended.filter { it.id !in currentIds }
+                    val additions = appended.filter { it.id !in currentIds }
+                    val keep = protectedFeedVideoCount(latestPages, pagerState.currentPage,
+                        pagerState.targetPage, pagerState.settledPage)
+                    val prefix = videos.take(keep)
+                    val tail = videos.drop(keep) + additions
+                    videos = if (ordinaryFeed) prefix + recommendationEngine.orderQueue(tail, prefix.takeLast(2))
+                    else videos + additions
                 } else if (!feedExhausted) {
                     nextPageError = "Continuar buscando vídeos"
                 }
@@ -952,7 +1006,7 @@ private fun VideoFeedContent(
                 video = video,
                 showFeedHeader = onBack == null,
                 viewModel = viewModel,
-                isActive = pagerState.currentPage == page && floatingVideo?.video?.id != video.id,
+                isActive = entryPositionReady && pagerState.currentPage == page && floatingVideo?.video?.id != video.id,
                 muteForFloatingVideo = floatingVideo != null,
                 onPopOut = { position, speed ->
                     floatingVideo = FloatingFeedVideo(video, position, speed)
@@ -964,6 +1018,7 @@ private fun VideoFeedContent(
                 },
                 isLeaving = pagerState.isScrollInProgress && pagerState.targetPage != page && pagerState.settledPage == page,
                 recommendationReason = if (video.id == startVideoId) "Aberto a partir da sua seleção" else recommendationEngine.explain(video.id),
+                onSeenLocally = { recommendationEngine.rememberPlayback(video) },
                 onLocalPlayback = { watchedMs, durationMs ->
                     if (creatorUserId == null) recommendationEngine.recordPlayback(video, watchedMs, durationMs)
                 },
@@ -1235,6 +1290,7 @@ private fun VideoFeedItem(
     onEngagedWatch: () -> Unit,
     isLeaving: Boolean,
     recommendationReason: String,
+    onSeenLocally: () -> Unit,
     onLocalPlayback: (Long, Long) -> Unit,
     onWatchQuality: (Float, Boolean, Int, Boolean, Long, Long) -> Unit,
     onLikeSignal: (Boolean) -> Unit,
@@ -1367,6 +1423,7 @@ private fun VideoFeedItem(
     val currentOnEngagedWatch by rememberUpdatedState(onEngagedWatch)
     val currentOnWatchQuality by rememberUpdatedState(onWatchQuality)
     val currentOnLocalPlayback by rememberUpdatedState(onLocalPlayback)
+    val currentOnSeenLocally by rememberUpdatedState(onSeenLocally)
     val currentIsActive by rememberUpdatedState(isActive)
     val currentIsForeground by rememberUpdatedState(isAppForeground)
     val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
@@ -1518,6 +1575,21 @@ private fun VideoFeedItem(
             // create another public view for the same exposure.
             nextImpressionId = UUID.randomUUID().toString()
         }
+    }
+
+    // Remember real local playback even for visitors, without creating a public
+    // view or calling the backend. One write per active exposure, never per loop.
+    var seenThisExposure by remember(video.id, state.user?.id, isActive) { mutableStateOf(false) }
+    LaunchedEffect(video.id, state.user?.id, isActive, isAppForeground, paused, photoAlbum) {
+        if (!isActive || !isAppForeground || paused || seenThisExposure) return@LaunchedEffect
+        if (photoAlbum != null) {
+            delay(1_000)
+        } else {
+            while (!player.isPlaying) delay(100)
+        }
+        if (!currentIsActive || !currentIsForeground) return@LaunchedEffect
+        seenThisExposure = true
+        currentOnSeenLocally()
     }
 
     // Start the server challenge on real playback. Qualification happens only
