@@ -29,6 +29,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -109,6 +113,29 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
         onPrepare = { if (canHost && !live.busy) { controller.clearError(); preparing = true } },
         onJoin = { controller.enter(liveId = it) },
     )
+}
+
+/**
+ * Fade only chat pixels into the actual video underneath, never paint a black
+ * gradient over the player. Keep recent messages readable; disable the mask
+ * when browsing history or when all messages fit in the viewport.
+ */
+private fun Modifier.liveChatTopFade(height: Dp, enabled: Boolean): Modifier {
+    if (!enabled) return this
+    return this.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithCache {
+            val edge = height.toPx().coerceAtMost(size.height * .30f)
+            val mask = if (edge > 0f) Brush.verticalGradient(
+                0f to Color.Transparent,
+                .45f to Color.Black.copy(alpha = .38f),
+                1f to Color.Black,
+                startY = 0f, endY = edge,
+            ) else null
+            onDrawWithContent {
+                drawContent()
+                if (mask != null) drawRect(brush = mask, blendMode = BlendMode.DstIn)
+            }
+        }
 }
 
 /** Compact chat overlay, independent of the video, gifts and room controls. */
@@ -208,6 +235,17 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val compact = keyboardOpen || maxHeight < 420.dp
+        // The weighted column also respects the actual IME / system insets.
+        // These are maximums, not forced heights on small or landscape screens.
+        val chatHeight = if (compact) (maxHeight * .24f).coerceAtMost(128.dp)
+            else (maxHeight * .32f).coerceAtMost(240.dp)
+        val chatFade = if (keyboardOpen) 38.dp else 30.dp
+        val fadeLiveChat by remember(chatScroll) {
+            derivedStateOf {
+                chatScroll.firstVisibleItemIndex == 0 && chatScroll.canScrollForward &&
+                    !chatScroll.isScrollInProgress
+            }
+        }
         val showQuickRose = maxWidth >= 360.dp
         if (!state.ended && session.appId != null && session.channel != null && session.uid != null) {
             AgoraLiveView(session.appId, session.token, session.channel, session.uid, isHost, Modifier.fillMaxSize(), mic, camera, cameraSwitch, onStatus = { status = it }, initialFrontCamera = state.broadcastSettings.frontCamera)
@@ -257,7 +295,8 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                 state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (!state.ended) LazyColumn(
                     Modifier.fillMaxWidth(if (compact) 1f else .86f)
-                        .weight(1f, fill = false).heightIn(max = if (compact) 150.dp else 260.dp),
+                        .weight(1f, fill = false).heightIn(max = chatHeight)
+                        .liveChatTopFade(chatFade, fadeLiveChat),
                     state = chatScroll, reverseLayout = true,
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                     contentPadding = PaddingValues(vertical = 4.dp),
