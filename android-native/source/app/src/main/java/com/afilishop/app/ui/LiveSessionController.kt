@@ -155,6 +155,7 @@ class LiveSessionController(
                     broadcastSettings = if (liveId == null && room.hostId == owner) settings else LiveBroadcastSettings(),
                     ended = false, chat = emptyList(), effects = emptyList(), recentViewers = emptyList(), entranceNotices = emptyList(), pendingLikes = 0, chatError = null, following = false, giftReceipt = null) }
                 observe(room.id, owner)
+                prepareGifts()
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { if (owner == userId()) mutable.update { it.copy(error = e.message ?: "Não foi possível entrar na live.") }
             } finally { if (owner == userId()) mutable.update { it.copy(busy = false) } }
@@ -230,9 +231,17 @@ class LiveSessionController(
                                 try {
                                     val sender = person(row.senderId)
                                     addChat(id, LiveChatEvent("gift-${row.id}", row.senderId, text, sender, LiveEventKind.GIFT))
-                                    val video = repository.resolveLiveMedia(gift?.videoUrl)
-                                    val image = repository.resolveLiveMedia(gift?.imageUrl)
-                                    if (current(id)) mutable.update { it.copy(effects = enqueueLiveGift(it.effects, LiveEffect(row.id, "${sender.displayName ?: "Alguém"} $text", image, video, gift?.emoji ?: "🎁", giftId = row.giftId, senderId = row.senderId, senderName = sender.displayName, senderAvatar = sender.avatarUrl, giftName = gift?.name, quantity = row.quantity, priceCoins = gift?.costPoints ?: 0))) }
+                                    val resolvedGift = gift ?: try {
+                                        val fresh = repository.listLiveGifts()
+                                        if (current(id)) mutable.update { it.copy(gifts = fresh) }
+                                        fresh.firstOrNull { it.id == row.giftId }
+                                    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                                    if (gift == null && resolvedGift != null) addChat(id, LiveChatEvent("gift-${row.id}", row.senderId, "enviou ${resolvedGift.name} ×${row.quantity}", sender, LiveEventKind.GIFT))
+                                    val rawVideo = resolvedGift?.videoUrl
+                                    // Versioned public package URLs must not be signed as one isolated object.
+                                    val video = if (rawVideo?.substringBefore('?')?.endsWith("/config.json") == true) rawVideo else repository.resolveLiveMedia(rawVideo)
+                                    val image = repository.resolveLiveMedia(resolvedGift?.imageUrl)
+                                    if (current(id)) mutable.update { it.copy(effects = enqueueLiveGift(it.effects, LiveEffect(row.id, "${sender.displayName ?: "Alguém"} $text", image, video, resolvedGift?.emoji ?: "🎁", giftId = row.giftId, senderId = row.senderId, senderName = sender.displayName, senderAvatar = sender.avatarUrl, giftName = resolvedGift?.name, quantity = row.quantity, priceCoins = resolvedGift?.costPoints ?: 0))) }
                                 } catch (e: CancellationException) { throw e } catch (_: Exception) {
                                     if (current(id)) mutable.update { it.copy(effects = enqueueLiveGift(it.effects, LiveEffect(row.id, text, emoji = gift?.emoji ?: "🎁", giftId = row.giftId, senderId = row.senderId, giftName = gift?.name, quantity = row.quantity, priceCoins = gift?.costPoints ?: 0))) }
                                 } finally { pendingEffects-- }
@@ -383,8 +392,17 @@ class LiveSessionController(
         val id = mutable.value.active?.live?.id ?: return
         if (giftImagesJob?.isActive == true) return
         val generation = roomGeneration
-        val gifts = mutable.value.gifts.filter { it.imageUrl != null && it.id !in mutable.value.giftImages }
         giftImagesJob = scope.launch {
+            try {
+                val fresh = repository.listLiveGifts()
+                if (!current(id, generation)) return@launch
+                mutable.update { state ->
+                    val unchanged = fresh.filter { item -> state.gifts.any { it.id == item.id && it.imageUrl == item.imageUrl } }.map { it.id }.toSet()
+                    state.copy(gifts = fresh, giftImages = state.giftImages.filterKeys { it in unchanged })
+                }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Preserve last catalog. */ }
+            if (!current(id, generation)) return@launch
+            val gifts = mutable.value.gifts.filter { it.imageUrl != null && it.id !in mutable.value.giftImages }
             // Four at a time avoids a request burst when opening a large catalog.
             gifts.chunked(4).forEach { batch ->
                 coroutineScope {

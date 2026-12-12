@@ -46,6 +46,7 @@ data class VapMetadata(val width: Int, val height: Int, val videoWidth: Int, val
             require(ftyp && moov && mdat) { "Not a complete MP4" }
             val i = requireNotNull(info) { "Missing vapc atom; normal MP4 is not VAP" }
             fun number(key: String) = i.getValue(key).jsonPrimitive.int
+            require(number("orien") in 0..2)
             require(number("v") == 2 && number("isVapx") == 0) { "Only self-contained VAP 2 is supported" }
             val w = number("w"); val h = number("h")
             val vw = number("videoW"); val vh = number("videoH")

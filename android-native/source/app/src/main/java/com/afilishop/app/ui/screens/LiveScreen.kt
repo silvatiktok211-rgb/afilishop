@@ -254,14 +254,20 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     val packageCache = remember(context) { com.afilishop.app.data.GiftPackageCache(context) }
     val packageIcons = remember(room.id) { mutableStateMapOf<String, String>() }
     val packageConfigs = remember(room.id) { mutableStateMapOf<String, GiftPackage>() }
+    val packageUrls = remember(room.id) { mutableStateMapOf<String, String>() }
     LaunchedEffect(room.id, state.gifts) {
         val packaged = state.gifts.filter { it.isActive && com.afilishop.app.data.GiftPackageCache.isManifest(it.videoUrl) }
+        val activeUrls = packaged.associate { it.id to it.videoUrl }
+        packageUrls.keys.toList().filter { packageUrls[it] != activeUrls[it] }.forEach { id ->
+            packageUrls.remove(id); packageIcons.remove(id); packageConfigs.remove(id)
+        }
         // Catalog metadata/icons first, then heavier animations, without blocking the live.
         packaged.forEach { gift ->
             try {
                 val asset = packageCache.get(requireNotNull(gift.videoUrl), gift.id, gift.costPoints, metadataOnly = true)
                 packageIcons[gift.id] = asset.icon.absolutePath
                 packageConfigs[gift.id] = asset.config
+                packageUrls[gift.id] = requireNotNull(gift.videoUrl)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
         }
         packaged.forEach { gift ->
@@ -413,7 +419,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     }
     if (confirmEnd) AlertDialog(onDismissRequest = { if (!state.busy) confirmEnd = false }, title = { Text("Encerrar transmissão?") }, text = { Text("A live será encerrada para todos os espectadores.") }, confirmButton = { TextButton(onClick = { confirmEnd = false; controller.leave() }, enabled = !state.busy) { Text("Encerrar live") } }, dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Continuar") } })
     val catalogState = state.copy(giftImages = state.giftImages + packageIcons, gifts = state.gifts.map { gift ->
-        packageConfigs[gift.id]?.let { config -> gift.copy(name = config.name, costPoints = config.priceCoins) } ?: gift
+        packageConfigs[gift.id]?.takeIf { packageUrls[gift.id] == gift.videoUrl && it.priceCoins == gift.costPoints }?.let { config -> gift.copy(name = config.name) } ?: gift
     })
     if (giftSheet && !state.ended) CompactLiveGiftCatalog(
         catalogState, controller, giftInitial,

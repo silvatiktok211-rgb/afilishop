@@ -17,7 +17,7 @@ class VapMetadataTest {
             if (config != null) box("vapc", config.toByteArray())
         }
     }
-    private val valid = """{"info":{"v":2,"isVapx":0,"w":720,"h":704,"videoW":1440,"videoH":704,"fps":30,"f":150,"rgbFrame":[0,0,720,704],"aFrame":[720,0,720,704]}}"""
+    private val valid = """{"info":{"v":2,"isVapx":0,"orien":0,"w":720,"h":704,"videoW":1440,"videoH":704,"fps":30,"f":150,"rgbFrame":[0,0,720,704],"aFrame":[720,0,720,704]}}"""
     @Test fun readsSeparateAlphaAndRgb() {
         val f = fixture(valid)
         try { assertEquals(150, VapMetadata.read(f).frames) } finally { f.delete() }
