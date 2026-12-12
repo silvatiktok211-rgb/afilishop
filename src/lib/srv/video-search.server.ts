@@ -1,5 +1,6 @@
 import { generateEmbeddings } from "@lovable.dev/ai-gateway";
 import {
+  SOCIAL_VIDEO_FEED_COLUMNS,
   buildVideoSearchDocument,
   filterRelevantVideoMatches,
   mergeVideoSearchResults,
@@ -73,7 +74,7 @@ export async function searchVideosByMeaning(db: any, userDb: any, query: string)
   // Require every meaningful term, but allow it to appear in different fields.
   // This matches hashtags and multiword queries regardless of word order.
   const filters = terms.map(term => `or(description.ilike.%${term}%,product_title.ilike.%${term}%)`);
-  const textQuery = userDb.from("social_videos").select("*")
+  const textQuery = userDb.from("social_videos").select(SOCIAL_VIDEO_FEED_COLUMNS)
     .eq("is_active", true).eq("moderation_disabled", false)
     .or(filters.length === 1 ? filters[0] : `and(${filters.join(",")})`)
     .order("created_at", { ascending: false }).limit(30);
@@ -90,7 +91,7 @@ export async function searchVideosByMeaning(db: any, userDb: any, query: string)
     if (!prefixError && Array.isArray(prefixRows)) {
       const prefixIds = prefixRows.map((row: { video_id: string }) => row.video_id);
       if (prefixIds.length) {
-        const { data: rows, error: readError } = await userDb.from("social_videos").select("*")
+        const { data: rows, error: readError } = await userDb.from("social_videos").select(SOCIAL_VIDEO_FEED_COLUMNS)
           .in("id", prefixIds).eq("is_active", true).eq("moderation_disabled", false);
         if (!readError) {
           const byId = new Map<string, VideoSearchSource>((rows ?? []).map((row: VideoSearchSource) => [row.id, row]));
@@ -120,7 +121,7 @@ export async function searchVideosByMeaning(db: any, userDb: any, query: string)
 
   const ids = semanticMatches.map((match) => match.video_id);
   const { data: semanticVideos, error: semanticError } = ids.length
-    ? await userDb.from("social_videos").select("*").in("id", ids).eq("is_active", true).eq("moderation_disabled", false)
+    ? await userDb.from("social_videos").select(SOCIAL_VIDEO_FEED_COLUMNS).in("id", ids).eq("is_active", true).eq("moderation_disabled", false)
     : { data: [], error: null };
   if (semanticError) throw semanticError;
 
