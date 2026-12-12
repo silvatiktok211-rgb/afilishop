@@ -224,7 +224,7 @@ class LiveSessionController(
                         val gift = mutable.value.gifts.firstOrNull { it.id == row.giftId }
                         val text = "enviou ${gift?.name ?: "um presente"} ×${row.quantity}"
                         addChat(id, LiveChatEvent("gift-${row.id}", row.senderId, text, people[row.senderId], LiveEventKind.GIFT))
-                        if (pendingEffects + mutable.value.effects.size < 9) {
+                        if (pendingEffects < 24) {
                             pendingEffects++
                             launch {
                                 try {
@@ -232,9 +232,9 @@ class LiveSessionController(
                                     addChat(id, LiveChatEvent("gift-${row.id}", row.senderId, text, sender, LiveEventKind.GIFT))
                                     val video = repository.resolveLiveMedia(gift?.videoUrl)
                                     val image = repository.resolveLiveMedia(gift?.imageUrl)
-                                    if (current(id)) mutable.update { it.copy(effects = (it.effects + LiveEffect(row.id, "${sender.displayName ?: "Alguém"} $text", image, video, gift?.emoji ?: "🎁")).take(9)) }
+                                    if (current(id)) mutable.update { it.copy(effects = enqueueLiveGift(it.effects, LiveEffect(row.id, "${sender.displayName ?: "Alguém"} $text", image, video, gift?.emoji ?: "🎁", giftId = row.giftId, senderId = row.senderId, senderName = sender.displayName, senderAvatar = sender.avatarUrl, giftName = gift?.name, quantity = row.quantity, priceCoins = gift?.costPoints ?: 0))) }
                                 } catch (e: CancellationException) { throw e } catch (_: Exception) {
-                                    if (current(id)) mutable.update { it.copy(effects = (it.effects + LiveEffect(row.id, text, emoji = gift?.emoji ?: "🎁")).take(9)) }
+                                    if (current(id)) mutable.update { it.copy(effects = enqueueLiveGift(it.effects, LiveEffect(row.id, text, emoji = gift?.emoji ?: "🎁", giftId = row.giftId, senderId = row.senderId, giftName = gift?.name, quantity = row.quantity, priceCoins = gift?.costPoints ?: 0))) }
                                 } finally { pendingEffects-- }
                             }
                         }

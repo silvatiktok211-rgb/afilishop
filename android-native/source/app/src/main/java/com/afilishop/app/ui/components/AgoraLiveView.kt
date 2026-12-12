@@ -39,6 +39,7 @@ fun AgoraLiveView(
     cameraSwitch: Int = 0,
     onStatus: (String?) -> Unit = {},
     initialFrontCamera: Boolean = true,
+    giftAudioDuck: Boolean = false,
 ) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -137,6 +138,9 @@ fun AgoraLiveView(
             rtc.muteAllRemoteAudioStreams(!foreground)
             rtc.muteAllRemoteVideoStreams(!foreground)
         }
+    }
+    LaunchedEffect(engine, giftAudioDuck, foreground) {
+        engine?.adjustPlaybackSignalVolume(if (giftAudioDuck && foreground) 35 else 100)
     }
     LaunchedEffect(engine, resolvedQuality) {
         if (isBroadcaster) engine?.let { rtc ->

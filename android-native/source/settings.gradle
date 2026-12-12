@@ -11,6 +11,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven { url "https://jitpack.io"; content { includeGroup "com.github.svga" } }
         maven {
             url "https://raw.githubusercontent.com/didit-protocol/sdk-android/main/repository"
             content { includeGroup "me.didit" }

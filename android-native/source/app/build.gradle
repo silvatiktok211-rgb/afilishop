@@ -250,6 +250,8 @@ android {
 }
 
 dependencies {
+    implementation "io.github.tencent:vap:2.0.28"
+    implementation "com.github.svga:SVGAPlayer-Android:2.6.1"
     // Didit runs document + liveness/face auto-capture natively. The wallet/NFC bundle is
     // intentionally excluded: AfiliShop does not use it, and avoiding it removes Reown/WalletConnect
     // transitive dependencies that are not required for identity verification.

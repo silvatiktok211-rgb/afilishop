@@ -249,21 +249,21 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     }
     val effect = state.effects.firstOrNull()
     val displayEffect = effect != null && !state.ended && if (effect.welcome) showEntrances else showGifts
-    // Only video gifts take over the chat region. Static gifts and visitor
-    // welcomes retain the normal chat. Keep messages in the controller and
-    // restore the same list as soon as the current effect leaves the queue.
-    val giftCinematicActive = displayEffect && effect != null &&
-        !effect.welcome && !effect.videoUrl.isNullOrBlank()
-    LaunchedEffect(effect?.id, displayEffect) {
-        if (effect != null && !displayEffect) controller.effectFinished(effect.id)
-        else if (effect != null && giftCinematicActive) {
-            // A failed/stalled player must never leave the chat hidden forever.
-            // Normal completion uses the existing player's onFinished callback.
-            delay(30_000)
-            controller.effectFinished(effect.id)
+    val giftCinematicActive = false // Chat and controls always remain above gifts.
+    var giftPeak by remember(room.id) { mutableStateOf(false) }
+    val packageCache = remember(context) { com.afilishop.app.data.GiftPackageCache(context) }
+    val packageIcons = remember(room.id) { mutableStateMapOf<String, String>() }
+    LaunchedEffect(room.id, state.gifts) {
+        state.gifts.filter { it.isActive && com.afilishop.app.data.GiftPackageCache.isManifest(it.videoUrl) }.forEach { gift ->
+            try {
+                val asset = packageCache.get(requireNotNull(gift.videoUrl), gift.id, gift.costPoints)
+                packageIcons[gift.id] = asset.icon.absolutePath
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
         }
     }
-
+    LaunchedEffect(effect?.id, displayEffect) {
+        if (effect != null && !displayEffect) controller.effectFinished(effect.id)
+    }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val compact = keyboardOpen || maxHeight < 420.dp
         // The weighted column also respects the actual IME / system insets.
@@ -278,7 +278,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
             }
         }
         if (!state.ended && session.appId != null && session.channel != null && session.uid != null) {
-            AgoraLiveView(session.appId, session.token, session.channel, session.uid, isHost, Modifier.fillMaxSize(), mic, camera, cameraSwitch, onStatus = { status = it }, initialFrontCamera = state.broadcastSettings.frontCamera)
+            AgoraLiveView(session.appId, session.token, session.channel, session.uid, isHost, Modifier.fillMaxSize(), mic, camera, cameraSwitch, onStatus = { status = it }, initialFrontCamera = state.broadcastSettings.frontCamera, giftAudioDuck = giftPeak && effectSound)
         }
         if (isHost && !camera) Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Icon(Icons.Default.VideocamOff, "Câmera desligada", tint = Color.White.copy(alpha = .5f), modifier = Modifier.size(60.dp)) }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .85f)))))
@@ -288,7 +288,8 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         // The host video stays live underneath; transparent regions reveal it.
         // The composer and room controls are composed above the gift.
         if (displayEffect && effect != null) key(effect.id) {
-            LiveEffectOverlay(effect, onFinished = { controller.effectFinished(effect.id) }, soundOn = effectSound)
+            if (effect.welcome) LiveEffectOverlay(effect, onFinished = { controller.effectFinished(effect.id) }, soundOn = effectSound)
+            else PackagedLiveGift(effect, effectSound, { giftPeak = it }, { controller.effectFinished(effect.id) })
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -329,6 +330,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
             if (status != null && !state.ended) Text(status.orEmpty(), Modifier.padding(vertical = 4.dp), color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Only the scrollable chat gives up height to the keyboard. Photos keep their diameter.
             Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
+                if (displayEffect && effect != null && !effect.welcome) LiveGiftSenderBanner(effect.copy(imageUrl = packageIcons[effect.giftId] ?: effect.imageUrl)) { controller.effectFinished(effect.id) }
                 LiveEntranceBanner(state.entranceNotices.firstOrNull(), !giftCinematicActive && !compact && showEntrances && !state.ended, controller::entranceFinished)
                 if (!giftCinematicActive) state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (!state.ended && !giftCinematicActive) LazyColumn(
@@ -403,7 +405,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     }
     if (confirmEnd) AlertDialog(onDismissRequest = { if (!state.busy) confirmEnd = false }, title = { Text("Encerrar transmissão?") }, text = { Text("A live será encerrada para todos os espectadores.") }, confirmButton = { TextButton(onClick = { confirmEnd = false; controller.leave() }, enabled = !state.busy) { Text("Encerrar live") } }, dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Continuar") } })
     if (giftSheet && !state.ended) CompactLiveGiftCatalog(
-        state, controller, giftInitial,
+        state.copy(giftImages = state.giftImages + packageIcons), controller, giftInitial,
         onMore = { giftSheet = false; legacyGiftSheet = true },
         onDismiss = { giftSheet = false },
     )

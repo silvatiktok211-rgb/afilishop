@@ -67,6 +67,13 @@ data class LiveEffect(
     val videoUrl: String? = null,
     val emoji: String? = null,
     val welcome: Boolean = false,
+    val giftId: String? = null,
+    val senderId: String? = null,
+    val senderName: String? = null,
+    val senderAvatar: String? = null,
+    val giftName: String? = null,
+    val quantity: Int = 1,
+    val priceCoins: Int = 0,
 )
 
 sealed interface LiveUpdate {
