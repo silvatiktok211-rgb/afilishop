@@ -1,3 +1,6 @@
+/** Public playback/search fields only. The large embedding stays in PostgreSQL. */
+export const SOCIAL_VIDEO_FEED_COLUMNS = "id,user_id,video_url,thumbnail_url,description,product_id,product_external_url,product_title,product_image,product_price,views_count,likes_count,comments_count,shares_count,saves_count,is_active,is_featured,made_for_kids,created_at,ai_topics" as const;
+
 export type VideoSearchSource = {
   id: string;
   user_id: string;
