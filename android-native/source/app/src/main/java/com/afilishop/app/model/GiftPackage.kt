@@ -12,8 +12,12 @@ data class GiftPackage(
     val durationMs: Long, val type: String, val canvas: GiftCanvas,
     val area: String, val hasAudio: Boolean, val version: Int,
     val animation: String? = null, val lite: String? = null,
+    val sha256: Map<String, String> = emptyMap(),
+    val peakStartMs: Long? = null, val peakEndMs: Long? = null,
 ) {
     val small get() = type == "pequeno"
+    val peakStart get() = peakStartMs ?: durationMs / 4
+    val peakEnd get() = peakEndMs ?: durationMs * 3 / 4
     val heightFraction get() = when {
         type == "grande" -> .55f
         type == "premium" && area == "tela_inteira" -> 1f
@@ -32,6 +36,12 @@ data class GiftPackage(
             require(it.area != "tela_inteira" || it.type == "premium")
             require(it.animation in setOf("gift.vap.mp4", "gift.svga") || (it.small && it.animation == null))
             require(it.lite == null || it.lite in setOf("gift_lite.vap.mp4", "gift_lite.svga"))
+            require(it.lite == null || it.animation != null)
+            require(it.peakStart in 0 until it.durationMs && it.peakEnd in (it.peakStart + 1)..it.durationMs)
+            val allowedFiles = setOfNotNull("icon.png", it.animation, it.lite)
+            require(it.sha256.all { (name, hash) -> name in allowedFiles && hash.matches(Regex("[0-9a-fA-F]{64}")) })
+            // New manifests should include all hashes; older ones remain readable.
+            require(it.sha256.isEmpty() || it.sha256.keys == allowedFiles)
         }
     }
 }

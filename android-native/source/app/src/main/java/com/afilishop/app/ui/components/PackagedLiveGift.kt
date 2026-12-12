@@ -35,6 +35,8 @@ import com.opensource.svgaplayer.SVGAVideoEntity
 import com.tencent.qgame.animplayer.AnimConfig
 import com.tencent.qgame.animplayer.AnimView
 import com.tencent.qgame.animplayer.inter.IAnimListener
+import com.tencent.qgame.animplayer.util.ScaleType
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -45,7 +47,7 @@ fun PackagedLiveGift(effect: LiveEffect, soundOn: Boolean, onPeak: (Boolean) -> 
     val done by rememberUpdatedState(onFinished)
     val peak by rememberUpdatedState(onPeak)
     var asset by remember(effect.id) { mutableStateOf<CachedGift?>(null) }
-    var started by remember(effect.id) { mutableStateOf(false) }
+    var inPeak by remember(effect.id) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, effect.id) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) done() }
@@ -65,15 +67,8 @@ fun PackagedLiveGift(effect: LiveEffect, soundOn: Boolean, onPeak: (Boolean) -> 
         if (config == null || config.small) { delay(2300); done() }
         else { delay(config.durationMs + 8000); done() }
     }
-    LaunchedEffect(started, soundOn, asset) {
-        peak(false)
-        val config = asset?.config
-        if (started && soundOn && config?.hasAudio == true) {
-            delay(config.durationMs / 4)
-            peak(true)
-            delay(config.durationMs / 2)
-            peak(false)
-        }
+    LaunchedEffect(inPeak, soundOn, asset) {
+        peak(inPeak && soundOn && asset?.config?.hasAudio == true)
     }
     Box(Modifier.fillMaxSize()) {
         val gift = asset
@@ -83,35 +78,44 @@ fun PackagedLiveGift(effect: LiveEffect, soundOn: Boolean, onPeak: (Boolean) -> 
                 .clickable { done() }, contentAlignment = Alignment.BottomCenter) {
                 // Authored alpha carries the organic upper edge and transparent entry/exit.
                 // Never apply opacity, chroma key or background to the scene.
-                if (gift.animation.name.endsWith(".svga")) SvgaGift(gift, soundOn, { started = true }, done)
-                else VapGift(gift, soundOn, { started = true }, done)
+                if (gift.animation.name.endsWith(".svga")) SvgaGift(gift, soundOn, { inPeak = it }, done)
+                else VapGift(gift, soundOn, { inPeak = it }, done)
             }
         }
     }
 }
 
 @Composable
-private fun VapGift(gift: CachedGift, sound: Boolean, onStart: () -> Unit, onDone: () -> Unit) {
+private fun VapGift(gift: CachedGift, sound: Boolean, onPeak: (Boolean) -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     val view = remember(gift.animation) { AnimView(context) }
     val done by rememberUpdatedState(onDone)
-    val start by rememberUpdatedState(onStart)
+    val peak by rememberUpdatedState(onPeak)
     DisposableEffect(view) {
         var active = true
         val main = Handler(Looper.getMainLooper())
         fun finish() { main.post { if (active) { active = false; done() } } }
         view.setLoop(1)
+        view.setScaleType(ScaleType.FIT_CENTER)
+        view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        val lastPeak = AtomicBoolean(false)
         view.setMute(!sound || !gift.config.hasAudio)
         view.setAnimListener(object : IAnimListener {
-            override fun onVideoConfigReady(config: AnimConfig): Boolean = true
-            override fun onVideoStart() { main.post { if (active) start() } }
-            override fun onVideoRender(frameIndex: Int, config: AnimConfig?) = Unit
+            override fun onVideoConfigReady(config: AnimConfig): Boolean = !config.isDefaultConfig
+            override fun onVideoStart() = Unit
+            override fun onVideoRender(frameIndex: Int, config: AnimConfig?) {
+                val frames = config?.totalFrames ?: return
+                if (frames <= 0) return
+                val time = frameIndex.toLong() * gift.config.durationMs / frames
+                val current = time >= gift.config.peakStart && time < gift.config.peakEnd
+                if (lastPeak.getAndSet(current) != current) main.post { if (active) peak(current) }
+            }
             override fun onVideoComplete() { finish() }
             override fun onVideoDestroy() { finish() }
             override fun onFailed(errorType: Int, errorMsg: String?) { finish() }
         })
         view.post { if (active) runCatching { view.startPlay(requireNotNull(gift.animation)) }.onFailure { finish() } }
-        onDispose { active = false; view.stopPlay(); main.removeCallbacksAndMessages(null) }
+        onDispose { active = false; view.setAnimListener(null); view.setLoop(0); view.stopPlay(); main.removeCallbacksAndMessages(null) }
     }
     val initialSound = remember(view) { sound }
     LaunchedEffect(view, sound) {
@@ -124,16 +128,17 @@ private fun VapGift(gift: CachedGift, sound: Boolean, onStart: () -> Unit, onDon
 }
 
 @Composable
-private fun SvgaGift(gift: CachedGift, sound: Boolean, onStart: () -> Unit, onDone: () -> Unit) {
+private fun SvgaGift(gift: CachedGift, sound: Boolean, onPeak: (Boolean) -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     val view = remember(gift.animation) { SVGAImageView(context).apply {
         loops = 1
         fillMode = SVGAImageView.FillMode.Clear
         scaleType = ImageView.ScaleType.FIT_CENTER
         clearsAfterDetached = true
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
     } }
     val done by rememberUpdatedState(onDone)
-    val start by rememberUpdatedState(onStart)
+    val peak by rememberUpdatedState(onPeak)
     val muted by rememberUpdatedState(!sound || !gift.config.hasAudio)
     var entity by remember(view) { mutableStateOf<SVGAVideoEntity?>(null) }
     DisposableEffect(view) {
@@ -144,7 +149,10 @@ private fun SvgaGift(gift: CachedGift, sound: Boolean, onStart: () -> Unit, onDo
             override fun onFinished() { if (active) done() }
             override fun onPause() = Unit
             override fun onRepeat() = Unit
-            override fun onStep(frame: Int, percentage: Double) = Unit
+            override fun onStep(frame: Int, percentage: Double) {
+                val time = (percentage * gift.config.durationMs).toLong()
+                peak(time >= gift.config.peakStart && time < gift.config.peakEnd)
+            }
         }
         try {
             val file = requireNotNull(gift.animation)
@@ -152,11 +160,14 @@ private fun SvgaGift(gift: CachedGift, sound: Boolean, onStart: () -> Unit, onDo
                 object : SVGAParser.ParseCompletion {
                     override fun onComplete(videoItem: SVGAVideoEntity) {
                         if (!active) { videoItem.clear(); return }
+                        val duration = videoItem.frames * 1000.0 / videoItem.FPS.coerceAtLeast(1)
+                        if (videoItem.FPS !in 12..60 || videoItem.frames !in 1..1800 || kotlin.math.abs(duration - gift.config.durationMs) > 200) {
+                            videoItem.clear(); done(); return
+                        }
                         entity = videoItem
                         SVGASoundManager.setVolume(if (muted) 0f else 1f)
                         view.setVideoItem(videoItem)
                         view.startAnimation()
-                        start()
                     }
                     override fun onError() { if (active) done() }
                 }, true)
