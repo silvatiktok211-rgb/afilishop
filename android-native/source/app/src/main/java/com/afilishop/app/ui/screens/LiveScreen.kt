@@ -234,7 +234,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     // starting an animation for every incoming comment during busy streams.
     val newestChat = state.chat.lastOrNull()?.id
     LaunchedEffect(newestChat) {
-        if (!chatScroll.isScrollInProgress && chatScroll.firstVisibleItemIndex == 0) chatScroll.scrollToItem(0)
+        if (!chatScroll.isScrollInProgress && chatScroll.firstVisibleItemIndex == 0 && chatScroll.firstVisibleItemScrollOffset == 0) chatScroll.scrollToItem(0)
     }
     LaunchedEffect(state.giftReceipt?.id) { if (state.giftReceipt != null) { delay(4_000); controller.clearGiftReceipt() } }
     LaunchedEffect(room.startedAt, lifecycle, state.ended) {
@@ -271,7 +271,16 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                 packageUrls[gift.id] = requireNotNull(gift.videoUrl)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
         }
-        packaged.forEach { gift ->
+    }
+    val queuedGift = state.effects.getOrNull(1)?.giftId
+    LaunchedEffect(room.id, state.gifts, queuedGift, effect?.id, showGifts, state.ended) {
+        if (!showGifts || state.ended) return@LaunchedEffect
+        if (effect != null && queuedGift == null) return@LaunchedEffect
+        delay(if (queuedGift == null) 1500L else 450L)
+        state.gifts.asSequence().filter {
+            it.isActive && com.afilishop.app.data.GiftPackageCache.isManifest(it.videoUrl) &&
+                (queuedGift == null || it.id == queuedGift)
+        }.take(if (queuedGift == null) 2 else 1).toList().forEach { gift ->
             try { packageCache.get(requireNotNull(gift.videoUrl), gift.id, gift.costPoints) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
         }
@@ -355,10 +364,10 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
             Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
                 if (displayEffect && effect != null && !effect.welcome) LiveGiftSenderBanner(effect.copy(imageUrl = effect.giftId?.let { packageIcons[it] } ?: effect.imageUrl, giftName = effect.giftId?.let { packageConfigs[it]?.name } ?: effect.giftName)) { controller.effectFinished(effect.id) }
                 LiveEntranceBanner(state.entranceNotices.firstOrNull(), !giftCinematicActive && !compact && showEntrances && !state.ended, controller::entranceFinished)
-                if (!giftCinematicActive) state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (!state.ended) LazyColumn(
                     Modifier.fillMaxWidth(if (compact) 1f else .86f)
-                        .weight(1f, fill = false).heightIn(max = chatHeight)
+                        .weight(1f, fill = false).heightIn(min = minOf(32.dp, chatHeight), max = chatHeight)
                         .liveChatTopFade(chatFade, fadeLiveChat),
                     state = chatScroll, reverseLayout = true,
                     verticalArrangement = Arrangement.spacedBy(if (giftCinematicActive) 2.dp else 5.dp),
@@ -427,7 +436,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         }
     }
     if (confirmEnd) AlertDialog(onDismissRequest = { if (!state.busy) confirmEnd = false }, title = { Text("Encerrar transmissão?") }, text = { Text("A live será encerrada para todos os espectadores.") }, confirmButton = { TextButton(onClick = { confirmEnd = false; controller.leave() }, enabled = !state.busy) { Text("Encerrar live") } }, dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Continuar") } })
-    val catalogState = state.copy(giftImages = state.giftImages + packageIcons, gifts = state.gifts.map { gift ->
+    val catalogState = if (!giftSheet && !legacyGiftSheet) state else state.copy(giftImages = state.giftImages + packageIcons, gifts = state.gifts.map { gift ->
         packageConfigs[gift.id]?.takeIf { packageUrls[gift.id] == gift.videoUrl && it.priceCoins == gift.costPoints }?.let { config -> gift.copy(name = config.name) } ?: gift
     })
     if (giftSheet && !state.ended) CompactLiveGiftCatalog(

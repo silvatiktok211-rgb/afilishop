@@ -216,6 +216,8 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
@@ -268,8 +270,10 @@ fun VideoSearchScreen(
     onOpenVideo: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val accountId = state.user?.id
+    val searchState = viewModel.uiState.collectAsStateWithLifecycle()
+    val accountId = remember(searchState) {
+        androidx.compose.runtime.derivedStateOf { searchState.value.user?.id }
+    }.value
     val preferences = remember(context.applicationContext) {
         context.applicationContext.getSharedPreferences("video_topic_search_history", Context.MODE_PRIVATE)
     }
@@ -313,12 +317,13 @@ fun VideoSearchScreen(
     var requestVersion by rememberSaveable(accountId) { mutableIntStateOf(0) }
     var selectedTab by rememberSaveable(accountId) { mutableIntStateOf(1) }
     var selectedVideoId by remember(accountId) { mutableStateOf<String?>(null) }
-    var result by remember(accountId) { mutableStateOf<VideoTopicSearchResult?>(null) }
-    var loading by remember(accountId) { mutableStateOf(false) }
-    var error by remember(accountId) { mutableStateOf<SearchEmptyReason?>(null) }
     var editing by rememberSaveable(accountId) { mutableStateOf(true) }
     // Typing is a lightweight lexical lookup, never a model request per key.
     val activeQuery = if (editing) draft.trim().replace(Regex("\\s+"), " ").take(120) else submitted
+    var result by remember(accountId, activeQuery, requestVersion) { mutableStateOf<VideoTopicSearchResult?>(null) }
+    var related by remember(accountId, activeQuery, requestVersion) { mutableStateOf<VideoTopicSearchResult?>(null) }
+    var loading by remember(accountId, activeQuery, requestVersion) { mutableStateOf(false) }
+    var error by remember(accountId, activeQuery, requestVersion) { mutableStateOf<SearchEmptyReason?>(null) }
     var resultQuery by remember(accountId) { mutableStateOf("") }
     var lexicalDone by remember(accountId, activeQuery, requestVersion) { mutableStateOf(false) }
     var enriching by remember(accountId, activeQuery, requestVersion) { mutableStateOf(false) }
@@ -351,7 +356,6 @@ fun VideoSearchScreen(
         saveHistory((listOf(normalized) + history.filterNot { it.equals(normalized, ignoreCase = true) }).take(20))
         rememberChoice(normalized)
         editing = false
-        selectedTab = 1
         selectedVideoId = null
         // Confirming exactly the preloaded text must not clear results or
         // cancel a request that is already retrieving them.
@@ -374,20 +378,25 @@ fun VideoSearchScreen(
         if (accountId == null || activeQuery.length < 2) return@LaunchedEffect
         loading = true
         try {
-            if (latestEditing) delay(150)
-            val memory = pruneSearchChoices(choices, System.currentTimeMillis())
-            val found = kotlinx.coroutines.withTimeoutOrNull(8_000) {
-                repository.searchVideoTopics(activeQuery, includeSemantic = false) { partial ->
-                    if (partial.videos.isNotEmpty() || partial.creators.isNotEmpty()) result = adaptiveSearchOrder(partial, activeQuery, memory)
-                }
+            if (latestEditing) {
+                withTimeoutOrNull(150L) { snapshotFlow { latestEditing }.first { !it } }
             }
-            if (found != null) result = adaptiveSearchOrder(found, activeQuery, memory)
-            else if (result?.let { it.videos.isNotEmpty() || it.creators.isNotEmpty() } != true)
-                error = SearchEmptyReason.SERVER
+            val memory = pruneSearchChoices(choices, System.currentTimeMillis())
+            val found = withTimeoutOrNull(8_000L) {
+                repository.searchVideoTopics(activeQuery, includeSemantic = false) { partial ->
+                    if (error != SearchEmptyReason.SESSION && (partial.videos.isNotEmpty() || partial.creators.isNotEmpty())) result = partial
+                }
+            } ?: run {
+                if (result == null && related == null && error == null) error = SearchEmptyReason.SERVER
+                return@LaunchedEffect
+            }
+            val ordered = withContext(Dispatchers.Default) { adaptiveSearchOrder(found, activeQuery, memory) }
+            if (error != SearchEmptyReason.SESSION) result = ordered
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             // Keep already verified results when a supplementary lookup fails.
+            if (error == SearchEmptyReason.SESSION) return@LaunchedEffect
             if ((failure as? com.afilishop.app.data.VideoSearchFailure)?.kind ==
                 com.afilishop.app.data.VideoSearchFailureKind.SESSION) result = null
             val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -408,20 +417,20 @@ fun VideoSearchScreen(
         }
     }
 
-    // Optional enrichment only after a confirmed search; never reload the
-    // lexical list on submit or hide existing results behind a spinner.
-    LaunchedEffect(accountId, activeQuery, submitted, editing, lexicalDone, requestVersion) {
-        if (accountId == null || editing || !lexicalDone || activeQuery.length < 2 ||
-            submitted != activeQuery || resultQuery != activeQuery ||
-            error != null || !result?.videos.isNullOrEmpty()) return@LaunchedEffect
+    // Give fast direct matches a head start. A slow source cannot hold up
+    // related videos. Independent state keeps late lexical results from erasing them.
+    LaunchedEffect(accountId, activeQuery, submitted, editing, requestVersion, error == SearchEmptyReason.SESSION) {
+        if (accountId == null || editing || activeQuery.length < 2 || submitted != activeQuery ||
+            error == SearchEmptyReason.SESSION || related != null) return@LaunchedEffect
         enriching = true
         try {
-            val extra = kotlinx.coroutines.withTimeoutOrNull(5_000) {
-                repository.searchSemanticTopics(activeQuery)
-            } ?: return@LaunchedEffect
-            val merged = mergeTopicSearch(result ?: VideoTopicSearchResult(), extra)
-            result = adaptiveSearchOrder(merged, activeQuery, pruneSearchChoices(choices, System.currentTimeMillis()))
-            if (merged.videos.isNotEmpty() || merged.creators.isNotEmpty()) error = null
+            withTimeoutOrNull(350L) { snapshotFlow { lexicalDone }.first { it } }
+            if ((result?.videos?.size ?: 0) >= 6) return@LaunchedEffect
+            val extra = repository.searchSemanticTopics(activeQuery)
+            if (extra.videos.isNotEmpty() || extra.creators.isNotEmpty()) {
+                related = extra
+                error = null
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: com.afilishop.app.data.VideoSearchFailure) {
@@ -455,9 +464,19 @@ fun VideoSearchScreen(
         onProfile(id)
     }
     val selected = selectedVideoId
-    val currentResult = result.takeIf { resultQuery == activeQuery }
+    val currentResult = remember(result, related, resultQuery, activeQuery, error) {
+        val direct = result
+        val extra = related
+        when {
+            resultQuery != activeQuery || error == SearchEmptyReason.SESSION -> null
+            direct == null -> extra
+            extra == null -> direct
+            else -> mergeTopicSearch(direct, extra)
+        }
+    }
     // Switching tabs uses the same verified response; no additional request.
-    val principalVideos = remember(currentResult, activeQuery) {
+    val principalVideos = remember(currentResult, activeQuery, selectedTab) {
+        if (selectedTab != 0) return@remember emptyList<SocialVideo>()
         val words = normalizedSearchText(activeQuery).split(" ").filter { it.length >= 2 }
         val names = currentResult?.creators.orEmpty().associate { it.id to it.displayName.orEmpty() }
         fun relevance(video: SocialVideo): Int {
@@ -469,7 +488,9 @@ fun VideoSearchScreen(
                 else if (caption.any { it.startsWith(word) }) 2 else 0)
             }
         }
-        currentResult?.videos.orEmpty().sortedWith(compareByDescending<SocialVideo> { relevance(it) }
+        val candidates = currentResult?.videos.orEmpty()
+        val scores = candidates.associate { it.id to relevance(it) }
+        candidates.sortedWith(compareByDescending<SocialVideo> { scores.getValue(it.id) }
             .thenByDescending { it.likesCount ?: 0 }.thenByDescending { it.viewsCount })
     }
     if (selected != null && currentResult != null) {
@@ -518,7 +539,7 @@ fun VideoSearchScreen(
                 Spacer(Modifier.width(8.dp))
                 BasicTextField(
                     value = draft,
-                    onValueChange = { draft = it.take(120); editing = true; selectedTab = 1; selectedVideoId = null },
+                    onValueChange = { draft = it.take(120); editing = true; selectedVideoId = null },
                     modifier = Modifier.weight(1f).focusRequester(focusRequester)
                         .onFocusChanged { if (it.isFocused) editing = true },
                     singleLine = true,
@@ -609,9 +630,14 @@ fun VideoSearchScreen(
                     }
                 }
             }
-            val relatedHistory = if (editing) adaptiveSearchSuggestions(history,
-                pruneSearchChoices(choices, System.currentTimeMillis()), activeQuery)
-                .filterNot { normalizedSearchText(it) == normalizedSearchText(activeQuery) }.take(4) else emptyList()
+            val relatedHistory = remember(editing, history, choices, activeQuery, trending) {
+                if (!editing) return@remember emptyList<String>()
+                val needle = normalizedSearchText(activeQuery)
+                val previous = adaptiveSearchSuggestions(history,
+                    pruneSearchChoices(choices, System.currentTimeMillis()), activeQuery)
+                (previous + trending.filter { normalizedSearchText(it).contains(needle) })
+                    .distinctBy(::normalizedSearchText).filterNot { normalizedSearchText(it) == needle }.take(4)
+            }
             if (relatedHistory.isNotEmpty()) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -859,20 +885,16 @@ private fun VideoFeedContent(
     // force the last watched clip to play before looking for new candidates.
     // Personalization of refreshed candidates runs
     // on Dispatchers.Default below so regex/affinity scoring never blocks first frame.
-    val initialVideos = remember(creatorUserId, state.user?.id) {
+    val initialVideos = remember(creatorUserId, state.user?.id, startVideoId, topicQuery) {
         when {
             topicQuery != null -> initialTopicResult?.videos.orEmpty()
-            ordinaryFeed && !recommendationEngine.hasFreshOrganic(state.videos) -> emptyList()
-            creatorUserId == null -> recommendationEngine.orderQueue(
-                state.videos,
-                selectedVideoId = startVideoId,
-                allowExhaustedCatalog = true,
-            )
+            // The cache effect below ranks the feed on Dispatchers.Default.
+            creatorUserId == null -> emptyList()
             state.publicProfileId == creatorUserId && state.profileVideos.isNotEmpty() -> state.profileVideos
             else -> state.videos.filter { it.userId == creatorUserId }
         }
     }
-    var videos by remember(creatorUserId, state.user?.id) { mutableStateOf(initialVideos) }
+    var videos by remember(creatorUserId, state.user?.id, startVideoId, topicQuery) { mutableStateOf(initialVideos) }
     var loading by remember(creatorUserId, startVideoId, state.user?.id) {
         mutableStateOf(initialVideos.isEmpty() || (startVideoId != null && initialVideos.none { it.id == startVideoId }))
     }
@@ -1075,7 +1097,8 @@ private fun VideoFeedContent(
     // shared candidates immediately; do not wait for optional feed enrichment.
     LaunchedEffect(state.videos, creatorUserId, startVideoId, topicQuery, refreshingFeed) {
         if (topicQuery == null && creatorUserId == null && videos.isEmpty() && state.videos.isNotEmpty() &&
-            (!refreshingFeed || (ordinaryFeed && recommendationEngine.hasFreshOrganic(state.videos)))) {
+            (!refreshingFeed || (ordinaryFeed && recommendationEngine.hasFreshOrganic(state.videos)) ||
+                (startVideoId != null && state.videos.any { it.id == startVideoId }))) {
             val ranked = withContext(Dispatchers.Default) {
                 recommendationEngine.orderQueue(
                     state.videos,
@@ -1084,7 +1107,8 @@ private fun VideoFeedContent(
                 )
             }
             // Another request may already have populated the player while ranking.
-            if (videos.isEmpty() && ranked.isNotEmpty()) {
+            if (videos.isEmpty() && ranked.isNotEmpty() && !requestedVideoUnavailable &&
+                (startVideoId == null || ranked.any { it.id == startVideoId })) {
                 videos = ranked
                 feedLoadError = null
                 loading = false
@@ -1229,13 +1253,7 @@ private fun VideoFeedContent(
                     // failed request can retry exactly the same remote page.
                     nextFeedOffset += page.size
                     if (page.size < pageSize) feedExhausted = true
-                    val unseen = page.filter { it.id !in existingIds }
-                    if (unseen.isNotEmpty()) {
-                        val preceding = videos.takeLast(2)
-                        appended = withContext(Dispatchers.Default) {
-                            recommendationEngine.orderQueue(unseen, preceding)
-                        }
-                    }
+                    appended = page.filter { it.id !in existingIds }
                     attempts++
                 }
                 if (appended.isNotEmpty()) {
@@ -1245,8 +1263,17 @@ private fun VideoFeedContent(
                         pagerState.targetPage, pagerState.settledPage)
                     val prefix = videos.take(keep)
                     val tail = videos.drop(keep) + additions
-                    videos = if (ordinaryFeed) prefix + recommendationEngine.orderQueue(tail, prefix.takeLast(2))
-                    else videos + additions
+                    val snapshot = videos
+                    val ordered = withContext(Dispatchers.Default) {
+                        if (ordinaryFeed) recommendationEngine.orderQueue(tail, prefix.takeLast(2))
+                        else recommendationEngine.orderQueue(additions, snapshot.takeLast(2))
+                    }
+                    val visibleCount = protectedFeedVideoCount(latestPages, pagerState.currentPage,
+                        pagerState.targetPage, pagerState.settledPage)
+                    videos = if (videos !== snapshot || visibleCount > keep) {
+                        val known = videos.mapTo(hashSetOf()) { it.id }
+                        videos + additions.filter { known.add(it.id) }
+                    } else if (ordinaryFeed) prefix + ordered else snapshot + ordered
                 } else if (!feedExhausted) {
                     nextPageError = "Continuar buscando vídeos"
                 }
@@ -1260,13 +1287,23 @@ private fun VideoFeedContent(
         }
     }
 
+    var rerankJob by remember(recommendationEngine) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun rerankFuture(keepPage: Int = pagerState.currentPage) {
         if (creatorUserId != null || topicQuery != null) return
         val keep = protectedFeedVideoCount(pages, pagerState.currentPage,
             pagerState.targetPage, pagerState.settledPage, keepPage)
-        val prefix = videos.take(keep)
-        val tail = videos.drop(keep)
-        if (tail.isNotEmpty()) videos = prefix + recommendationEngine.orderQueue(tail, prefix.takeLast(2))
+        rerankJob?.cancel()
+        val snapshot = videos
+        if (keep >= snapshot.size) return
+        rerankJob = pagerScope.launch {
+            val ordered = withContext(Dispatchers.Default) {
+                val prefix = snapshot.take(keep)
+                prefix + recommendationEngine.orderQueue(snapshot.drop(keep), prefix.takeLast(2))
+            }
+            val nowVisible = protectedFeedVideoCount(latestPages, pagerState.currentPage,
+                pagerState.targetPage, pagerState.settledPage)
+            if (videos === snapshot && nowVisible <= keep) videos = ordered
+        }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = feedBottomPadding)) {

@@ -86,6 +86,12 @@ class SessionStore(
 
     private val crypto = SessionCrypto()
 
+    // Identity guards only. Actual requests still use an authenticated session.
+    internal suspend fun currentViewerId(): String? {
+        val snapshot = context.afiliShopSessionStore.data.first()
+        return snapshot[Keys.userId]?.takeIf { !snapshot[Keys.accessToken].isNullOrBlank() }
+    }
+
     suspend fun read(): AuthSession? = withContext(ioDispatcher) {
         val preferences = context.afiliShopSessionStore.data.first()
         val rawAccessToken = preferences[Keys.accessToken] ?: return@withContext null

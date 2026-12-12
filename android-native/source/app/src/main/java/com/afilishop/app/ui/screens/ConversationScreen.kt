@@ -881,17 +881,27 @@ private fun ConversationContent(
             } finally { remoteTyping = false }
         }
     }
-    val clearedMessages = if (safetyLocked) {
-        emptyList()
-    } else if (clearedAt <= 0L) {
-        messages
-    } else {
-        messages.filter { messageEpochMillis(it.createdAt) > clearedAt }
+    val clearedMessages = remember(messages, safetyLocked, clearedAt) {
+        if (safetyLocked) {
+            emptyList()
+        } else if (clearedAt <= 0L) {
+            messages
+        } else {
+            messages.filter { messageEpochMillis(it.createdAt) > clearedAt }
+        }
     }
-    val visibleMessages = if (searchQuery.isBlank()) {
-        clearedMessages
-    } else {
-        clearedMessages.filter { it.content.orEmpty().contains(searchQuery.trim(), ignoreCase = true) }
+    val visibleMessages = remember(clearedMessages, searchQuery) {
+        if (searchQuery.isBlank()) {
+            clearedMessages
+        } else {
+            clearedMessages.filter { it.content.orEmpty().contains(searchQuery.trim(), ignoreCase = true) }
+        }
+    }
+
+    val avatarRows = remember(visibleMessages) {
+        visibleMessages.mapIndexedNotNull { index, message ->
+            message.id.takeIf { visibleMessages.getOrNull(index + 1)?.senderId != message.senderId }
+        }.toSet()
     }
 
     LaunchedEffect(otherId) {
@@ -1248,7 +1258,7 @@ private fun ConversationContent(
                             onOpenVideo = onOpenVideo,
                             outgoingColor = if (appearance.bubbleId == "original") Color(0xFFA84A15) else appearance.bubbleColor,
                             incomingProfile = other,
-                            showIncomingAvatar = visibleMessages.getOrNull(visibleMessages.indexOfFirst { it.id == message.id } + 1)?.senderId != message.senderId,
+                            showIncomingAvatar = message.id in avatarRows,
                             message = message,
                             own = own,
                             repository = repository,
@@ -2404,7 +2414,7 @@ internal fun ConversationTimeline(
 ) {
     var viewportHeight by remember { mutableIntStateOf(0) }
     val keyboardBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-    val firstAudioIndex = messages.indexOfFirst { it.attachmentType == "audio" }
+    val firstAudioIndex = remember(messages) { messages.indexOfFirst { it.attachmentType == "audio" } }
     val voiceNoticeAtEnd = showVoiceNotice && firstAudioIndex < 0
     val typingVisible = isRemoteTyping && typingProfile != null
     LaunchedEffect(messages.lastOrNull()?.id, messages.size, keyboardBottom, viewportHeight, followLatest, profileHeader != null, voiceNoticeAtEnd) {

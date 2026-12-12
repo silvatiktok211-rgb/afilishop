@@ -216,9 +216,13 @@ fun CommunityScreen(
     val userId = state.user?.id
     var history by rememberSaveable(userId) { mutableStateOf(false) }
     var systemHistory by rememberSaveable(userId) { mutableStateOf(false) }
-    val systemEvents = state.notifications.filter { userId != null && (it.userId == userId || it.isBroadcast) && it.type !in activityTypes && it.type !in setOf("message", "new_message") }.sortedByDescending { it.createdAt }
-    val activity = state.notifications.filter { userId != null && it.userId == userId && it.type in activityTypes }
-        .sortedByDescending { it.createdAt }
+    val systemEvents = remember(state.notifications, userId) {
+        state.notifications.filter { userId != null && (it.userId == userId || it.isBroadcast) && it.type !in activityTypes && it.type !in setOf("message", "new_message") }.sortedByDescending { it.createdAt }
+    }
+    val activity = remember(state.notifications, userId) {
+        state.notifications.filter { userId != null && it.userId == userId && it.type in activityTypes }
+            .sortedByDescending { it.createdAt }
+    }
     val covers = remember(state.profileVideos, state.videos) {
         (state.videos + state.profileVideos).associate { it.id to it.thumbnailUrl }
     }
@@ -377,28 +381,38 @@ fun CommunityScreen(
         }
     }
 
-    val inboxConversations = conversations.filter {
-        it.status == "accepted" || (it.status == "pending" && it.requestedBy == userId)
+    val inboxConversations = remember(conversations, userId) {
+        conversations.filter {
+            it.status == "accepted" || (it.status == "pending" && it.requestedBy == userId)
+        }
     }
-    val requests = conversations.filter {
-        it.status == "pending" && it.requestedBy != null && it.requestedBy != userId
+    val requests = remember(conversations, userId) {
+        conversations.filter {
+            it.status == "pending" && it.requestedBy != null && it.requestedBy != userId
+        }
     }
-    val unreadConversations = inboxConversations.filter {
-        it.unread > 0 && !it.moderationLocked
+    val unreadConversations = remember(inboxConversations) {
+        inboxConversations.filter {
+            it.unread > 0 && !it.moderationLocked
+        }
     }
-    val starredConversations = inboxConversations.filter { it.pinned || it.id in favorites }
+    val starredConversations = remember(inboxConversations, favorites) {
+        inboxConversations.filter { it.pinned || it.id in favorites }
+    }
     val source = when (selectedTab) {
         CommunityTab.ALL -> inboxConversations
         CommunityTab.UNREAD -> unreadConversations
         CommunityTab.REQUESTS -> requests
         CommunityTab.STARRED -> starredConversations
     }
-    val filtered = source.filter { conversation ->
+    val filtered = remember(source, query, favorites) {
         val needle = query.trim().lowercase()
-        needle.isBlank() ||
-            conversation.otherProfile?.displayName.orEmpty().lowercase().contains(needle) ||
-            conversation.lastMessagePreview.orEmpty().lowercase().contains(needle)
-    }.sortedWith(compareByDescending<CommunityConversation> { it.pinned || it.id in favorites }.thenByDescending { it.lastMessageAt.orEmpty() })
+        source.filter { conversation ->
+            needle.isBlank() ||
+                conversation.otherProfile?.displayName.orEmpty().lowercase().contains(needle) ||
+                conversation.lastMessagePreview.orEmpty().lowercase().contains(needle)
+        }.sortedWith(compareByDescending<CommunityConversation> { it.pinned || it.id in favorites }.thenByDescending { it.lastMessageAt.orEmpty() })
+    }
 
     actionTarget?.let { target ->
         val isMuted = prefs.getBoolean("chat-muted-${target.id}", false)
@@ -540,8 +554,9 @@ fun CommunityScreen(
             val showActivity = query.isBlank() && selectedTab == CommunityTab.ALL
             val showSystem = query.isBlank() && selectedTab == CommunityTab.ALL
             val showSupport = query.isBlank() && selectedTab == CommunityTab.ALL
-            val starred = filtered.filter { it.pinned || it.id in favorites }
-            val others = filtered.filterNot { it.pinned || it.id in favorites }
+            val (starred, others) = remember(filtered, favorites) {
+                filtered.partition { it.pinned || it.id in favorites }
+            }
             PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = {

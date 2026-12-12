@@ -277,6 +277,10 @@ class AfiliShopViewModel(
             _uiState.update { it.copy(isLoading = !hasUsableStartupHome(it.home), error = null) }
 
             try {
+                val cachedVideosRequest = async {
+                    runCatching { repository.loadCachedPublicVideos(_uiState.value.videos) }
+                        .getOrElse { if (it is CancellationException) throw it; _uiState.value.videos }
+                }
                 val cachedHome = runCatching { repository.loadCachedPublicHome(_uiState.value.home) }
                     .getOrElse { if (it is CancellationException) throw it; _uiState.value.home }
                 if (hasUsableStartupHome(cachedHome)) {
@@ -284,8 +288,7 @@ class AfiliShopViewModel(
                     onStartupHomePresented(cachedHome)
                 }
                 advanceStartupProgress(35)
-                val cachedVideos = runCatching { repository.loadCachedPublicVideos(_uiState.value.videos) }
-                    .getOrElse { if (it is CancellationException) throw it; _uiState.value.videos }
+                val cachedVideos = cachedVideosRequest.await()
                 if (cachedVideos.isNotEmpty()) _uiState.update { it.copy(videos = cachedVideos) }
 
                 val (_, videos) = repository.loadHomeAndVideos { result ->
@@ -3372,6 +3375,11 @@ class AfiliShopViewModel(
             }
             if (ok.getOrDefault(false)) {
                 if (pendingVideoIndex == thematicIndex) pendingVideoIndex = null
+                if (photoAlbum == null && thematicIndex != null) {
+                    launch {
+                        repository.indexPublishedVideo(userId, thematicIndex.publicationId, thematicIndex.receipt)
+                    }
+                }
                 refresh(showLoading = false, forceRefresh = true)
                 loadSocialProfile(userId)
             }

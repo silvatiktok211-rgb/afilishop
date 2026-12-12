@@ -204,7 +204,7 @@ fun HomeScreen(
         premiumProducts.isNotEmpty() ||
         state.home.categories.isNotEmpty() ||
         state.home.banners.isNotEmpty()
-    val unreadNotifications = state.notifications.count { !it.isRead }
+    val unreadNotifications = remember(state.notifications) { state.notifications.count { !it.isRead } }
 
     // Gate only the first usable viewport. The remaining catalog keeps loading normally.
     val previewUrls = remember(premiumProducts, state.home.products) {

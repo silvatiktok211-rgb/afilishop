@@ -46,7 +46,12 @@ fun PackagedLiveGift(effect: LiveEffect, soundOn: Boolean, onPeak: (Boolean) -> 
 ) {
     val context = LocalContext.current
     val cache = remember(context) { GiftPackageCache(context) }
-    val done by rememberUpdatedState(onFinished)
+    val finishCallback by rememberUpdatedState(onFinished)
+    val done = remember(effect.id) {
+        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val complete: () -> Unit = { if (completed.compareAndSet(false, true)) finishCallback() }
+        complete
+    }
     val peak by rememberUpdatedState(onPeak)
     var asset by remember(effect.id) { mutableStateOf<CachedGift?>(null) }
     var inPeak by remember(effect.id) { mutableStateOf(false) }
@@ -56,18 +61,21 @@ fun PackagedLiveGift(effect: LiveEffect, soundOn: Boolean, onPeak: (Boolean) -> 
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); peak(false) }
     }
-    // Independent watchdog also covers cache contention, download and SDK stalls.
-    LaunchedEffect(effect.id) { delay(45_000); done() }
+
     LaunchedEffect(effect.id) {
         val url = effect.videoUrl
         if (GiftPackageCache.isManifest(url) && effect.giftId != null) {
-            try { asset = cache.get(requireNotNull(url), effect.giftId, effect.priceCoins) }
+            try {
+                asset = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                    cache.get(requireNotNull(url), effect.giftId, effect.priceCoins)
+                } ?: run { done(); return@LaunchedEffect }
+            }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { delay(2300); done(); return@LaunchedEffect }
         }
         val config = asset?.config
         if (config == null || config.small) { delay(2300); done() }
-        else { delay(config.durationMs + 8000); done() }
+        else if (!config.cinematicVideo) { delay(config.durationMs + 8000); done() }
     }
     LaunchedEffect(inPeak, soundOn, asset) {
         peak(inPeak && soundOn && asset?.config?.hasAudio == true)
@@ -77,7 +85,7 @@ fun PackagedLiveGift(effect: LiveEffect, soundOn: Boolean, onPeak: (Boolean) -> 
         if (gift != null && !gift.config.small && gift.animation != null) {
             Box(Modifier.align(if (gift.config.area == "centro") Alignment.Center else Alignment.BottomCenter)
                 .fillMaxWidth().fillMaxHeight(if (gift.config.cinematicVideo) gift.config.heightFractionCinematic else gift.config.heightFraction)
-                .clickable { done() }, contentAlignment = Alignment.BottomCenter) {
+                .then(if (gift.config.cinematicVideo) Modifier else Modifier.clickable { done() }), contentAlignment = Alignment.BottomCenter) {
                 when {
                     gift.config.cinematicVideo -> CinematicMp4Gift(gift, soundOn, { inPeak = it }, onCinematic, done)
                     // Authored-alpha gifts are never masked by the new mode.

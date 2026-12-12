@@ -139,8 +139,15 @@ fun AgoraLiveView(
             rtc.muteAllRemoteVideoStreams(!foreground)
         }
     }
+    var playbackLevel by remember(engine) { mutableStateOf(100) }
     LaunchedEffect(engine, giftAudioDuck, foreground) {
-        engine?.adjustPlaybackSignalVolume(if (giftAudioDuck && foreground) 35 else 100)
+        val rtc = engine ?: return@LaunchedEffect
+        val target = if (giftAudioDuck && foreground) 70 else 100
+        while (playbackLevel != target) {
+            playbackLevel += (target - playbackLevel).coerceIn(-5, 5)
+            rtc.adjustPlaybackSignalVolume(playbackLevel)
+            kotlinx.coroutines.delay(20)
+        }
     }
     LaunchedEffect(engine, resolvedQuality) {
         if (isBroadcaster) engine?.let { rtc ->

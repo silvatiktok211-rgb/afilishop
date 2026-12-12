@@ -63,9 +63,11 @@ class GiftPackageCache(context: Context) {
                     require(file.isFile && file.length() in 1L..max)
                     if (expectedHash != null) require(sha(file).equals(expectedHash, ignoreCase = true))
                     // Only skip expensive media parsing after a validated atomic download.
-                    val fingerprint = "${file.length()}:${file.lastModified()}:${expectedHash.orEmpty()}:2"
-                    if (file != dest || !marker.isFile || marker.readText() != fingerprint) validate(file)
-                    if (file == dest) marker.writeText(fingerprint)
+                    val fingerprint = "${file.length()}:${file.lastModified()}:${expectedHash.orEmpty()}:3"
+                    if (file != dest || !marker.isFile || marker.readText() != fingerprint) {
+                        validate(file)
+                        if (file == dest) marker.writeText(fingerprint)
+                    }
                     true
                 } catch (_: Exception) { false }
                 if (valid(dest)) return dest
@@ -109,7 +111,7 @@ class GiftPackageCache(context: Context) {
                     ensureActive()
                     require(valid(partial)) { "Invalid gift file: $name" }
                     require(partial.renameTo(dest))
-                    marker.writeText("${dest.length()}:${dest.lastModified()}:${expectedHash.orEmpty()}:2")
+                    marker.writeText("${dest.length()}:${dest.lastModified()}:${expectedHash.orEmpty()}:3")
                     return dest
                 } finally { partial.delete() }
             }

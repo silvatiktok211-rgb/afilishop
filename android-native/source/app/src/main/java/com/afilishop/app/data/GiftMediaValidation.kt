@@ -47,6 +47,8 @@ internal object GiftMediaValidation {
             extractor.setDataSource(file.absolutePath)
             var videos = 0
             var audios = 0
+            var audioDurationUs = 0L
+            var videoDurationUs = 0L
             for (index in 0 until extractor.trackCount) {
                 val track = extractor.getTrackFormat(index)
                 val mime = track.getString(MediaFormat.KEY_MIME).orEmpty()
@@ -63,15 +65,23 @@ internal object GiftMediaValidation {
                         if (name == "gift.mp4") require(width == config.canvas.width && height == config.canvas.height)
                         else require(width <= config.canvas.width && height <= config.canvas.height)
                         require(track.containsKey(MediaFormat.KEY_DURATION))
+                        videoDurationUs = track.getLong(MediaFormat.KEY_DURATION)
                         if (track.containsKey(MediaFormat.KEY_FRAME_RATE)) require(track.getInteger(MediaFormat.KEY_FRAME_RATE) in 12..60)
                     }
                     if (track.containsKey(MediaFormat.KEY_ROTATION)) require(track.getInteger(MediaFormat.KEY_ROTATION) == 0)
                     if (track.containsKey(MediaFormat.KEY_DURATION)) require(abs(track.getLong(MediaFormat.KEY_DURATION) / 1000.0 - config.durationMs) <= 200)
                 } else if (mime.startsWith("audio/")) {
                     audios++
+                    if (cinematic) {
+                        require(track.containsKey(MediaFormat.KEY_DURATION))
+                        audioDurationUs = track.getLong(MediaFormat.KEY_DURATION)
+                        val audioMs = audioDurationUs / 1000.0
+                        require(abs(audioMs - config.durationMs) <= 200)
+                    }
                     require(mime == "audio/mp4a-latm") { "Use AAC audio" }
                 }
             }
+            if (cinematic && config.hasAudio) require(abs(audioDurationUs - videoDurationUs) <= 100_000L)
             require(videos == 1 && audios == if (config.hasAudio) 1 else 0)
         } finally { extractor.release() }
     }

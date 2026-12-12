@@ -37,4 +37,17 @@ class GiftPackageTest {
     fun rejectsFullScreenLarge() {
         GiftPackage.parse("""{"id":"a","name":"Castelo","priceCoins":5,"durationMs":5000,"type":"grande","canvas":{"width":720,"height":704},"area":"tela_inteira","hasAudio":true,"version":1,"animation":"gift.vap.mp4"}""")
     }
+
+    @Test fun cinematicUsesFullHeightAndSymmetricCrop() {
+        assertEquals(1f, cinematicScaleX(936, 1248, .75f), .0001f)
+        assertEquals(1.083333f, cinematicScaleX(1080, 1560, .75f), .0001f)
+        assertEquals(1f, cinematicScaleX(0, 0, .75f), .0001f)
+    }
+
+    @Test fun loadingTimeNeverConsumesPlayback() {
+        assertFalse(cinematicStalled(46_000L, 45_900L, true))
+        assertFalse(cinematicStalled(19_999L, 0L, false))
+        assertTrue(cinematicStalled(20_000L, 0L, false))
+        assertTrue(cinematicStalled(57_900L, 45_900L, true))
+    }
 }

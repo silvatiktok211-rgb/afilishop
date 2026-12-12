@@ -24,13 +24,17 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.afilishop.app.data.CachedGift
 import com.afilishop.app.model.cinematicGiftOpacity
-import kotlinx.coroutines.delay
+import com.afilishop.app.model.cinematicScaleX
+import com.afilishop.app.model.cinematicStalled
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 
 /**
  * Hardware-composited texture: mask only the video layer, never the Agora camera.
  * No per-frame bitmap copies, chroma-key or brightness-based transparency.
  */
-private class FeatheredGiftView(context: Context) : FrameLayout(context) {
+private class FeatheredGiftView(context: Context, private val aspect: Float) : FrameLayout(context) {
     val texture = TextureView(context).apply { isOpaque = false }
     private val topMask = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
@@ -40,12 +44,14 @@ private class FeatheredGiftView(context: Context) : FrameLayout(context) {
     }
     init {
         setBackgroundColor(Color.TRANSPARENT)
-        setLayerType(LAYER_TYPE_HARDWARE, null)
         addView(texture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
+        texture.setTransform(android.graphics.Matrix().apply {
+            setScale(cinematicScaleX(w, h, aspect), 1f, w / 2f, h / 2f)
+        })
         // Top 15/65 of the gift viewport fades into the live; below that RGB is untouched.
         topMask.shader = LinearGradient(0f, 0f, 0f, h * (15f / 65f),
             intArrayOf(0x00000000, 0x18000000, 0x78000000, 0xE5000000.toInt(), Color.BLACK),
@@ -69,80 +75,123 @@ internal fun CinematicMp4Gift(gift: CachedGift, sound: Boolean, onPeak: (Boolean
     onVisible: (Boolean) -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val player = remember(gift.animation) { ExoPlayer.Builder(context).build() }
-    val view = remember(player) { FeatheredGiftView(context).apply { alpha = 0f } }
+    val aspect = gift.config.canvas.width.toFloat() / gift.config.canvas.height
+    val view = remember(context, gift.animation, lifecycle) {
+        FeatheredGiftView(context, aspect).apply { alpha = 0f }
+    }
     val done by rememberUpdatedState(onDone)
     val visible by rememberUpdatedState(onVisible)
     val peak by rememberUpdatedState(onPeak)
-    var firstFrame by remember(player) { mutableStateOf(false) }
-
-    DisposableEffect(player, lifecycle) {
-        var active = true
+    val soundEnabled by rememberUpdatedState(sound && gift.config.hasAudio)
+    DisposableEffect(view, lifecycle) {
+        val handler = Handler(Looper.getMainLooper())
+        var player: ExoPlayer? = null
         var finished = false
-        fun finish() {
-            if (!active || finished) return
+        var rendered = false
+        var lastPosition = -1L
+        var lastProgress = SystemClock.elapsedRealtime()
+        var inPeak = false
+        var lastVolume = -1f
+        lateinit var listener: Player.Listener
+        lateinit var tick: Runnable
+        fun finish(notify: Boolean = true) {
+            if (finished) return
             finished = true
+            handler.removeCallbacks(tick)
             view.alpha = 0f
-            player.pause()
             peak(false)
             visible(false)
-            done()
+            val old = player
+            player = null
+            if (old != null) {
+                runCatching { old.removeListener(listener) }
+                runCatching { old.clearVideoTextureView(view.texture) }
+                runCatching { old.release() }
+            }
+            if (notify) done()
         }
-        val listener = object : Player.Listener {
+        fun requestFinish() {
+            // Release outside Media3 callbacks, including synchronous setup errors.
+            handler.post { finish() }
+        }
+        listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
-                if (active && !finished && !firstFrame) {
-                    firstFrame = true
-                    visible(true)
-                }
+                if (finished || rendered) return
+                rendered = true
+                lastProgress = SystemClock.elapsedRealtime()
+                visible(true)
+                handler.removeCallbacks(tick)
+                handler.post(tick)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) finish()
+                if (playbackState == Player.STATE_ENDED) requestFinish()
             }
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { finish() }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) = requestFinish()
+        }
+        tick = Runnable {
+            val current = player ?: return@Runnable
+            if (finished) return@Runnable
+            val now = SystemClock.elapsedRealtime()
+            val position = current.currentPosition
+            if (rendered && position > lastPosition) {
+                lastPosition = position
+                lastProgress = now
+            }
+            if (current.playbackState == Player.STATE_ENDED || cinematicStalled(now, lastProgress, rendered)) {
+                finish()
+                return@Runnable
+            }
+            val volume = if (soundEnabled) .7f else 0f
+            if (lastVolume != volume) {
+                current.volume = volume
+                lastVolume = volume
+            }
+            val duration = current.duration.takeIf { it > 0 } ?: gift.config.durationMs
+            val stalled = now - lastProgress > 750L
+            val opacity = if (rendered && !stalled) cinematicGiftOpacity(position, duration) else 0f
+            if (view.alpha != opacity) view.alpha = opacity
+            val atPeak = rendered && current.isPlaying && !stalled &&
+                position >= gift.config.peakStart && position < gift.config.peakEnd
+            if (atPeak != inPeak) { inPeak = atPeak; peak(atPeak) }
+            val fading = rendered && (position < 300L || duration - position <= 400L)
+            if (!finished) handler.postDelayed(tick, if (fading) 32L else 80L)
+        }
+        fun start() {
+            if (finished || player != null) return
+            try {
+                lastProgress = SystemClock.elapsedRealtime()
+                val current = ExoPlayer.Builder(context).build()
+                player = current
+                current.addListener(listener)
+                current.repeatMode = Player.REPEAT_MODE_OFF
+                current.volume = if (soundEnabled) .7f else 0f
+                current.setVideoTextureView(view.texture)
+                current.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(requireNotNull(gift.animation))))
+                current.prepare()
+                current.playWhenReady = true
+                handler.post(tick)
+            } catch (_: Exception) {
+                requestFinish()
+            }
         }
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) finish()
+            when (event) {
+                Lifecycle.Event.ON_START -> start()
+                Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> finish()
+                else -> Unit
+            }
         }
-        player.addListener(listener)
-        player.repeatMode = Player.REPEAT_MODE_OFF
-        player.volume = if (sound && gift.config.hasAudio) .7f else 0f
-        player.setVideoTextureView(view.texture)
-        player.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(requireNotNull(gift.animation))))
-        player.prepare()
-        player.playWhenReady = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         lifecycle.addObserver(observer)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) start()
         onDispose {
-            active = false
             lifecycle.removeObserver(observer)
-            player.removeListener(listener)
-            player.clearVideoTextureView(view.texture)
-            player.release()
-            view.alpha = 0f
-            peak(false)
-            visible(false)
-        }
-    }
-    LaunchedEffect(player, sound) {
-        player.volume = if (sound && gift.config.hasAudio) .7f else 0f
-    }
-    LaunchedEffect(player, firstFrame) {
-        if (!firstFrame) return@LaunchedEffect
-        var lastPeak = false
-        while (true) {
-            val position = player.currentPosition
-            val duration = player.duration.takeIf { it > 0 } ?: gift.config.durationMs
-            view.alpha = cinematicGiftOpacity(position, duration)
-            val atPeak = player.isPlaying && position >= gift.config.peakStart && position < gift.config.peakEnd
-            if (atPeak != lastPeak) { lastPeak = atPeak; peak(atPeak) }
-            if (player.playbackState == Player.STATE_ENDED) break
-            delay(16)
+            finish(notify = false)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        // Contain, not stretch/crop. In tall phones 3:4 assets may have narrow side margins.
-        val ratio = gift.config.canvas.width.toFloat() / gift.config.canvas.height
-        val videoWidth = minOf(maxWidth, maxHeight * ratio)
-        val videoHeight = videoWidth / ratio
-        AndroidView(factory = { view }, modifier = Modifier.width(videoWidth).height(videoHeight))
+        val width = minOf(maxWidth, maxHeight * aspect)
+        key(view) {
+            AndroidView(factory = { view }, modifier = Modifier.width(width).fillMaxHeight())
+        }
     }
 }

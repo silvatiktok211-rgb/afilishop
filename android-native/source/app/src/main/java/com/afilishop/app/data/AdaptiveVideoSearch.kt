@@ -14,10 +14,13 @@ internal data class SearchChoice(
     val creatorId: String? = null,
 )
 
+private val combiningMarks = Regex("\\p{M}+")
+private val tokenSeparators = Regex("[^\\p{L}\\p{N}]+")
+
 internal fun normalizedSearchText(value: String): String =
     Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "")
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        .replace(combiningMarks, "")
+        .replace(tokenSeparators, " ").trim()
 
 private const val SEARCH_MEMORY_AGE = 30L * 24 * 60 * 60 * 1000
 
@@ -72,7 +75,11 @@ internal fun adaptiveSearchOrder(result: VideoTopicSearchResult, query: String, 
     fun preference(v: SocialVideo): Int = minOf(3, past.count { it.videoId == v.id }) * 2 +
         minOf(2, past.count { it.creatorId != null && it.creatorId == v.userId })
     // Unmatched/semantic-only rows retain their original relative order.
-    val videos = result.videos.sortedWith(compareByDescending<SocialVideo> { relevance(it) }
-        .thenByDescending { if (relevance(it) > 0) preference(it) else 0 })
+    val scores = result.videos.associate { video ->
+        val tier = relevance(video)
+        video.id to (tier to if (tier > 0) preference(video) else 0)
+    }
+    val videos = result.videos.sortedWith(compareByDescending<SocialVideo> { scores.getValue(it.id).first }
+        .thenByDescending { scores.getValue(it.id).second })
     return result.copy(videos = videos)
 }

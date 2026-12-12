@@ -2030,29 +2030,43 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
             val payload = JsonObject(fields + ("id" to JsonPrimitive(requireNotNull(thematicPublicationId))))
             postTable("social_videos", payload)
         } else postTable("social_videos", request)
-        if (published) {
-            publicContentCache.invalidateVideos()
-            if (canIndex) {
-                // Optional search enrichment must not make a successful post appear failed.
-                try {
-                    val token = session?.takeIf { it.user?.id == request.userId }?.accessToken
-                    if (token != null) {
-                        client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-check") {
-                            bearerAuth(token)
-                            header("Content-Type", "application/json")
-                            setBody(JsonObject(mapOf(
-                                "action" to JsonPrimitive("index"),
-                                "videoId" to JsonPrimitive(requireNotNull(thematicPublicationId)),
-                                "receipt" to JsonPrimitive(requireNotNull(thematicReceipt)),
-                            )))
-                            timeout { requestTimeoutMillis = 20_000 }
-                        }
-                    }
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { /* Existing pending index maintenance can recover saved topics. */ }
-            }
-        }
+        if (published) publicContentCache.invalidateVideos()
         published
+    }
+
+    /** The signed receipt binds the topics to the approved video and its owner. */
+    suspend fun indexPublishedVideo(owner: String, publicationId: String, receipt: String) {
+        repeat(2) { attempt ->
+            val token = session?.takeIf { it.user?.id == owner }?.accessToken ?: return
+            val status = try {
+                client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-check") {
+                    bearerAuth(token)
+                    header("Content-Type", "application/json")
+                    setBody(JsonObject(mapOf(
+                        "action" to JsonPrimitive("index"),
+                        "videoId" to JsonPrimitive(publicationId),
+                        "receipt" to JsonPrimitive(receipt),
+                    )))
+                    timeout { requestTimeoutMillis = 20_000 }
+                }.status.value
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (status != null && status in 200..299) {
+                try {
+                    publicContentCache.invalidateVideos()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The next scheduled refresh will pick up the server's topics.
+                }
+                return
+            }
+            if (status != null && status < 500 && status != 408 && status != 429) return
+            if (attempt == 0) kotlinx.coroutines.delay(2_000L)
+        }
     }
 
     suspend fun publishPhotoAlbum(request: SocialVideoInsert): Result<Boolean> = runCatching {
@@ -3122,19 +3136,32 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
     ): VideoPublicationCheck {
         val token = session?.accessToken ?: return VideoPublicationCheck(true, "")
         return runCatching {
+            val captureStart = android.os.SystemClock.elapsedRealtime()
             val images = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 captureFrameDataUrls(videoUrl, thumbnailUrl, localVideoUri)
+            }
+            if (BuildConfig.DEBUG) {
+                val elapsed = android.os.SystemClock.elapsedRealtime() - captureStart
+                android.util.Log.d("AfiliVideoTiming", "frames=${images.size} captureMs=$elapsed")
             }
             val payload = JsonObject(buildMap {
                 put("text", JsonPrimitive(text.take(5000)))
                 put("images", JsonArray(images.map(::JsonPrimitive)))
                 publicationId?.let { put("publicationId", JsonPrimitive(it)) }
             })
-            val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-check") {
-                bearerAuth(token)
-                header("Content-Type", "application/json")
-                setBody(payload)
-                timeout { requestTimeoutMillis = 45_000 }
+            val checkStart = android.os.SystemClock.elapsedRealtime()
+            val response = try {
+                client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/video-check") {
+                    bearerAuth(token)
+                    header("Content-Type", "application/json")
+                    setBody(payload)
+                    timeout { requestTimeoutMillis = 45_000 }
+                }
+            } finally {
+                if (BuildConfig.DEBUG) {
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - checkStart
+                    android.util.Log.d("AfiliVideoTiming", "videoCheckMs=$elapsed")
+                }
             }
             if (response.status.value !in 200..299) return@runCatching VideoPublicationCheck(true, "")
             val body = Json.parseToJsonElement(response.bodyAsText()) as JsonObject
@@ -3152,7 +3179,14 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
     }
 
     private fun captureFrameDataUrls(videoUrl: String?, thumbnailUrl: String?, localVideoUri: Uri?): List<String> {
-        val bitmaps = mutableListOf<android.graphics.Bitmap>()
+        val images = mutableListOf<String>()
+        fun encode(frame: android.graphics.Bitmap) {
+            try {
+                bitmapToDataUrl(frame)?.let(images::add)
+            } finally {
+                frame.recycle()
+            }
+        }
         if (localVideoUri != null || !videoUrl.isNullOrBlank()) {
             val retriever = android.media.MediaMetadataRetriever()
             try {
@@ -3166,17 +3200,22 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
                 val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 2_000L
                 val timesMs = listOf(200L, durationMs / 2, (durationMs - 500L).coerceAtLeast(200L)).distinct()
                 for (timeMs in timesMs) {
-                    retriever.getFrameAtTime(timeMs * 1_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                        ?.let(bitmaps::add)
+                    val timeUs = timeMs * 1_000L
+                    val option = android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    val sample = if (android.os.Build.VERSION.SDK_INT >= 27) {
+                        runCatching { retriever.getScaledFrameAtTime(timeUs, option, 512, 512) }.getOrNull()
+                    } else null
+                    val frame = sample ?: runCatching { retriever.getFrameAtTime(timeUs, option) }.getOrNull()
+                    frame?.let(::encode)
                 }
             } catch (_: Exception) {
             } finally { runCatching { retriever.release() } }
         }
-        if (bitmaps.isEmpty() && !thumbnailUrl.isNullOrBlank()) {
+        if (images.isEmpty() && !thumbnailUrl.isNullOrBlank()) {
             runCatching { java.net.URL(thumbnailUrl).openStream().use { android.graphics.BitmapFactory.decodeStream(it) } }
-                .getOrNull()?.let(bitmaps::add)
+                .getOrNull()?.let(::encode)
         }
-        return bitmaps.take(3).mapNotNull(::bitmapToDataUrl)
+        return images
     }
 
     private fun bitmapToDataUrl(src: android.graphics.Bitmap): String? {
@@ -3184,8 +3223,12 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
             val scale = 512f / maxOf(src.width, src.height).coerceAtLeast(1)
             val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * scale).toInt().coerceAtLeast(1), (src.height * scale).toInt().coerceAtLeast(1), true) else src
             val out = java.io.ByteArrayOutputStream()
-            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, out)
-            "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            try {
+                check(scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, out))
+                "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            } finally {
+                if (scaled !== src) scaled.recycle()
+            }
         }.getOrNull()
     }
 

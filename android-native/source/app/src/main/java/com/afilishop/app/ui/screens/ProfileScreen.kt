@@ -981,6 +981,7 @@ internal fun ProfileCoverHeader(
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 runCatching { sampleCoverReflection(drawable) }.onSuccess { reflect?.invoke(it) }
+                if (drawable !is android.graphics.drawable.Animatable) break
                 delay(500)
             }
         }
@@ -995,7 +996,9 @@ internal fun ProfileCoverHeader(
                     Modifier.fillMaxSize(), onError = { imageFailed = it; if (it) reflect?.invoke(null) },
                     onReflectionFrame = onReflectionFrame)
             } else AsyncImage(
-                model = ImageRequest.Builder(context).data(coverUrl).allowHardware(false).build(),
+                model = remember(context, coverUrl) {
+                    ImageRequest.Builder(context).data(coverUrl).allowHardware(false).build()
+                },
                 contentDescription = "Capa do perfil",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,

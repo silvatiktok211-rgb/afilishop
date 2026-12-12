@@ -140,11 +140,12 @@ internal fun mergeTopicSearch(first: VideoTopicSearchResult, next: VideoTopicSea
         latest.copy(profile = latest.profile ?: original.profile, product = latest.product ?: original.product,
             aiTopics = latest.aiTopics.ifEmpty { original.aiTopics })
     }
+    val counts = videos.groupingBy { it.userId }.eachCount()
     val creators = (first.creators + next.creators).groupBy { it.id }.values.map { rows ->
         val original = rows.first()
         val latest = rows.last()
         latest.copy(displayName = latest.displayName ?: original.displayName, avatarUrl = latest.avatarUrl ?: original.avatarUrl,
-            videoCount = maxOf(rows.maxOf { it.videoCount }, videos.count { it.userId == latest.id }))
+            videoCount = maxOf(rows.maxOf { it.videoCount }, counts[latest.id] ?: 0))
     }.take(12)
     return VideoTopicSearchResult(videos.take(60), creators, first.semantic || next.semantic)
 }
@@ -249,7 +250,7 @@ class VideoFeedRepository(context: Context) {
         val initial = searchSession.read()?.takeIf { it.user?.id == viewer }
             ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         val response = requestWithSessionRefresh(initial.accessToken, { token ->
-            if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+            if (searchSession.currentViewerId() != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
             request(token ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION))
         }) { stale ->
             searchRefresh.refresh(stale, { searchSession.read()?.takeIf { it.user?.id == viewer } }) {
@@ -264,7 +265,7 @@ class VideoFeedRepository(context: Context) {
                     }
                     if (renewed.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
                     val session = renewed.body<AuthSession>()
-                    if (session.user?.id != viewer || searchSession.read()?.user?.id != viewer)
+                    if (session.user?.id != viewer || searchSession.currentViewerId() != viewer)
                         throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
                     searchSession.write(session)
                     Result.success(session)
@@ -272,7 +273,7 @@ class VideoFeedRepository(context: Context) {
                 catch (failure: Exception) { Result.failure(failure) }
             }
         }
-        if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+        if (searchSession.currentViewerId() != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         if (response.status.value in listOf(401, 403)) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         return response
     }
@@ -288,7 +289,7 @@ class VideoFeedRepository(context: Context) {
         val normalized = query.trim().take(120)
         val terms = videoTopicTerms(normalized)
         if (terms.isEmpty()) throw VideoSearchFailure(VideoSearchFailureKind.INVALID_QUERY)
-        val viewer = searchSession.read()?.user?.id ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+        val viewer = searchSession.currentViewerId() ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         if (!configured) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
         val outcomes = Channel<Result<VideoTopicSearchResult>>(Channel.UNLIMITED)
         fun launchSearch(timeoutMs: Long, block: suspend () -> VideoTopicSearchResult) = launch {
@@ -349,17 +350,29 @@ class VideoFeedRepository(context: Context) {
         var combined = VideoTopicSearchResult()
         var successes = 0
         var received = 0
-        // Names and their publications each send exactly one outcome.
-        val expected = 4
+        var requestedProfiles = emptySet<String>()
+        // Four lexical outcomes. Start one optional batch for related creators
+        // as soon as a video arrives, while slower sources are still running.
+        var expected = 4
         var sessionFailure = false
         while (received < expected) {
             val outcome = outcomes.receive()
             received++
-            if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+            if (searchSession.currentViewerId() != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
             outcome.onSuccess { part ->
                 successes++
-                combined = mergeTopicSearch(combined, part)
-                onPartial(combined)
+                if (part.videos.isNotEmpty() || part.creators.isNotEmpty()) {
+                    combined = mergeTopicSearch(combined, part)
+                    onPartial(combined)
+                    if (requestedProfiles.isEmpty() && combined.videos.isNotEmpty() && received < expected) {
+                        val firstBatch = combined
+                        requestedProfiles = firstBatch.videos.mapNotNull { it.userId }.toSet()
+                        if (requestedProfiles.isNotEmpty()) {
+                            expected++
+                            launchSearch(900) { attachSearchProfiles(viewer, firstBatch) }
+                        }
+                    }
+                }
             }.onFailure { failure ->
                 if ((failure as? VideoSearchFailure)?.kind == VideoSearchFailureKind.SESSION) sessionFailure = true
             }
@@ -389,7 +402,7 @@ class VideoFeedRepository(context: Context) {
         if (includeSemantic && combined.videos.isEmpty()) {
             launchSearch(5_000) { searchSemanticTopics(normalized) }
             val extra = outcomes.receive()
-            if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+            if (searchSession.currentViewerId() != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
             extra.onSuccess { part ->
                 successes++
                 combined = mergeTopicSearch(combined, part)
@@ -403,15 +416,15 @@ class VideoFeedRepository(context: Context) {
             throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
         // Small best-effort profile hydration, after results are already visible.
         val hydrated = withTimeoutOrNull(900) {
-            attachSearchProfiles(viewer, combined)
+            attachSearchProfiles(viewer, combined, requestedProfiles)
         } ?: combined
-        if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+        if (searchSession.currentViewerId() != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         hydrated
     }
 
     /** Enrich an already loaded lexical result without repeating its database lookups. */
     suspend fun searchSemanticTopics(query: String): VideoTopicSearchResult {
-        val viewer = searchSession.read()?.user?.id ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+        val viewer = searchSession.currentViewerId() ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         val normalized = query.trim().take(120)
         if (videoTopicTerms(normalized).isEmpty()) throw VideoSearchFailure(VideoSearchFailureKind.INVALID_QUERY)
         return withTimeoutOrNull(5_000) {
@@ -462,8 +475,13 @@ class VideoFeedRepository(context: Context) {
         return response.body<List<VideoTopicCreator>>()
     }
 
-    private suspend fun attachSearchProfiles(viewer: String, result: VideoTopicSearchResult): VideoTopicSearchResult {
-        val ids = result.videos.filter { it.profile == null }.mapNotNull { it.userId }.distinct().filter {
+    private suspend fun attachSearchProfiles(
+        viewer: String,
+        result: VideoTopicSearchResult,
+        requested: Set<String> = emptySet(),
+    ): VideoTopicSearchResult {
+        val ids = result.videos.filter { it.profile == null }.mapNotNull { it.userId }
+            .distinct().filterNot { it in requested }.filter {
             runCatching { java.util.UUID.fromString(it).toString() == it.lowercase() }.getOrDefault(false)
         }
         if (ids.isEmpty()) return result
@@ -520,11 +538,13 @@ class VideoFeedRepository(context: Context) {
 
     /** Recent visible hashtags, based on real posts rather than fabricated searches. */
     suspend fun recentTopicHashtags(): List<String> {
-        val viewer = searchSession.read()?.user?.id ?: return emptyList()
+        val viewer = searchSession.currentViewerId() ?: return emptyList()
         val since = Instant.now().minus(7, ChronoUnit.DAYS).toString()
         val videos = searchVisibleVideos(viewer, mapOf("created_at" to "gte.$since"), 100)
-        if (searchSession.read()?.user?.id != viewer) return emptyList()
-        return recentVideoDiscoveryTopics(videos)
+        if (searchSession.currentViewerId() != viewer) return emptyList()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            recentVideoDiscoveryTopics(videos)
+        }
     }
 
     suspend fun loadVideoById(videoId: String, creatorUserId: String? = null): SocialVideo? =
@@ -599,17 +619,21 @@ class VideoFeedRepository(context: Context) {
             emptyList()
         }
 
-        val hydrated = attachCachedProducts(source)
+        val hydrated = if (isGeneralFeed) coroutineScope {
+            val page = if (safeOffset == 0) source else source.take(limit.coerceIn(1, 100))
+            val warnings = async { attachViewerWarnings(page) }
+            val products = attachCachedProducts(page)
+            val checked = warnings.await().associateBy { it.id }
+            products.map { it.copy(viewerWarningCodes = checked[it.id]?.viewerWarningCodes) }
+        } else attachCachedProducts(source)
         return if (isGeneralFeed && safeOffset == 0) {
-            val organic = attachViewerWarnings(hydrated)
+            val organic = hydrated
             // First paint does not wait for ads or the supplemental viral pool.
             // Both the first paint and final ranking retain viewer-warning metadata.
             onOrganicReady?.invoke(organic)
             val normal = withTimeoutOrNull(1_500L) { blendPromotedVideos(organic, limit) } ?: organic
             firstPageOrganicOffset = normal.count { it.promotionCampaignId.isNullOrBlank() }
             withTimeoutOrNull(1_500L) { appendViralCandidates(normal) } ?: normal
-        } else if (isGeneralFeed) {
-            attachViewerWarnings(hydrated.take(limit.coerceIn(1, 100)))
         } else {
             hydrated.take(limit.coerceIn(1, 100))
         }
@@ -639,7 +663,7 @@ class VideoFeedRepository(context: Context) {
 
     /** One bounded authenticated batch; the original feed remains available on failure. */
     private suspend fun appendViralCandidates(normal: List<SocialVideo>): List<SocialVideo> {
-        val viewer = searchSession.read()?.user?.id ?: return normal
+        val viewer = searchSession.currentViewerId() ?: return normal
         return try {
             val response = searchRequest(viewer) { token ->
                 client.get("$supabaseUrl/rest/v1/video_viral_scores") {
@@ -665,7 +689,7 @@ class VideoFeedRepository(context: Context) {
             val extra = if (missing.isEmpty()) emptyList() else attachViewerWarnings(attachCachedProducts(attachRemoteRelations(
                 searchVisibleVideos(viewer, mapOf("id" to "in.(${missing.joinToString(",")})"), missing.size))))
                 .filter { it.viewerWarningCodes != null && !hasReducedRecommendationReach(it.viewerWarningCodes) }
-            if (searchSession.read()?.user?.id != viewer) return normal
+            if (searchSession.currentViewerId() != viewer) return normal
             (normal + extra).distinctBy { it.id }.map { video ->
                 val hint = hints[video.id]
                 if (hint == null || video.promotionCampaignId != null || video.viewerWarningCodes == null ||
@@ -795,7 +819,7 @@ class VideoFeedRepository(context: Context) {
     }
 
     private suspend fun attachCachedProducts(videos: List<SocialVideo>): List<SocialVideo> {
-        if (videos.isEmpty()) return videos
+        if (videos.none { it.productId != null && it.product == null }) return videos
         val cachedProducts = publicContentCache.readProducts()
         if (!cachedProducts.hasStoredValue || cachedProducts.value.isEmpty()) return videos
         val byId = cachedProducts.value.associateBy(Product::id)
