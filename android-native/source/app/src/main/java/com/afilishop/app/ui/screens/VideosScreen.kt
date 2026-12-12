@@ -965,7 +965,10 @@ private fun VideoFeedContent(
             feedRepository.loadVideos(
                 limit = initialLimit,
                 creatorUserId = creatorUserId,
-                forceRefresh = feedRetryToken > 0 || ordinaryFeed,
+                // Reuse the just-warmed Home catalog rather than queue a duplicate
+                // fetch behind its refresh lock. Force a new read if it is exhausted.
+                forceRefresh = feedRetryToken > 0 || (ordinaryFeed && state.videos.isNotEmpty() &&
+                    !recommendationEngine.hasFreshOrganic(state.videos)),
                 offset = 0,
                 onOrganicReady = { organic ->
                     if (ordinaryFeed && videos.isEmpty() && recommendationEngine.hasFreshOrganic(organic)) {
@@ -1062,19 +1065,24 @@ private fun VideoFeedContent(
         loading = false
         refreshingFeed = false
     }
-    // Late-arriving shared Home results must be visible even if the first
-    // feed request completed with an empty result or a network failure.
-    LaunchedEffect(state.videos, creatorUserId, startVideoId, refreshingFeed) {
-        if (!refreshingFeed && topicQuery == null && creatorUserId == null && videos.isEmpty() && state.videos.isNotEmpty()) {
-            videos = withContext(Dispatchers.Default) {
+    // Home prefetch and feed refresh may finish in either order. Paint fresh
+    // shared candidates immediately; do not wait for optional feed enrichment.
+    LaunchedEffect(state.videos, creatorUserId, startVideoId, topicQuery, refreshingFeed) {
+        if (topicQuery == null && creatorUserId == null && videos.isEmpty() && state.videos.isNotEmpty() &&
+            (!refreshingFeed || (ordinaryFeed && recommendationEngine.hasFreshOrganic(state.videos)))) {
+            val ranked = withContext(Dispatchers.Default) {
                 recommendationEngine.orderQueue(
                     state.videos,
                     selectedVideoId = startVideoId,
                     allowExhaustedCatalog = true,
                 )
             }
-            feedLoadError = null
-            loading = false
+            // Another request may already have populated the player while ranking.
+            if (videos.isEmpty() && ranked.isNotEmpty()) {
+                videos = ranked
+                feedLoadError = null
+                loading = false
+            }
         }
     }
     DisposableEffect(feedRepository) { onDispose { feedRepository.close() } }
@@ -1085,7 +1093,17 @@ private fun VideoFeedContent(
             Modifier.fillMaxSize().background(Color.Black).padding(bottom = feedBottomPadding),
             contentAlignment = Alignment.Center,
         ) {
-            CircularProgressIndicator(color = Color.White)
+            if (ordinaryFeed) {
+                // Quiet cold-start indicator; never cover a playable cached feed.
+                androidx.compose.material3.LinearProgressIndicator(
+                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
+                        .padding(top = 52.dp).width(56.dp).height(2.dp),
+                    color = Color.White.copy(alpha = .7f),
+                    trackColor = Color.White.copy(alpha = .12f),
+                )
+            } else {
+                CircularProgressIndicator(color = Color.White)
+            }
             if (onBack == null) {
                 FeedLiveHeader(
                     onLive = onLive,
