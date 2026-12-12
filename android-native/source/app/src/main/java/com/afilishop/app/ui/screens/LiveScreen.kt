@@ -294,7 +294,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         // These are maximums, not forced heights on small or landscape screens.
         val chatHeight = when {
             giftCinematicActive && keyboardOpen -> (maxHeight * .20f).coerceAtMost(80.dp)
-            giftCinematicActive -> (maxHeight * .11f).coerceAtMost(80.dp)
+            giftCinematicActive -> (maxHeight * .09f).coerceAtMost(68.dp)
             keyboardOpen -> (maxHeight * .24f).coerceAtMost(128.dp)
             else -> (maxHeight * .20f).coerceAtMost(144.dp)
         }
@@ -322,6 +322,10 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                     if (visible) cinematicEffectId = effect.id
                     else if (cinematicEffectId == effect.id) cinematicEffectId = null
                 })
+        }
+        val bannerAbove = giftCinematicActive && !compact && maxHeight >= 560.dp
+        val senderBanner: @Composable () -> Unit = {
+            if (displayEffect && effect != null && !effect.welcome) LiveGiftSenderBanner(effect.copy(imageUrl = effect.giftId?.let { packageIcons[it] } ?: effect.imageUrl, giftName = effect.giftId?.let { packageConfigs[it]?.name } ?: effect.giftName)) { controller.effectFinished(effect.id) }
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -358,15 +362,16 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                     Icon(Icons.Default.Tune, "Preferências da live", modifier = Modifier.size(20.dp), tint = Color.White)
                 }
             }
-            if (!compact) Text(room.title ?: "Live AfiliShop", Modifier.padding(top = 6.dp), color = Color.White.copy(alpha = .85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (bannerAbove) senderBanner()
+            else if (!compact && !giftCinematicActive) Text(room.title ?: "Live AfiliShop", Modifier.padding(top = 6.dp), color = Color.White.copy(alpha = .85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (status != null && !state.ended) Text(status.orEmpty(), Modifier.padding(vertical = 4.dp), color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Only the scrollable chat gives up height to the keyboard. Photos keep their diameter.
             Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
-                if (displayEffect && effect != null && !effect.welcome) LiveGiftSenderBanner(effect.copy(imageUrl = effect.giftId?.let { packageIcons[it] } ?: effect.imageUrl, giftName = effect.giftId?.let { packageConfigs[it]?.name } ?: effect.giftName)) { controller.effectFinished(effect.id) }
+                if (!bannerAbove) senderBanner()
                 LiveEntranceBanner(state.entranceNotices.firstOrNull(), !giftCinematicActive && !compact && showEntrances && !state.ended, controller::entranceFinished)
                 state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (!state.ended) LazyColumn(
-                    Modifier.fillMaxWidth(if (compact) 1f else .86f)
+                    Modifier.fillMaxWidth(if (compact) 1f else if (giftCinematicActive) .74f else .86f)
                         .weight(1f, fill = false).heightIn(min = minOf(32.dp, chatHeight), max = chatHeight)
                         .liveChatTopFade(chatFade, fadeLiveChat),
                     state = chatScroll, reverseLayout = true,
