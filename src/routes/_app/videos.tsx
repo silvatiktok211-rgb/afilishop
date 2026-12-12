@@ -9,7 +9,7 @@ import { CommentsSheet } from "@/components/social/CommentsSheet";
 import { VideoTopBar, type FeedTab } from "@/components/social/VideoTopBar";
 import { VideoSearchPanel } from "@/components/social/VideoSearchPanel";
 import { getPersonalizedFeed, indexPendingVideoSearch, searchVideoTopics } from "@/lib/srv/video-search.functions";
-import { normalizeVideoQuery, type VideoCreatorResult } from "@/lib/video-search";
+import { SOCIAL_VIDEO_FEED_COLUMNS, normalizeVideoQuery, type VideoCreatorResult } from "@/lib/video-search";
 import { Crown, Film, Home, Loader2, Plus, Settings2, User as UserIcon } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { profileCache } from "@/lib/cache/profileCache";
@@ -79,7 +79,7 @@ function VideosFeed() {
       try {
         const { ids } = await fetchPersonalizedFeed({ data: { limit: PAGE_SIZE, offset } });
         if (ids.length) {
-          const { data, error } = await supabase.from("social_videos").select("*").in("id", ids).eq("is_active", true);
+          const { data, error } = await supabase.from("social_videos").select(SOCIAL_VIDEO_FEED_COLUMNS).in("id", ids).eq("is_active", true);
           if (!error && data) {
             const byId = new Map((data as SocialVideo[]).map((video) => [video.id, video]));
             return { data: ids.map((id) => byId.get(id)).filter((v): v is SocialVideo => Boolean(v)), error: null };
@@ -93,7 +93,7 @@ function VideosFeed() {
     }
     const { data, error } = await supabase
       .from("social_videos")
-      .select("*")
+      .select(SOCIAL_VIDEO_FEED_COLUMNS)
       .eq("is_active", true)
       .order("created_at", { ascending: false })
       .range(offset, offset + PAGE_SIZE - 1);
@@ -169,7 +169,7 @@ function VideosFeed() {
           } else if (sharedIndex === -1) {
             const { data: sharedVideo } = await supabase
               .from("social_videos")
-              .select("*")
+              .select(SOCIAL_VIDEO_FEED_COLUMNS)
               .eq("id", sharedVideoId)
               .eq("is_active", true)
               .maybeSingle();
