@@ -76,7 +76,7 @@ internal fun CinematicMp4Gift(gift: CachedGift, sound: Boolean, onPeak: (Boolean
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val aspect = gift.config.canvas.width.toFloat() / gift.config.canvas.height
-    val fadeFraction = if (gift.config.id == "cervo-celestial") 10f / 65f else 15f / 65f
+    val fadeFraction = if (gift.config.id in setOf("cervo-celestial", "31b9be22-bae2-457c-b9c7-11d082206888")) 10f / 65f else 15f / 65f
     val view = remember(context, gift.animation, lifecycle, fadeFraction) {
         FeatheredGiftView(context, aspect, fadeFraction).apply { alpha = 0f }
     }

@@ -604,7 +604,7 @@ private fun CompactLiveGiftCatalog(
                     contentPadding = PaddingValues(vertical = 4.dp)) {
                     items(shown, key = { it.id }) { gift ->
                         val active = selected?.id == gift.id
-                        val deer = gift.id == "cervo-celestial"
+                        val deer = gift.id in setOf("cervo-celestial", "31b9be22-bae2-457c-b9c7-11d082206888")
                         val accent = if (deer) Color(0xFFD59AFF) else orange
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
