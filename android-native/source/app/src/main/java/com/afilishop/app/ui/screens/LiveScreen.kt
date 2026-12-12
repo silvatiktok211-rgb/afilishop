@@ -249,7 +249,8 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     }
     val effect = state.effects.firstOrNull()
     val displayEffect = effect != null && !state.ended && if (effect.welcome) showEntrances else showGifts
-    val giftCinematicActive = false // Chat and controls always remain above gifts.
+    var cinematicEffectId by remember(room.id) { mutableStateOf<String?>(null) }
+    val giftCinematicActive = displayEffect && effect?.id == cinematicEffectId && cinematicEffectId != null
     var giftPeak by remember(room.id) { mutableStateOf(false) }
     val packageCache = remember(context) { com.afilishop.app.data.GiftPackageCache(context) }
     val packageIcons = remember(room.id) { mutableStateMapOf<String, String>() }
@@ -282,9 +283,13 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         val compact = keyboardOpen || maxHeight < 420.dp
         // The weighted column also respects the actual IME / system insets.
         // These are maximums, not forced heights on small or landscape screens.
-        val chatHeight = if (keyboardOpen) (maxHeight * .24f).coerceAtMost(128.dp)
-            else (maxHeight * .20f).coerceAtMost(144.dp)
-        val chatFade = if (keyboardOpen) 38.dp else 24.dp
+        val chatHeight = when {
+            giftCinematicActive && keyboardOpen -> (maxHeight * .20f).coerceAtMost(80.dp)
+            giftCinematicActive -> (maxHeight * .11f).coerceAtMost(80.dp)
+            keyboardOpen -> (maxHeight * .24f).coerceAtMost(128.dp)
+            else -> (maxHeight * .20f).coerceAtMost(144.dp)
+        }
+        val chatFade = if (giftCinematicActive) 12.dp else if (keyboardOpen) 38.dp else 24.dp
         val fadeLiveChat by remember(chatScroll) {
             derivedStateOf {
                 chatScroll.firstVisibleItemIndex == 0 && chatScroll.canScrollForward &&
@@ -303,7 +308,11 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         // The composer and room controls are composed above the gift.
         if (displayEffect && effect != null) key(effect.id) {
             if (effect.welcome) LiveEffectOverlay(effect, onFinished = { controller.effectFinished(effect.id) }, soundOn = effectSound)
-            else PackagedLiveGift(effect, effectSound, { giftPeak = it }, { controller.effectFinished(effect.id) })
+            else PackagedLiveGift(effect, effectSound, { giftPeak = it }, { controller.effectFinished(effect.id) },
+                onCinematic = { visible ->
+                    if (visible) cinematicEffectId = effect.id
+                    else if (cinematicEffectId == effect.id) cinematicEffectId = null
+                })
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -347,20 +356,20 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                 if (displayEffect && effect != null && !effect.welcome) LiveGiftSenderBanner(effect.copy(imageUrl = effect.giftId?.let { packageIcons[it] } ?: effect.imageUrl, giftName = effect.giftId?.let { packageConfigs[it]?.name } ?: effect.giftName)) { controller.effectFinished(effect.id) }
                 LiveEntranceBanner(state.entranceNotices.firstOrNull(), !giftCinematicActive && !compact && showEntrances && !state.ended, controller::entranceFinished)
                 if (!giftCinematicActive) state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                if (!state.ended && !giftCinematicActive) LazyColumn(
+                if (!state.ended) LazyColumn(
                     Modifier.fillMaxWidth(if (compact) 1f else .86f)
                         .weight(1f, fill = false).heightIn(max = chatHeight)
                         .liveChatTopFade(chatFade, fadeLiveChat),
                     state = chatScroll, reverseLayout = true,
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (giftCinematicActive) 2.dp else 5.dp),
+                    contentPadding = PaddingValues(vertical = if (giftCinematicActive) 2.dp else 4.dp),
                 ) {
                     items(state.chat.asReversed(), key = { it.id }) { event ->
                         LiveCompactChatRow(event, event.userId == room.hostId, event.userId == userId,
                             onRetry = { controller.sendChat(event.text, event.id) })
                     }
                 }
-                if (!state.ended && !giftCinematicActive && chatScroll.firstVisibleItemIndex > 0) {
+                if (!state.ended && chatScroll.firstVisibleItemIndex > 0) {
                     Surface(
                         onClick = { scope.launch { chatScroll.scrollToItem(0) } },
                         modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 3.dp),

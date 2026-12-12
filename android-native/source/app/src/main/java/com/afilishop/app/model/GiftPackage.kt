@@ -16,6 +16,9 @@ data class GiftPackage(
     val peakStartMs: Long? = null, val peakEndMs: Long? = null,
 ) {
     val small get() = type == "pequeno"
+    // Opt-in via canonical filename; legacy authored-alpha gifts stay unchanged.
+    val cinematicVideo get() = animation == "gift.mp4"
+    val heightFractionCinematic get() = .65f
     val peakStart get() = peakStartMs ?: durationMs / 4
     val peakEnd get() = peakEndMs ?: durationMs * 3 / 4
     val heightFraction get() = when {
@@ -34,9 +37,16 @@ data class GiftPackage(
             require(it.area in setOf("inferior", "centro", "tela_inteira"))
             require(it.type != "grande" || it.area == "inferior")
             require(it.area != "tela_inteira" || it.type == "premium")
-            require(it.animation in setOf("gift.vap.mp4", "gift.svga") || (it.small && it.animation == null))
-            require(it.lite == null || it.lite in setOf("gift_lite.vap.mp4", "gift_lite.svga"))
+            require(it.animation in setOf("gift.vap.mp4", "gift.svga", "gift.mp4") || (it.small && it.animation == null))
+            require(it.lite == null || it.lite in setOf("gift_lite.vap.mp4", "gift_lite.svga", "gift_lite.mp4"))
             require(it.lite == null || it.animation != null)
+            if (it.cinematicVideo) {
+                require(it.type in setOf("grande", "premium") && it.area == "inferior")
+                require(it.durationMs in 1000L..15000L)
+                require(it.canvas.width in 360..1920 && it.canvas.height in 360..1920)
+                require(it.lite == null || it.lite == "gift_lite.mp4")
+                require(it.sha256.isNotEmpty()) { "Cinematic gifts require checksums" }
+            } else require(it.lite != "gift_lite.mp4")
             require(it.peakStart in 0 until it.durationMs && it.peakEnd in (it.peakStart + 1)..it.durationMs)
             val allowedFiles = setOfNotNull("icon.png", it.animation, it.lite)
             require(it.sha256.all { (name, hash) -> name in allowedFiles && hash.matches(Regex("[0-9a-fA-F]{64}")) })

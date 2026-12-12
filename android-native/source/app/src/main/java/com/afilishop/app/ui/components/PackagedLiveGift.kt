@@ -41,7 +41,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 @Composable
-fun PackagedLiveGift(effect: LiveEffect, soundOn: Boolean, onPeak: (Boolean) -> Unit, onFinished: () -> Unit) {
+fun PackagedLiveGift(effect: LiveEffect, soundOn: Boolean, onPeak: (Boolean) -> Unit, onFinished: () -> Unit,
+    onCinematic: (Boolean) -> Unit = {},
+) {
     val context = LocalContext.current
     val cache = remember(context) { GiftPackageCache(context) }
     val done by rememberUpdatedState(onFinished)
@@ -74,12 +76,14 @@ fun PackagedLiveGift(effect: LiveEffect, soundOn: Boolean, onPeak: (Boolean) -> 
         val gift = asset
         if (gift != null && !gift.config.small && gift.animation != null) {
             Box(Modifier.align(if (gift.config.area == "centro") Alignment.Center else Alignment.BottomCenter)
-                .fillMaxWidth().fillMaxHeight(gift.config.heightFraction)
+                .fillMaxWidth().fillMaxHeight(if (gift.config.cinematicVideo) gift.config.heightFractionCinematic else gift.config.heightFraction)
                 .clickable { done() }, contentAlignment = Alignment.BottomCenter) {
-                // Authored alpha carries the organic upper edge and transparent entry/exit.
-                // Never apply opacity, chroma key or background to the scene.
-                if (gift.animation.name.endsWith(".svga")) SvgaGift(gift, soundOn, { inPeak = it }, done)
-                else VapGift(gift, soundOn, { inPeak = it }, done)
+                when {
+                    gift.config.cinematicVideo -> CinematicMp4Gift(gift, soundOn, { inPeak = it }, onCinematic, done)
+                    // Authored-alpha gifts are never masked by the new mode.
+                    gift.animation.name.endsWith(".svga") -> SvgaGift(gift, soundOn, { inPeak = it }, done)
+                    else -> VapGift(gift, soundOn, { inPeak = it }, done)
+                }
             }
         }
     }

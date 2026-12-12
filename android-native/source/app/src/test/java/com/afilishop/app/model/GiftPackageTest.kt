@@ -15,6 +15,24 @@ class GiftPackageTest {
         val p = GiftPackage.parse("""{"id":"a","name":"Castelo","priceCoins":5,"durationMs":5000,"type":"grande","canvas":{"width":720,"height":704},"area":"inferior","hasAudio":true,"version":1,"animation":"gift.vap.mp4"}""")
         assertEquals(.55f, p.heightFraction, .0001f)
     }
+    private val cinematic = """{"id":"a","name":"Dragão","priceCoins":0,"durationMs":10000,"type":"grande","canvas":{"width":960,"height":1280},"area":"inferior","hasAudio":true,"version":1,"animation":"gift.mp4","sha256":{"gift.mp4":"${"a".repeat(64)}","icon.png":"${"b".repeat(64)}"}}"""
+    @Test fun ordinaryMp4OptsInto65PercentWithoutChangingLegacy() {
+        val p = GiftPackage.parse(cinematic)
+        assertTrue(p.cinematicVideo)
+        assertEquals(.65f, p.heightFractionCinematic, .0001f)
+        assertFalse(GiftPackage.parse(cinematic.replace("gift.mp4", "gift.vap.mp4")).cinematicVideo)
+    }
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsCinematicWithoutHashes() {
+        GiftPackage.parse(cinematic.substringBefore(",\"sha256\"") + "}")
+    }
+    @Test fun cinematicFadePreservesPeakAndEndsTransparent() {
+        assertEquals(0f, cinematicGiftOpacity(0, 10000), .0001f)
+        assertEquals(.5f, cinematicGiftOpacity(150, 10000), .0001f)
+        assertEquals(1f, cinematicGiftOpacity(300, 10000), .0001f)
+        assertEquals(1f, cinematicGiftOpacity(9700, 10000), .0001f)
+        assertEquals(0f, cinematicGiftOpacity(10000, 10000), .0001f)
+    }
     @Test(expected = IllegalArgumentException::class)
     fun rejectsFullScreenLarge() {
         GiftPackage.parse("""{"id":"a","name":"Castelo","priceCoins":5,"durationMs":5000,"type":"grande","canvas":{"width":720,"height":704},"area":"tela_inteira","hasAudio":true,"version":1,"animation":"gift.vap.mp4"}""")

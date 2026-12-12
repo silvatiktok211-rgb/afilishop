@@ -37,8 +37,11 @@ internal object GiftMediaValidation {
             require(expanded > 0)
             return
         }
-        val metadata = VapMetadata.read(file)
-        metadata.validateFor(config, name.startsWith("gift_lite"))
+        val cinematic = name == "gift.mp4" || name == "gift_lite.mp4"
+        require(cinematic == config.cinematicVideo)
+        val metadata = if (cinematic) null else VapMetadata.read(file).also {
+            it.validateFor(config, name.startsWith("gift_lite"))
+        }
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(file.absolutePath)
@@ -50,8 +53,18 @@ internal object GiftMediaValidation {
                 if (mime.startsWith("video/")) {
                     videos++
                     require(mime == "video/avc") { "Use H.264 AVC" }
-                    require(track.getInteger(MediaFormat.KEY_WIDTH) == metadata.videoWidth)
-                    require(track.getInteger(MediaFormat.KEY_HEIGHT) == metadata.videoHeight)
+                    val width = track.getInteger(MediaFormat.KEY_WIDTH)
+                    val height = track.getInteger(MediaFormat.KEY_HEIGHT)
+                    if (metadata != null) {
+                        require(width == metadata.videoWidth && height == metadata.videoHeight)
+                    } else {
+                        require(width in 2..1920 && height in 2..1920 && width % 2 == 0 && height % 2 == 0)
+                        require(width.toLong() * config.canvas.height == height.toLong() * config.canvas.width)
+                        if (name == "gift.mp4") require(width == config.canvas.width && height == config.canvas.height)
+                        else require(width <= config.canvas.width && height <= config.canvas.height)
+                        require(track.containsKey(MediaFormat.KEY_DURATION))
+                        if (track.containsKey(MediaFormat.KEY_FRAME_RATE)) require(track.getInteger(MediaFormat.KEY_FRAME_RATE) in 12..60)
+                    }
                     if (track.containsKey(MediaFormat.KEY_ROTATION)) require(track.getInteger(MediaFormat.KEY_ROTATION) == 0)
                     if (track.containsKey(MediaFormat.KEY_DURATION)) require(abs(track.getLong(MediaFormat.KEY_DURATION) / 1000.0 - config.durationMs) <= 200)
                 } else if (mime.startsWith("audio/")) {
