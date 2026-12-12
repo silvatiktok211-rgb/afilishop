@@ -4629,6 +4629,10 @@ export type Database = {
         }[]
       }
       adult_features_allowed: { Args: { _user_id: string }; Returns: boolean }
+      af_video_lexical_vector: {
+        Args: { _description: string; _product: string; _topics: string[] }
+        Returns: unknown
+      }
       af_viral_candidate_allowed: {
         Args: { _video_id: string }
         Returns: boolean
@@ -5053,6 +5057,12 @@ export type Database = {
         Args: { match_count?: number; query_embedding: string }
         Returns: {
           similarity: number
+          video_id: string
+        }[]
+      }
+      search_video_topic_prefix: {
+        Args: { _limit?: number; _query: string }
+        Returns: {
           video_id: string
         }[]
       }
