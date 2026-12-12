@@ -374,7 +374,7 @@ fun VideoSearchScreen(
         if (accountId == null || activeQuery.length < 2) return@LaunchedEffect
         loading = true
         try {
-            if (latestEditing) delay(250)
+            if (latestEditing) delay(150)
             val memory = pruneSearchChoices(choices, System.currentTimeMillis())
             val found = repository.searchVideoTopics(activeQuery, includeSemantic = false) { partial ->
                 if (partial.videos.isNotEmpty() || partial.creators.isNotEmpty()) result = adaptiveSearchOrder(partial, activeQuery, memory)
@@ -406,7 +406,7 @@ fun VideoSearchScreen(
     LaunchedEffect(accountId, activeQuery, submitted, editing, lexicalDone, requestVersion) {
         if (accountId == null || editing || !lexicalDone || activeQuery.length < 2 ||
             submitted != activeQuery || resultQuery != activeQuery ||
-            error == SearchEmptyReason.SESSION || (result?.videos?.size ?: 0) >= 6) return@LaunchedEffect
+            error == SearchEmptyReason.SESSION || !result?.videos.isNullOrEmpty()) return@LaunchedEffect
         enriching = true
         try {
             val extra = repository.searchSemanticTopics(activeQuery)
@@ -908,7 +908,14 @@ private fun VideoFeedContent(
         if (videos.isEmpty()) loading = true
         if (topicQuery != null) {
             try {
-                val result = if (feedRetryToken == 0 && initialTopicResult != null) initialTopicResult else feedRepository.searchVideoTopics(topicQuery)
+                val result = if (feedRetryToken == 0 && initialTopicResult != null) initialTopicResult
+                else feedRepository.searchVideoTopics(topicQuery) { partial ->
+                    if (partial.videos.isNotEmpty() && (startVideoId == null || partial.videos.any { it.id == startVideoId })) {
+                        topicResult = partial
+                        videos = partial.videos
+                        loading = false
+                    }
+                }
                 topicResult = result
                 videos = result.videos
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -922,12 +929,25 @@ private fun VideoFeedContent(
             return@LaunchedEffect
         }
         val initialLimit = if (creatorUserId == null) 40 else 100
+        var organicFirstPaint = false
         var refreshedVideos = try {
             feedRepository.loadVideos(
                 limit = initialLimit,
                 creatorUserId = creatorUserId,
                 forceRefresh = feedRetryToken > 0 || ordinaryFeed,
                 offset = 0,
+                onOrganicReady = { organic ->
+                    if (ordinaryFeed && videos.isEmpty() && recommendationEngine.hasFreshOrganic(organic)) {
+                        val ranked = withContext(Dispatchers.Default) {
+                            recommendationEngine.orderQueue(organic, allowExhaustedCatalog = true)
+                        }
+                        if (ranked.isNotEmpty()) {
+                            videos = ranked
+                            organicFirstPaint = true
+                            loading = false
+                        }
+                    }
+                },
             )
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -998,9 +1018,13 @@ private fun VideoFeedContent(
             // Refresh metadata and reorder only unconsumed candidates. Never
             // replace a currently playing cached item just because it is now seen.
             val freshById = ordered.associateBy { it.id }
-            val prefix = if (ordinaryFeed) videos.take(protectedVideoPrefix) else emptyList()
-            videos = if (prefix.isNotEmpty() && prefix.all { it.id in freshById }) {
-                prefix.map { freshById.getValue(it.id) } +
+            val prefix = if (ordinaryFeed) videos.take(
+                if (organicFirstPaint) maxOf(1, protectedVideoPrefix) else protectedVideoPrefix
+            ) else emptyList()
+            videos = if (prefix.isNotEmpty() && (organicFirstPaint || prefix.all { it.id in freshById })) {
+                // A confirmed organic item must not jump just because a sponsored
+                // insertion displaced it from this same response's final page.
+                prefix.map { freshById[it.id] ?: it } +
                     ordered.filterNot { item -> prefix.any { it.id == item.id } }
             } else ordered
         }
