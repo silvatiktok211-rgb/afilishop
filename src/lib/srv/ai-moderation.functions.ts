@@ -149,7 +149,9 @@ export const checkVideoBeforePublish = createServerFn({ method: "POST" })
       images: z.array(z.string().max(3_000_000).regex(/^data:image\/(jpeg|png|webp);base64,/)).max(3).default([]),
     }).parse(d),
   )
-  .handler(async ({ data }) => {
-    const { checkVideoAdultContent } = await import("./ai-moderation.server");
-    return checkVideoAdultContent(data.text, data.image ?? data.images[0] ?? null, data.image ? data.images : data.images.slice(1));
+  .handler(async ({ data, context }) => {
+    const { checkVideoAdultContent, signVideoTopics } = await import("./ai-moderation.server");
+    const result = await checkVideoAdultContent(data.text, data.image ?? data.images[0] ?? null, data.image ? data.images : data.images.slice(1));
+    const topics = "topics" in result && Array.isArray(result.topics) ? result.topics : [];
+    return { ...result, topics, topicsSignature: result.adult ? "" : await signVideoTopics(context.userId, topics) };
   });

@@ -76,3 +76,8 @@ test("pesquisa textual aceita hashtags, espaços e palavras em outra ordem", () 
   assert.deepEqual(videoSearchTerms('moda%,_()," verão'), ["moda", "verão"]);
   assert.deepEqual(videoSearchTerms("##"), []);
 });
+
+test("AI topics are part of the search document so uncaptioned videos are findable", () => {
+  const doc = buildVideoSearchDocument({ id: "v", user_id: "u", description: "Incrível 🔥", ai_topics: ["futebol", "gol"] });
+  assert.match(doc, /futebol, gol/);
+});

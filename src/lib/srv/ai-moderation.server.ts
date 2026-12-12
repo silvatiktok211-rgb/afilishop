@@ -499,3 +499,26 @@ export async function checkVideoAdultContent(text: string, imageDataUrl: string 
     return { adult: false, reason: "", checked: false };
   }
 }
+
+/** Signs AI-derived topics so the client cannot forge them before indexing. */
+async function topicsKey() {
+  const secret = process.env["LOVABLE_API_KEY"] ?? "";
+  return crypto.subtle.importKey("raw", new TextEncoder().encode(`topics:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+function topicsPayload(userId: string, topics: string[]) {
+  return new TextEncoder().encode(`${userId}|${topics.join("\u0001")}`);
+}
+export async function signVideoTopics(userId: string, topics: string[]) {
+  if (!topics.length || !process.env["LOVABLE_API_KEY"]) return "";
+  const sig = await crypto.subtle.sign("HMAC", await topicsKey(), topicsPayload(userId, topics));
+  return btoa(String.fromCharCode(...new Uint8Array(sig)));
+}
+export async function verifyVideoTopics(userId: string, topics: string[], signature: string) {
+  if (!topics.length || !signature || !process.env["LOVABLE_API_KEY"]) return false;
+  try {
+    const bytes = Uint8Array.from(atob(signature), (c) => c.charCodeAt(0));
+    return await crypto.subtle.verify("HMAC", await topicsKey(), bytes, topicsPayload(userId, topics));
+  } catch {
+    return false;
+  }
+}

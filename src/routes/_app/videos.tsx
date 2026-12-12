@@ -8,7 +8,7 @@ import { VideoFeedItem, type SocialVideo } from "@/components/social/VideoFeedIt
 import { CommentsSheet } from "@/components/social/CommentsSheet";
 import { VideoTopBar, type FeedTab } from "@/components/social/VideoTopBar";
 import { VideoSearchPanel } from "@/components/social/VideoSearchPanel";
-import { indexPendingVideoSearch, searchVideoTopics } from "@/lib/srv/video-search.functions";
+import { getPersonalizedFeed, indexPendingVideoSearch, searchVideoTopics } from "@/lib/srv/video-search.functions";
 import { normalizeVideoQuery, type VideoCreatorResult } from "@/lib/video-search";
 import { Crown, Film, Home, Loader2, Plus, Settings2, User as UserIcon } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -70,6 +70,35 @@ function VideosFeed() {
   const runPendingVideoIndex = useServerFn(indexPendingVideoSearch);
   const { v: sharedVideoId } = Route.useSearch();
   const { user } = useAuth();
+  const fetchPersonalizedFeed = useServerFn(getPersonalizedFeed);
+
+  // "Para você": signed-in users get SQL affinity ranking (likes + watched videos,
+  // no AI per view); visitors and any failure fall back to the newest videos.
+  const loadFeedPage = async (offset: number): Promise<{ data: SocialVideo[] | null; error: unknown }> => {
+    if (user) {
+      try {
+        const { ids } = await fetchPersonalizedFeed({ data: { limit: PAGE_SIZE, offset } });
+        if (ids.length) {
+          const { data, error } = await supabase.from("social_videos").select("*").in("id", ids).eq("is_active", true);
+          if (!error && data) {
+            const byId = new Map((data as SocialVideo[]).map((video) => [video.id, video]));
+            return { data: ids.map((id) => byId.get(id)).filter((v): v is SocialVideo => Boolean(v)), error: null };
+          }
+        } else if (offset > 0) {
+          return { data: [], error: null };
+        }
+      } catch {
+        /* cai no feed cronológico */
+      }
+    }
+    const { data, error } = await supabase
+      .from("social_videos")
+      .select("*")
+      .eq("is_active", true)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + PAGE_SIZE - 1);
+    return { data: (data as SocialVideo[] | null) ?? null, error };
+  };
   const path = useRouterState({ select: (state) => state.location.pathname });
   const [allVideos, setAllVideos] = useState<SocialVideo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -180,7 +209,8 @@ function VideosFeed() {
     return () => {
       alive = false;
     };
-  }, [sharedVideoId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedVideoId, user?.id]);
 
   // Carregar mais vídeos (infinite scroll)
   const loadMoreVideos = async () => {

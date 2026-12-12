@@ -27,7 +27,7 @@ export const indexPendingVideoSearch = createServerFn({ method: "POST" })
 
 export const indexVideoForSearch = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ videoId: z.string().uuid(), topics: z.array(z.string().max(40)).max(8).optional() }).parse(input))
+  .inputValidator((input: unknown) => z.object({ videoId: z.string().uuid(), topics: z.array(z.string().max(40)).max(8).optional(), topicsSignature: z.string().max(200).optional() }).parse(input))
   .handler(async ({ data, context }) => {
     const { data: video, error } = await context.supabase
       .from("social_videos")
@@ -38,7 +38,10 @@ export const indexVideoForSearch = createServerFn({ method: "POST" })
     if (error || !video) throw new Error("Vídeo não encontrado para indexação.");
     const { indexVideos } = await import("./video-search.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const topics = (data.topics ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean);
+    const { verifyVideoTopics } = await import("./ai-moderation.server");
+    const claimed = data.topics ?? [];
+    const trusted = await verifyVideoTopics(context.userId, claimed, data.topicsSignature ?? "");
+    const topics = trusted ? claimed : [];
     if (topics.length) {
       await (supabaseAdmin as any).from("social_videos").update({ ai_topics: topics }).eq("id", video.id);
     }
