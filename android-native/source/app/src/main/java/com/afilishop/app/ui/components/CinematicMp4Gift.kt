@@ -34,7 +34,7 @@ import android.os.SystemClock
  * Hardware-composited texture: mask only the video layer, never the Agora camera.
  * No per-frame bitmap copies, chroma-key or brightness-based transparency.
  */
-private class FeatheredGiftView(context: Context, private val aspect: Float) : FrameLayout(context) {
+private class FeatheredGiftView(context: Context, private val aspect: Float, private val fadeFraction: Float) : FrameLayout(context) {
     val texture = TextureView(context).apply { isOpaque = false }
     private val topMask = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
@@ -52,8 +52,8 @@ private class FeatheredGiftView(context: Context, private val aspect: Float) : F
         texture.setTransform(android.graphics.Matrix().apply {
             setScale(cinematicScaleX(w, h, aspect), 1f, w / 2f, h / 2f)
         })
-        // Top 15/65 of the gift viewport fades into the live; below that RGB is untouched.
-        topMask.shader = LinearGradient(0f, 0f, 0f, h * (15f / 65f),
+        // Only feather the upper strip. Preserve dark fur and violet highlights.
+        topMask.shader = LinearGradient(0f, 0f, 0f, h * fadeFraction,
             intArrayOf(0x00000000, 0x18000000, 0x78000000, 0xE5000000.toInt(), Color.BLACK),
             floatArrayOf(0f, .25f, .5f, .8f, 1f), Shader.TileMode.CLAMP)
         sideMask.shader = LinearGradient(0f, 0f, w.toFloat(), 0f,
@@ -76,8 +76,9 @@ internal fun CinematicMp4Gift(gift: CachedGift, sound: Boolean, onPeak: (Boolean
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val aspect = gift.config.canvas.width.toFloat() / gift.config.canvas.height
-    val view = remember(context, gift.animation, lifecycle) {
-        FeatheredGiftView(context, aspect).apply { alpha = 0f }
+    val fadeFraction = if (gift.config.id == "cervo-celestial") 10f / 65f else 15f / 65f
+    val view = remember(context, gift.animation, lifecycle, fadeFraction) {
+        FeatheredGiftView(context, aspect, fadeFraction).apply { alpha = 0f }
     }
     val done by rememberUpdatedState(onDone)
     val visible by rememberUpdatedState(onVisible)

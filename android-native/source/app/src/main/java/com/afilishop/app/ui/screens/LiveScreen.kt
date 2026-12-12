@@ -538,11 +538,17 @@ private fun CompactLiveGiftCatalog(
     onMore: () -> Unit, onDismiss: () -> Unit,
 ) {
     val orange = Color(0xFFFF7900)
-    val gifts = state.gifts.filter { it.isActive }
+    val gifts = remember(state.gifts) { state.gifts.filter { it.isActive } }
     var selectedId by rememberSaveable(initialId) { mutableStateOf(initialId) }
-    var specials by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     // Specials are animated gifts; use actual catalog metadata rather than fabricated items.
-    val shown = if (specials) gifts.filter { !it.videoUrl.isNullOrBlank() } else gifts
+    val shown = remember(gifts, tab) {
+        when (tab) {
+            1 -> gifts.filter { !it.videoUrl.isNullOrBlank() }
+            2 -> gifts.sortedBy { it.costPoints }
+            else -> gifts
+        }
+    }
     val selected = shown.firstOrNull { it.id == selectedId } ?: shown.firstOrNull()
     var quantity by rememberSaveable(selected?.id) { mutableIntStateOf(1) }
     val cost = (selected?.costPoints?.toLong() ?: 0L) * quantity
@@ -555,11 +561,11 @@ private fun CompactLiveGiftCatalog(
         if (state.giftReceipt != null && state.giftReceipt.id != receiptAtOpen) onDismiss()
     }
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-    val panelHeight = (screenHeight * if (screenHeight < 480.dp) .82f else .55f).coerceAtMost(440.dp)
+    val panelHeight = (screenHeight * if (screenHeight < 480.dp) .82f else .56f).coerceAtMost(466.dp)
     ModalBottomSheet(
         onDismissRequest = { if (!state.sendingGift) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF17181C),
+        containerColor = Color(0xFF151419),
         contentColor = Color.White,
         scrimColor = Color.Black.copy(alpha = .12f),
         shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
@@ -567,54 +573,56 @@ private fun CompactLiveGiftCatalog(
         Column(Modifier.fillMaxWidth().height(panelHeight).padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.CardGiftcard, null, Modifier.size(24.dp), tint = orange)
-                Spacer(Modifier.width(8.dp))
-                Text("Presentes", Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                IconButton(onClick = onDismiss, enabled = !state.sendingGift) {
-                    Icon(Icons.Default.Close, "Fechar presentes", tint = Color.White)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (special in listOf(false, true)) {
-                    val active = special == specials
-                    Surface(
-                        onClick = { specials = special },
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (active) orange else Color(0xFF2C2D32),
-                    ) {
-                        Text(if (special) "Especiais" else "Todos", Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                            color = if (active) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                listOf("Presentes", "Especiais", "Por preço").forEachIndexed { index, label ->
+                    val active = tab == index
+                    Column(Modifier.weight(1f).selectable(selected = active, enabled = !state.sendingGift,
+                        role = Role.Tab, onClick = { tab = index }).heightIn(min = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (active) Color.White else Color(0xFFBEBCC7), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(6.dp))
+                        Box(Modifier.width(24.dp).height(3.dp).background(if (active) orange else Color.Transparent, CircleShape))
                     }
+                }
+                IconButton(onClick = onMore, enabled = !state.sendingGift) {
+                    Icon(Icons.Default.MoreHoriz, "Mais opções")
+                }
+                IconButton(onClick = onDismiss, enabled = !state.sendingGift) {
+                    Icon(Icons.Default.Close, "Fechar presentes")
                 }
             }
             HorizontalDivider(color = Color.White.copy(alpha = .12f))
             if (shown.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(if (specials) "Nenhum presente especial disponível." else "Nenhum presente disponível no momento.",
+                    Text(if (tab == 1) "Nenhum presente especial disponível." else "Nenhum presente disponível no momento.",
                         color = Color.White.copy(alpha = .68f), textAlign = TextAlign.Center, fontSize = 13.sp)
                 }
             } else {
-                LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 82.dp),
+                LazyVerticalGrid(columns = GridCells.Fixed(when { LocalConfiguration.current.screenWidthDp < 340 -> 3; LocalConfiguration.current.screenWidthDp >= 600 -> 6; else -> 4 }),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(vertical = 4.dp)) {
                     items(shown, key = { it.id }) { gift ->
                         val active = selected?.id == gift.id
+                        val deer = gift.id == "cervo-celestial"
+                        val accent = if (deer) Color(0xFFD59AFF) else orange
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(if (active) Color(0xFF28272A) else Color.Transparent)
-                                .border(1.dp, if (active) orange else Color.White.copy(alpha = .07f), RoundedCornerShape(12.dp))
+                                .background(Brush.verticalGradient(listOf(
+                                    accent.copy(alpha = if (active) .22f else 0f),
+                                    accent.copy(alpha = if (active) .05f else 0f))))
+                                .border(1.dp, if (active) accent else Color.Transparent, RoundedCornerShape(12.dp))
                                 .selectable(selected = active, role = Role.RadioButton, enabled = !state.sendingGift, onClick = { selectedId = gift.id })
                                 .padding(5.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
-                                val image = state.giftImages[gift.id] ?: gift.imageUrl
-                                if (!image.isNullOrBlank()) AsyncImage(model = image, contentDescription = gift.name,
-                                    modifier = Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit)
+                            Box(Modifier.size(68.dp), contentAlignment = Alignment.Center) {
+                                val image: Any? = if (deer) com.afilishop.app.R.drawable.cervo_celestial else (state.giftImages[gift.id] ?: gift.imageUrl)?.takeIf { it.isNotBlank() }
+                                if (image != null) AsyncImage(model = image, contentDescription = gift.name,
+                                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                                 else Text(gift.emoji ?: "🎁", fontSize = 32.sp)
                             }
-                            Text(gift.name, color = Color.White, fontSize = 11.sp, maxLines = 2,
+                            Text(gift.name, color = Color.White, fontSize = 11.sp, minLines = 2, maxLines = 2, lineHeight = 13.sp,
                                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             Text("🪙 ${gift.costPoints}", fontSize = 11.sp, color = Color(0xFFFFC46C), maxLines = 1)
                         }
@@ -624,7 +632,8 @@ private fun CompactLiveGiftCatalog(
             state.error?.let { Text(it, color = Color(0xFFFFB4AB), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             if (selected != null && !state.sendingGift && panelHeight >= 340.dp) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Quantidade", fontSize = 11.sp, color = Color.LightGray)
+                    Text("Total · $cost 🪙", Modifier.weight(1f), fontSize = 13.sp, color = Color.White, maxLines = 1)
+                    Text("Qtd.", fontSize = 12.sp, color = Color.LightGray)
                     TextButton(onClick = { quantity = (quantity - 1).coerceAtLeast(1) }, enabled = quantity > 1,
                         contentPadding = PaddingValues(0.dp), modifier = Modifier.width(42.dp)) { Text("−", color = Color.White) }
                     Text(quantity.toString(), fontSize = 13.sp)
@@ -647,14 +656,12 @@ private fun CompactLiveGiftCatalog(
                 Button(onClick = { selected?.let { controller.sendGift(it, quantity) } }, enabled = canSend,
                     colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = Color.Black),
                     contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(if (state.sendingGift) "Enviando…" else "Enviar", fontSize = 12.sp, maxLines = 1)
+                    Text(if (state.sendingGift) "Enviando…" else if (panelHeight < 340.dp) "Enviar · $cost" else "Enviar", fontSize = 12.sp, maxLines = 1)
                 }
             }
             if (selected != null && balance != null && cost > balance.toLong()) {
                 Text("Saldo insuficiente · total: $cost moedas", fontSize = 11.sp, color = Color(0xFFFFC46C))
             }
-            Text("Mais opções", color = Color.LightGray, fontSize = 11.sp,
-                modifier = Modifier.align(Alignment.End).clickable(enabled = !state.sendingGift, onClick = onMore).padding(4.dp))
         }
         Spacer(Modifier.height(4.dp))
     }
