@@ -190,6 +190,25 @@ class VideoFeedRepository(context: Context) {
     private val searchSession = SessionStore(appContext)
     private val searchRefresh = SessionRefreshCoordinator()
 
+    // The production schema may have AI topics without the optional sound/cover fields.
+    // Remember the successful projection for this repository, not the search text or user.
+    @Volatile private var preferredVideoSelect = THEMATIC_VIDEO_SELECT
+
+    private suspend fun readVideoRows(
+        thematicOnly: Boolean = false,
+        request: suspend (String) -> List<SocialVideo>?,
+    ): List<SocialVideo> {
+        val projections = listOf(preferredVideoSelect, THEMATIC_VIDEO_SELECT, INDEXED_VIDEO_SELECT,
+            FULL_VIDEO_SELECT, LEGACY_VIDEO_SELECT).distinct()
+            .filter { !thematicOnly || it == THEMATIC_VIDEO_SELECT || it == INDEXED_VIDEO_SELECT }
+        for (select in projections) {
+            val rows = request(select) ?: continue
+            preferredVideoSelect = select
+            return rows
+        }
+        throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
+    }
+
     private suspend fun searchRequest(viewer: String, request: suspend (String) -> HttpResponse): HttpResponse {
         val initial = searchSession.read()?.takeIf { it.user?.id == viewer }
             ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
@@ -322,7 +341,7 @@ class VideoFeedRepository(context: Context) {
         if (successes == 0 || (successes < expected && combined.videos.isEmpty() && combined.creators.isEmpty()))
             throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
         // Small best-effort profile hydration, after results are already visible.
-        val hydrated = withTimeoutOrNull(1_200) {
+        val hydrated = withTimeoutOrNull(900) {
             attachSearchProfiles(viewer, combined)
         } ?: combined
         if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
@@ -427,9 +446,7 @@ class VideoFeedRepository(context: Context) {
             if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
             return response.body<List<SocialVideo>>()
         }
-        return if (thematicOnly) request(THEMATIC_VIDEO_SELECT)
-            ?: throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
-        else request(THEMATIC_VIDEO_SELECT) ?: request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT))
+        return readVideoRows(thematicOnly, ::request)
     }
 
     /** Recent visible hashtags, based on real posts rather than fabricated searches. */
@@ -465,7 +482,7 @@ class VideoFeedRepository(context: Context) {
             check(response.status.value in 200..299) { "Não foi possível carregar a publicação." }
             return response.body<List<SocialVideo>>()
         }
-        val rows = request(THEMATIC_VIDEO_SELECT) ?: request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT))
+        val rows = readVideoRows(request = ::request)
         val result = attachProfiles(rows).firstOrNull { it.id == videoId && it.isActive }
         check(SessionStore(appContext).read()?.user?.id == session.user?.id)
         return result
@@ -477,6 +494,7 @@ class VideoFeedRepository(context: Context) {
         videoId: String? = null,
         forceRefresh: Boolean = false,
         offset: Int = 0,
+        onOrganicReady: (suspend (List<SocialVideo>) -> Unit)? = null,
     ): List<SocialVideo> {
         val isGeneralFeed = creatorUserId.isNullOrBlank() && videoId.isNullOrBlank()
 
@@ -515,9 +533,12 @@ class VideoFeedRepository(context: Context) {
         val hydrated = attachCachedProducts(source)
         return if (isGeneralFeed && safeOffset == 0) {
             val organic = attachViewerWarnings(hydrated)
-            val normal = blendPromotedVideos(organic, limit)
+            // First paint does not wait for ads or the supplemental viral pool.
+            // Both the first paint and final ranking retain viewer-warning metadata.
+            onOrganicReady?.invoke(organic)
+            val normal = withTimeoutOrNull(1_500L) { blendPromotedVideos(organic, limit) } ?: organic
             firstPageOrganicOffset = normal.count { it.promotionCampaignId.isNullOrBlank() }
-            appendViralCandidates(normal)
+            withTimeoutOrNull(1_500L) { appendViralCandidates(normal) } ?: normal
         } else if (isGeneralFeed) {
             attachViewerWarnings(hydrated.take(limit.coerceIn(1, 100)))
         } else {
@@ -603,9 +624,12 @@ class VideoFeedRepository(context: Context) {
             if (response.status.value !in 200..299) return null
             return response.body()
         }
-        val videos = request(THEMATIC_VIDEO_SELECT) ?: request(FULL_VIDEO_SELECT) ?: request(LEGACY_VIDEO_SELECT).orEmpty()
+        val videos = readVideoRows(request = ::request)
         attachRemoteRelations(videos)
-    }.getOrElse { emptyList() }
+    }.getOrElse {
+        if (it is CancellationException) throw it
+        emptyList()
+    }
 
     private suspend fun fetchVideos(
         limit: Int,
@@ -643,9 +667,7 @@ class VideoFeedRepository(context: Context) {
         // repete com o conjunto de colunas que existe desde a criação do feed.
         // Assim uma coluna opcional ausente não transforma todos os vídeos em
         // uma lista vazia.
-        val videos = request(THEMATIC_VIDEO_SELECT) ?: request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT)) {
-            "O banco não respondeu à consulta de vídeos."
-        }
+        val videos = readVideoRows(request = ::request)
 
         return attachRemoteRelations(videos)
     }
@@ -654,8 +676,9 @@ class VideoFeedRepository(context: Context) {
         organic: List<SocialVideo>,
         requestedLimit: Int,
     ): List<SocialVideo> {
-        val reply = runCatching { promotionRepository.feed() }
-            .getOrElse { com.afilishop.app.model.PromotionFeedReply() }
+        val reply = try { promotionRepository.feed() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { com.afilishop.app.model.PromotionFeedReply() }
 
         if (!reply.ok || reply.items.isEmpty()) return organic
 
@@ -715,8 +738,8 @@ class VideoFeedRepository(context: Context) {
 
     private suspend fun attachRemoteRelations(videos: List<SocialVideo>): List<SocialVideo> = coroutineScope {
         if (videos.isEmpty()) return@coroutineScope videos
-        val profiles = async { attachProfiles(videos) }
-        val products = async { attachProducts(videos) }
+        val profiles = async { withTimeoutOrNull(1_200L) { attachProfiles(videos) } ?: videos }
+        val products = async { withTimeoutOrNull(1_200L) { attachProducts(videos) } ?: videos }
         val profileRows = profiles.await().associateBy(SocialVideo::id)
         val productRows = products.await().associateBy(SocialVideo::id)
         videos.map { base ->
@@ -733,7 +756,7 @@ class VideoFeedRepository(context: Context) {
         val ids = videos.mapNotNull { it.userId }.distinct()
         if (ids.isEmpty()) return videos
 
-        val profiles = runCatching {
+        val profiles = try {
             val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
                 header("apikey", anonKey)
                 // Publishable sb_publishable_* keys are API keys, never bearer JWTs.
@@ -746,7 +769,8 @@ class VideoFeedRepository(context: Context) {
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
             if (response.status.value !in 200..299) emptyList() else response.body<List<Profile>>()
-        }.getOrElse { emptyList() }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { emptyList() }
 
         if (profiles.isEmpty()) return videos
         val byId = profiles.associateBy { it.id }
@@ -759,7 +783,7 @@ class VideoFeedRepository(context: Context) {
         val ids = videos.mapNotNull { it.productId }.distinct()
         if (ids.isEmpty()) return videos
 
-        val products = runCatching {
+        val products = try {
             val response = client.get("$supabaseUrl/rest/v1/products") {
                 header("apikey", anonKey)
                 // Publishable sb_publishable_* keys are API keys, never bearer JWTs.
@@ -772,7 +796,8 @@ class VideoFeedRepository(context: Context) {
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
             if (response.status.value !in 200..299) emptyList() else response.body<List<Product>>()
-        }.getOrElse { emptyList() }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { emptyList() }
 
         if (products.isEmpty()) return videos
         val byId = products.associateBy(Product::id)
@@ -785,6 +810,7 @@ class VideoFeedRepository(context: Context) {
         const val THEMATIC_VIDEO_SELECT = FULL_VIDEO_SELECT + ",ai_topics"
         const val LEGACY_VIDEO_SELECT =
             "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at"
+        const val INDEXED_VIDEO_SELECT = LEGACY_VIDEO_SELECT + ",shares_count,saves_count,ai_topics"
     }
 
     fun close() {
