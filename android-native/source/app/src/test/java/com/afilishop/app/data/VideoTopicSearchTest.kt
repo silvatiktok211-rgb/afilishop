@@ -24,6 +24,23 @@ class VideoTopicSearchTest {
         assertTrue(videoSearchVariants("tecnologia").size <= 16)
     }
 
+    @Test fun recentFallbackRecognizesTypoAndAccentsWithoutReturningUnrelatedPosts() {
+        val videos = listOf(
+            SocialVideo(id = "1", videoUrl = "https://example.test/1", caption = "quem manda shereks"),
+            SocialVideo(id = "2", videoUrl = "https://example.test/2", caption = "Sherekis"),
+            SocialVideo(id = "3", videoUrl = "https://example.test/3", caption = "filme Netflix"),
+            SocialVideo(id = "4", videoUrl = "https://example.test/4", aiTopics = listOf("ginásio")),
+            SocialVideo(id = "5", videoUrl = "https://example.test/5", caption = "Shrek", isActive = false)
+        )
+        assertEquals(listOf("1", "2"), matchRecentVideoSearch("shrek", videos).map { it.id })
+        assertEquals(listOf("3"), matchRecentVideoSearch("NETFLIX", videos).map { it.id })
+        assertEquals(listOf("4"), matchRecentVideoSearch("ginasio", videos).map { it.id })
+        assertTrue(matchRecentVideoSearch("shrek netflix", videos).isEmpty())
+        assertFalse(nearVideoSearchPrefix("ab", "ac"))
+        assertTrue(nearVideoSearchPrefix("shrek", "shereks"))
+        assertTrue(nearVideoSearchPrefix("shrek", "shrek"))
+    }
+
     @Test fun partialResultsKeepCreatorsAndAvoidDuplicates() {
         val video = SocialVideo(id = "v", videoUrl = "https://example.test/v", userId = "u", aiTopics = listOf("robôs"))
         val first = VideoTopicSearchResult(listOf(video), listOf(VideoTopicCreator("u", "Ana")))

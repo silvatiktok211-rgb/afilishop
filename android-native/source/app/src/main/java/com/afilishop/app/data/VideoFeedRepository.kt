@@ -99,6 +99,40 @@ internal fun videoSearchVariants(term: String): List<String> {
         .distinct().take(16)
 }
 
+/** One insertion, deletion, substitution or adjacent transposition, on bounded tokens. */
+internal fun nearVideoSearchPrefix(query: String, token: String): Boolean {
+    if (token.startsWith(query)) return true
+    if (query.length !in 4..40 || token.length < query.length - 1) return false
+    fun withinOne(a: String, b: String): Boolean {
+        if (kotlin.math.abs(a.length - b.length) > 1) return false
+        if (a.length == b.length) {
+            val differences = a.indices.filter { a[it] != b[it] }
+            return differences.size <= 1 || (differences.size == 2 &&
+                differences[1] == differences[0] + 1 &&
+                a[differences[0]] == b[differences[1]] &&
+                a[differences[1]] == b[differences[0]])
+        }
+        val shorter = if (a.length < b.length) a else b
+        val longer = if (a.length < b.length) b else a
+        val first = shorter.indices.firstOrNull { shorter[it] != longer[it] } ?: shorter.length
+        return longer.removeRange(first, first + 1) == shorter
+    }
+    return (query.length - 1..minOf(query.length + 1, token.length)).any { length ->
+        withinOne(query, token.take(length))
+    }
+}
+
+internal fun matchRecentVideoSearch(query: String, videos: List<SocialVideo>): List<SocialVideo> {
+    val words = videoTopicTerms(normalizedSearchText(query))
+    if (words.isEmpty()) return emptyList()
+    return videos.asSequence().filter { it.isActive }.mapNotNull { video ->
+        val tokens = normalizedSearchText(listOf(video.caption.orEmpty(), video.productTitle.orEmpty(),
+            video.aiTopics.joinToString(" ")).joinToString(" ")).split(" ").filter { it.isNotBlank() }
+        if (!words.all { word -> tokens.any { nearVideoSearchPrefix(word, it) } }) null
+        else video to words.count { word -> tokens.any { it.startsWith(word) } }
+    }.sortedByDescending { it.second }.map { it.first }.distinctBy { it.id }.take(30).toList()
+}
+
 internal fun mergeTopicSearch(first: VideoTopicSearchResult, next: VideoTopicSearchResult): VideoTopicSearchResult {
     val videos = (first.videos + next.videos).filter { it.isActive }.groupBy { it.id }.values.map { rows ->
         val original = rows.first()
@@ -193,6 +227,8 @@ class VideoFeedRepository(context: Context) {
     // The production schema may have AI topics without the optional sound/cover fields.
     // Remember the successful projection for this repository, not the search text or user.
     @Volatile private var preferredVideoSelect = THEMATIC_VIDEO_SELECT
+    // Search starts with the live schema's known columns; feed projections remain independent.
+    @Volatile private var preferredSearchSelect = INDEXED_VIDEO_SELECT
 
     private suspend fun readVideoRows(
         thematicOnly: Boolean = false,
@@ -299,7 +335,12 @@ class VideoFeedRepository(context: Context) {
             val conditions = terms.take(4).joinToString(",") { term ->
                 "or(" + videoSearchVariants(term).joinToString(",") { "ai_topics.cs.{$it}" } + ")"
             }
-            val ids = searchTopicPrefixIds(viewer, normalized)
+            val ids = try { searchTopicPrefixIds(viewer, normalized) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: VideoSearchFailure) {
+                if (failure.kind == VideoSearchFailureKind.SESSION) throw failure
+                null
+            }
             val videos = if (ids == null) searchVisibleVideos(viewer, mapOf("and" to "($conditions)"), 30, thematicOnly = true)
                 else if (ids.isEmpty()) emptyList()
                 else searchVisibleVideos(viewer, mapOf("id" to "in.(${ids.joinToString(",")})"), 30, thematicOnly = true)
@@ -324,8 +365,28 @@ class VideoFeedRepository(context: Context) {
             }
         }
         if (sessionFailure) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
-        // AI is a fallback for sparse lexical results, never a requirement for ordinary queries.
-        if (includeSemantic && combined.videos.size < 6) {
+        // Bounded permission-scoped recent window for small spelling errors.
+        // Exact indexed/substring results always win.
+        if (combined.videos.isEmpty()) {
+            val recent = try {
+                withTimeoutOrNull(1_800) {
+                    searchVisibleVideos(viewer, emptyMap(), 120)
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: VideoSearchFailure) {
+                if (failure.kind == VideoSearchFailureKind.SESSION) throw failure
+                null
+            } catch (_: Exception) { null }
+            if (recent != null) {
+                val matches = matchRecentVideoSearch(normalized, recent)
+                if (matches.isNotEmpty()) {
+                    combined = mergeTopicSearch(combined, VideoTopicSearchResult(videos = matches))
+                    onPartial(combined)
+                }
+            }
+        }
+        // AI is optional and must never delay an already usable video result.
+        if (includeSemantic && combined.videos.isEmpty()) {
             launchSearch(5_000) { searchSemanticTopics(normalized) }
             val extra = outcomes.receive()
             if (searchSession.read()?.user?.id != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
@@ -442,11 +503,19 @@ class VideoFeedRepository(context: Context) {
                     url.parameters.append("limit", limit.toString())
                 }
             }
-            if (response.status.value == 400 && select != LEGACY_VIDEO_SELECT) return null
+            if (response.status.value == 400) return null
             if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
             return response.body<List<SocialVideo>>()
         }
-        return readVideoRows(thematicOnly, ::request)
+        val projections = listOf(preferredSearchSelect, INDEXED_VIDEO_SELECT,
+            THEMATIC_VIDEO_SELECT, LEGACY_VIDEO_SELECT, FULL_VIDEO_SELECT).distinct()
+            .filter { !thematicOnly || it == INDEXED_VIDEO_SELECT || it == THEMATIC_VIDEO_SELECT }
+        for (select in projections) {
+            val rows = request(select) ?: continue
+            preferredSearchSelect = select
+            return rows
+        }
+        throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
     }
 
     /** Recent visible hashtags, based on real posts rather than fabricated searches. */

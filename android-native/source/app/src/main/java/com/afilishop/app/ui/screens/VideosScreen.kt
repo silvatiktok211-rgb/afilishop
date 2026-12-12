@@ -376,10 +376,14 @@ fun VideoSearchScreen(
         try {
             if (latestEditing) delay(150)
             val memory = pruneSearchChoices(choices, System.currentTimeMillis())
-            val found = repository.searchVideoTopics(activeQuery, includeSemantic = false) { partial ->
-                if (partial.videos.isNotEmpty() || partial.creators.isNotEmpty()) result = adaptiveSearchOrder(partial, activeQuery, memory)
+            val found = kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                repository.searchVideoTopics(activeQuery, includeSemantic = false) { partial ->
+                    if (partial.videos.isNotEmpty() || partial.creators.isNotEmpty()) result = adaptiveSearchOrder(partial, activeQuery, memory)
+                }
             }
-            result = adaptiveSearchOrder(found, activeQuery, memory)
+            if (found != null) result = adaptiveSearchOrder(found, activeQuery, memory)
+            else if (result?.let { it.videos.isNotEmpty() || it.creators.isNotEmpty() } != true)
+                error = SearchEmptyReason.SERVER
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -409,10 +413,12 @@ fun VideoSearchScreen(
     LaunchedEffect(accountId, activeQuery, submitted, editing, lexicalDone, requestVersion) {
         if (accountId == null || editing || !lexicalDone || activeQuery.length < 2 ||
             submitted != activeQuery || resultQuery != activeQuery ||
-            error == SearchEmptyReason.SESSION || !result?.videos.isNullOrEmpty()) return@LaunchedEffect
+            error != null || !result?.videos.isNullOrEmpty()) return@LaunchedEffect
         enriching = true
         try {
-            val extra = repository.searchSemanticTopics(activeQuery)
+            val extra = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                repository.searchSemanticTopics(activeQuery)
+            } ?: return@LaunchedEffect
             val merged = mergeTopicSearch(result ?: VideoTopicSearchResult(), extra)
             result = adaptiveSearchOrder(merged, activeQuery, pruneSearchChoices(choices, System.currentTimeMillis()))
             if (merged.videos.isNotEmpty() || merged.creators.isNotEmpty()) error = null
@@ -621,7 +627,7 @@ fun VideoSearchScreen(
                 if (selectedTab == 2) it.creators.isNotEmpty() else it.videos.isNotEmpty() || it.creators.isNotEmpty()
             } == true
             when {
-                (loading || enriching || resultQuery != activeQuery || !lexicalDone) && !hasTabResults ->
+                (loading || resultQuery != activeQuery || !lexicalDone) && !hasTabResults ->
                     VideoSearchSkeleton(creatorsOnly = selectedTab == 2)
                 error != null && !hasTabResults -> SearchEmptyPanel(
                     query = activeQuery,
