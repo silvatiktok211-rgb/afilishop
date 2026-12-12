@@ -4778,6 +4778,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      delete_own_message: { Args: { _message_id: string }; Returns: boolean }
       delete_user_account: {
         Args: Record<PropertyKey, never>
         Returns: undefined
