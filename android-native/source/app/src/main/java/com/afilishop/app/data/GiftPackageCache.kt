@@ -32,7 +32,7 @@ class GiftPackageCache(context: Context) {
         const val MAX_ANIMATION = 40L * 1024 * 1024
         fun isManifest(url: String?) = url?.substringBefore('?')?.endsWith("/config.json") == true
     }
-    suspend fun get(url: String, expectedId: String, expectedPrice: Int): CachedGift = withContext(Dispatchers.IO) {
+    suspend fun get(url: String, expectedId: String, expectedPrice: Int, metadataOnly: Boolean = false): CachedGift = withContext(Dispatchers.IO) {
         require(isManifest(url))
         val manifest = url.toHttpUrl()
         require(manifest.isHttps && manifest.username.isEmpty() && manifest.password.isEmpty() && manifest.query == null)
@@ -75,7 +75,7 @@ class GiftPackageCache(context: Context) {
             val cfg = try { GiftPackage.parse(configFile.readText()) } catch (e: Exception) { configFile.delete(); throw e }
             require(cfg.id == expectedId && cfg.priceCoins == expectedPrice)
             val icon = fetch("icon.png", sibling("icon.png"), 2L * 1024 * 1024)
-            val name = if (cfg.small) null else if (lowRam && cfg.lite != null) cfg.lite else cfg.animation
+            val name = if (cfg.small || metadataOnly) null else if (lowRam && cfg.lite != null) cfg.lite else cfg.animation
             val anim = name?.let { fetch(it, sibling(it), MAX_ANIMATION) }
             dir.setLastModified(System.currentTimeMillis())
             // Bounded disk usage; do not evict files from this package.

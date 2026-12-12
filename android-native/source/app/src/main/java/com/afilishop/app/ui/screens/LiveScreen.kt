@@ -253,12 +253,20 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     var giftPeak by remember(room.id) { mutableStateOf(false) }
     val packageCache = remember(context) { com.afilishop.app.data.GiftPackageCache(context) }
     val packageIcons = remember(room.id) { mutableStateMapOf<String, String>() }
+    val packageConfigs = remember(room.id) { mutableStateMapOf<String, GiftPackage>() }
     LaunchedEffect(room.id, state.gifts) {
-        state.gifts.filter { it.isActive && com.afilishop.app.data.GiftPackageCache.isManifest(it.videoUrl) }.forEach { gift ->
+        val packaged = state.gifts.filter { it.isActive && com.afilishop.app.data.GiftPackageCache.isManifest(it.videoUrl) }
+        // Catalog metadata/icons first, then heavier animations, without blocking the live.
+        packaged.forEach { gift ->
             try {
-                val asset = packageCache.get(requireNotNull(gift.videoUrl), gift.id, gift.costPoints)
+                val asset = packageCache.get(requireNotNull(gift.videoUrl), gift.id, gift.costPoints, metadataOnly = true)
                 packageIcons[gift.id] = asset.icon.absolutePath
+                packageConfigs[gift.id] = asset.config
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
+        }
+        packaged.forEach { gift ->
+            try { packageCache.get(requireNotNull(gift.videoUrl), gift.id, gift.costPoints) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
         }
     }
     LaunchedEffect(effect?.id, displayEffect) {
@@ -330,7 +338,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
             if (status != null && !state.ended) Text(status.orEmpty(), Modifier.padding(vertical = 4.dp), color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Only the scrollable chat gives up height to the keyboard. Photos keep their diameter.
             Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
-                if (displayEffect && effect != null && !effect.welcome) LiveGiftSenderBanner(effect.copy(imageUrl = packageIcons[effect.giftId] ?: effect.imageUrl)) { controller.effectFinished(effect.id) }
+                if (displayEffect && effect != null && !effect.welcome) LiveGiftSenderBanner(effect.copy(imageUrl = effect.giftId?.let { packageIcons[it] } ?: effect.imageUrl, giftName = effect.giftId?.let { packageConfigs[it]?.name } ?: effect.giftName)) { controller.effectFinished(effect.id) }
                 LiveEntranceBanner(state.entranceNotices.firstOrNull(), !giftCinematicActive && !compact && showEntrances && !state.ended, controller::entranceFinished)
                 if (!giftCinematicActive) state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (!state.ended && !giftCinematicActive) LazyColumn(
@@ -404,12 +412,15 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         }
     }
     if (confirmEnd) AlertDialog(onDismissRequest = { if (!state.busy) confirmEnd = false }, title = { Text("Encerrar transmissão?") }, text = { Text("A live será encerrada para todos os espectadores.") }, confirmButton = { TextButton(onClick = { confirmEnd = false; controller.leave() }, enabled = !state.busy) { Text("Encerrar live") } }, dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Continuar") } })
+    val catalogState = state.copy(giftImages = state.giftImages + packageIcons, gifts = state.gifts.map { gift ->
+        packageConfigs[gift.id]?.let { config -> gift.copy(name = config.name, costPoints = config.priceCoins) } ?: gift
+    })
     if (giftSheet && !state.ended) CompactLiveGiftCatalog(
-        state.copy(giftImages = state.giftImages + packageIcons), controller, giftInitial,
+        catalogState, controller, giftInitial,
         onMore = { giftSheet = false; legacyGiftSheet = true },
         onDismiss = { giftSheet = false },
     )
-    if (legacyGiftSheet && !state.ended) LiveGiftSheet(state, controller, giftInitial) { legacyGiftSheet = false }
+    if (legacyGiftSheet && !state.ended) LiveGiftSheet(catalogState, controller, giftInitial) { legacyGiftSheet = false }
     if (audience) LiveAudienceSheet(room, state.recentViewers) { audience = false }
     if (settings && !state.ended) LiveSettingsSheet(isHost, mic, camera, showEntrances, showGifts, effectSound, keepAwake,
         onMic = { enabled ->

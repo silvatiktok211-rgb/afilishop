@@ -52,6 +52,8 @@ fun PackagedLiveGift(effect: LiveEffect, soundOn: Boolean, onPeak: (Boolean) -> 
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); peak(false) }
     }
+    // Independent watchdog also covers cache contention, download and SDK stalls.
+    LaunchedEffect(effect.id) { delay(45_000); done() }
     LaunchedEffect(effect.id) {
         val url = effect.videoUrl
         if (GiftPackageCache.isManifest(url) && effect.giftId != null) {
@@ -111,7 +113,13 @@ private fun VapGift(gift: CachedGift, sound: Boolean, onStart: () -> Unit, onDon
         view.post { if (active) runCatching { view.startPlay(requireNotNull(gift.animation)) }.onFailure { finish() } }
         onDispose { active = false; view.stopPlay(); main.removeCallbacksAndMessages(null) }
     }
-    LaunchedEffect(view, sound) { view.setMute(!sound || !gift.config.hasAudio) }
+    val initialSound = remember(view) { sound }
+    LaunchedEffect(view, sound) {
+        // VAP 2.0.28 checks mute when starting audio; it cannot reliably mute
+        // the already-running track. Dismiss locally instead of restarting.
+        if (initialSound && !sound && gift.config.hasAudio) done()
+        else view.setMute(!sound || !gift.config.hasAudio)
+    }
     AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
 }
 
@@ -131,6 +139,7 @@ private fun SvgaGift(gift: CachedGift, sound: Boolean, onStart: () -> Unit, onDo
     DisposableEffect(view) {
         var active = true
         SVGASoundManager.init()
+        SVGASoundManager.setVolume(if (muted) 0f else 1f)
         view.callback = object : SVGACallback {
             override fun onFinished() { if (active) done() }
             override fun onPause() = Unit
@@ -144,7 +153,7 @@ private fun SvgaGift(gift: CachedGift, sound: Boolean, onStart: () -> Unit, onDo
                     override fun onComplete(videoItem: SVGAVideoEntity) {
                         if (!active) { videoItem.clear(); return }
                         entity = videoItem
-                        SVGASoundManager.setVolume(if (muted) 0f else 1f, videoItem)
+                        SVGASoundManager.setVolume(if (muted) 0f else 1f)
                         view.setVideoItem(videoItem)
                         view.startAnimation()
                         start()
@@ -152,9 +161,9 @@ private fun SvgaGift(gift: CachedGift, sound: Boolean, onStart: () -> Unit, onDo
                     override fun onError() { if (active) done() }
                 }, true)
         } catch (_: Exception) { view.post { if (active) done() } }
-        onDispose { active = false; view.callback = null; view.stopAnimation(true); view.clear() }
+        onDispose { active = false; view.callback = null; view.stopAnimation(true); view.clear(); SVGASoundManager.setVolume(1f) }
     }
-    LaunchedEffect(entity, sound) { entity?.let { SVGASoundManager.setVolume(if (muted) 0f else 1f, it) } }
+    LaunchedEffect(entity, sound) { SVGASoundManager.setVolume(if (muted) 0f else 1f); entity?.let { SVGASoundManager.setVolume(if (muted) 0f else 1f, it) } }
     AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
 }
 
