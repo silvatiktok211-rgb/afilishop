@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
+  SOCIAL_VIDEO_FEED_COLUMNS,
   buildVideoSearchDocument,
   escapeVideoTextQuery,
   filterRelevantVideoMatches,
@@ -80,4 +82,22 @@ test("pesquisa textual aceita hashtags, espaços e palavras em outra ordem", () 
 test("AI topics are part of the search document so uncaptioned videos are findable", () => {
   const doc = buildVideoSearchDocument({ id: "v", user_id: "u", description: "Incrível 🔥", ai_topics: ["futebol", "gol"] });
   assert.match(doc, /futebol, gol/);
+});
+
+test("feed and search request only playback metadata, never the semantic vector", () => {
+  const fields = SOCIAL_VIDEO_FEED_COLUMNS.split(",");
+  assert.equal(new Set(fields).size, fields.length);
+  for (const field of ["id", "user_id", "video_url", "thumbnail_url", "description", "ai_topics", "product_title", "likes_count", "views_count", "comments_count", "shares_count", "saves_count", "is_active", "created_at"]) {
+    assert.ok(fields.includes(field), `missing ${field}`);
+  }
+  for (const field of ["*", "search_embedding", "search_indexed_at"]) {
+    assert.ok(!fields.includes(field), `unexpected ${field}`);
+  }
+  for (const path of ["../src/routes/_app/videos.tsx", "../src/lib/srv/video-search.server.ts"]) {
+    const source = readFileSync(new URL(path, import.meta.url), "utf8");
+    assert.equal((source.match(/\.select\(SOCIAL_VIDEO_FEED_COLUMNS\)/g) ?? []).length, 3);
+    assert.doesNotMatch(source, /\.select\(\s*["']\*["']\s*\)/);
+  }
+  const mobile = readFileSync(new URL("../src/routes/api/mobile/video-search.ts", import.meta.url), "utf8");
+  assert.match(mobile, /"ai_topics"/);
 });
