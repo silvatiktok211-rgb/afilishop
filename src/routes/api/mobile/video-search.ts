@@ -32,7 +32,7 @@ export const Route = createFileRoute("/api/mobile/video-search")({
           const { searchVideosByMeaning } = await import("@/lib/srv/video-search.server");
           const result = await searchVideosByMeaning(supabaseAdmin, userDb, query);
           // Never send the large embedding or unrelated database fields to mobile.
-          const fields = ["id","user_id","video_url","thumbnail_url","cover_url","description","category_id","is_active","is_featured","product_id","product_external_url","product_title","product_price","product_image","sound_id","sound_title","sound_owner_name","sound_uses_count","sound_source_video_url","shares_count","views_count","likes_count","comments_count","saves_count","created_at","profile","media_type","photo_urls","photos","photo_album"];
+          const fields = ["id","user_id","video_url","thumbnail_url","cover_url","description","category_id","is_active","is_featured","product_id","product_external_url","product_title","product_price","product_image","sound_id","sound_title","sound_owner_name","sound_uses_count","sound_source_video_url","shares_count","views_count","likes_count","comments_count","saves_count","created_at","ai_topics","made_for_kids","profile","media_type","photo_urls","photos","photo_album"];
           const videos = result.videos.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => fields.includes(key))));
           return Response.json({ videos, creators: result.creators, semantic: result.semantic }, { headers: { "Cache-Control": "private, no-store" } });
         } catch {
