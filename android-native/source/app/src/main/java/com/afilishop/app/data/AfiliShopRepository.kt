@@ -1111,13 +1111,16 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         ) {
             val common = mapOf(
                 "is_active" to "eq.true",
+                "moderation_disabled" to "eq.false",
                 "order" to "created_at.desc",
                 "limit" to "40",
             )
+            // The current public catalog has AI topics and counters, but not
+            // category_id. Avoid a failed request during startup prefetch.
             val videos = runCatching {
                 getPublicTable<SocialVideo>(
                     "social_videos",
-                    common + ("select" to "id,video_url,thumbnail_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"),
+                    common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at,ai_topics"),
                 )
             }.getOrElse {
                 if (it is CancellationException) throw it
@@ -1127,7 +1130,9 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
                     common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at"),
                 )
             }
-            attachVideoProfiles(videos)
+            // Profiles are supplementary; a slow avatar/name lookup must not
+            // delay availability of the public video catalog.
+            kotlinx.coroutines.withTimeoutOrNull(1_200L) { attachVideoProfiles(videos) } ?: videos
         }
     }
 
@@ -1260,9 +1265,12 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
                 "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
                 "id" to "in.(${userIds.joinToString(",")})",
             ))
-        }.getOrElse { emptyList() }
+        }.getOrElse {
+            if (it is CancellationException) throw it
+            emptyList()
+        }
         val byId = profiles.associateBy { it.id }
-        return videos.map { video -> video.copy(profile = video.userId?.let(byId::get)) }
+        return videos.map { video -> video.copy(profile = video.userId?.let(byId::get) ?: video.profile) }
     }
 
     suspend fun signIn(email: String, password: String): Result<AuthSession> = runCatching {
