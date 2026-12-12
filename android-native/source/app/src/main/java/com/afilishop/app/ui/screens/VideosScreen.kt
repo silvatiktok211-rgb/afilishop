@@ -383,13 +383,16 @@ fun VideoSearchScreen(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            result = null
+            // Keep already verified results when a supplementary lookup fails.
+            if ((failure as? com.afilishop.app.data.VideoSearchFailure)?.kind ==
+                com.afilishop.app.data.VideoSearchFailureKind.SESSION) result = null
             val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             val connected = runCatching {
                 manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
                     ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
             }.getOrNull()
-            error = when ((failure as? com.afilishop.app.data.VideoSearchFailure)?.kind) {
+            error = if (result?.let { it.videos.isNotEmpty() || it.creators.isNotEmpty() } == true) null
+            else when ((failure as? com.afilishop.app.data.VideoSearchFailure)?.kind) {
                 com.afilishop.app.data.VideoSearchFailureKind.SESSION -> SearchEmptyReason.SESSION
                 com.afilishop.app.data.VideoSearchFailureKind.INVALID_QUERY -> SearchEmptyReason.INVALID
                 com.afilishop.app.data.VideoSearchFailureKind.SERVER -> SearchEmptyReason.SERVER
@@ -447,6 +450,22 @@ fun VideoSearchScreen(
     }
     val selected = selectedVideoId
     val currentResult = result.takeIf { resultQuery == activeQuery }
+    // Switching tabs uses the same verified response; no additional request.
+    val principalVideos = remember(currentResult, activeQuery) {
+        val words = normalizedSearchText(activeQuery).split(" ").filter { it.length >= 2 }
+        val names = currentResult?.creators.orEmpty().associate { it.id to it.displayName.orEmpty() }
+        fun relevance(video: SocialVideo): Int {
+            val topics = normalizedSearchText(video.aiTopics.joinToString(" ")).split(" ")
+            val caption = normalizedSearchText(listOf(video.caption.orEmpty(), video.productTitle.orEmpty(),
+                video.profile?.displayName ?: video.userId?.let(names::get).orEmpty()).joinToString(" ")).split(" ")
+            return words.sumOf { word ->
+                if (topics.any { it.startsWith(word) }) 3
+                else if (caption.any { it.startsWith(word) }) 2 else 0
+            }
+        }
+        currentResult?.videos.orEmpty().sortedWith(compareByDescending<SocialVideo> { relevance(it) }
+            .thenByDescending { it.likesCount ?: 0 }.thenByDescending { it.viewsCount })
+    }
     if (selected != null && currentResult != null) {
         BackHandler { selectedVideoId = null }
         key(selected, activeQuery) {
@@ -598,25 +617,20 @@ fun VideoSearchScreen(
                     }
                 }
             }
+            val hasTabResults = currentResult?.let {
+                if (selectedTab == 2) it.creators.isNotEmpty() else it.videos.isNotEmpty() || it.creators.isNotEmpty()
+            } == true
             when {
-                (loading || enriching || resultQuery != activeQuery) && currentResult == null -> VideoSearchSkeleton(creatorsOnly = selectedTab == 2)
-                error != null -> SearchEmptyPanel(
+                (loading || enriching || resultQuery != activeQuery || !lexicalDone) && !hasTabResults ->
+                    VideoSearchSkeleton(creatorsOnly = selectedTab == 2)
+                error != null && !hasTabResults -> SearchEmptyPanel(
                     query = activeQuery,
                     reason = error ?: SearchEmptyReason.SERVER,
                     onRetry = { error = null; loading = true; requestVersion++ },
                     onEdit = { editing = true; focusRequester.requestFocus(); keyboard?.show() },
                     onLogin = onLogin,
                 )
-                (loading || enriching) && currentResult != null && when (selectedTab) {
-                    1 -> currentResult.videos.isEmpty() && currentResult.creators.isEmpty()
-                    2 -> currentResult.creators.isEmpty()
-                    else -> false
-                } -> VideoSearchSkeleton(creatorsOnly = selectedTab == 2)
-                currentResult != null && when (selectedTab) {
-                    1 -> currentResult.videos.isEmpty() && currentResult.creators.isEmpty()
-                    2 -> currentResult.creators.isEmpty()
-                    else -> currentResult.videos.isEmpty() && currentResult.creators.isEmpty()
-                } -> SearchEmptyPanel(
+                !hasTabResults -> SearchEmptyPanel(
                     query = activeQuery,
                     reason = when (selectedTab) {
                         1 -> SearchEmptyReason.NO_VIDEOS
@@ -627,8 +641,8 @@ fun VideoSearchScreen(
                     onEdit = { editing = true; focusRequester.requestFocus(); keyboard?.show() },
                     onLogin = onLogin,
                     alternativeTab = when {
-                        selectedTab == 1 && currentResult.creators.isNotEmpty() -> "Ver criadores"
-                        selectedTab == 2 && currentResult.videos.isNotEmpty() -> "Ver vídeos"
+                        selectedTab == 1 && currentResult?.creators?.isNotEmpty() == true -> "Ver criadores"
+                        selectedTab == 2 && currentResult?.videos?.isNotEmpty() == true -> "Ver vídeos"
                         else -> null
                     },
                     onAlternative = { selectedTab = if (selectedTab == 1) 2 else 1 },
@@ -640,9 +654,20 @@ fun VideoSearchScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    // Search starts in Videos; draw actual clips first and keep
-                    // related accounts compact, not a separate blocking screen.
-                    val firstVideos = if (selectedTab == 2) emptyList() else currentResult.videos.take(2)
+                    // Principais mixes the strongest real matches and related creators.
+                    // Videos retains the existing personalized search order.
+                    val tabVideos = if (selectedTab == 0) principalVideos else currentResult.videos
+                    if (selectedTab == 0 && tabVideos.isNotEmpty()) {
+                        item(key = "principal-videos-title", span = { GridItemSpan(maxLineSpan) }) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Vídeos relevantes", fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.titleSmall)
+                                TextButton(onClick = { selectedTab = 1 }) { Text("Ver todos", color = accent) }
+                            }
+                        }
+                    }
+                    val firstVideos = if (selectedTab == 2) emptyList() else tabVideos.take(2)
                     gridItems(firstVideos, key = { "video-${it.id}" }) { video ->
                         VideoSearchTile(video, onOpen = { openSearchVideo(video) })
                     }
@@ -690,7 +715,7 @@ fun VideoSearchScreen(
                             }
                         }
                     } else {
-                        gridItems(currentResult.videos.drop(firstVideos.size), key = { "video-${it.id}" }) { video ->
+                        gridItems(tabVideos.drop(firstVideos.size), key = { "video-${it.id}" }) { video ->
                             VideoSearchTile(video, onOpen = { openSearchVideo(video) })
                         }
                         if (!loading && !enriching && currentResult.videos.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -704,6 +729,12 @@ fun VideoSearchScreen(
                         }
                     }
                 }
+                else -> SearchEmptyPanel(
+                    query = activeQuery, reason = SearchEmptyReason.NO_RESULTS,
+                    onRetry = { requestVersion++ },
+                    onEdit = { editing = true; focusRequester.requestFocus(); keyboard?.show() },
+                    onLogin = onLogin,
+                )
             }
         }
     }
