@@ -1000,6 +1000,10 @@ fun UploadScreen(
                         localMessage = "Entre na sua conta para publicar."
                         return@DetailsStage
                     }
+                    if (photos.isEmpty() && description.isBlank()) {
+                        localMessage = "Escreva uma descrição para o vídeo antes de publicar."
+                        return@DetailsStage
+                    }
                     if (selectedProduct != null && resolvePublicationCategory(
                             description, publishCategories, selectedProduct?.categoryId, selectedCategoryId, true,
                         ).isNullOrBlank()) {
@@ -1815,9 +1819,13 @@ private fun DetailsStage(
                 value = description,
                 onValueChange = onDescription,
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Descrição (opcional)") },
+                label = { Text(if (photos.isEmpty()) "Descrição do vídeo (obrigatória)" else "Descrição (opcional)") },
                 placeholder = { Text("Conte algo sobre esta publicação…") },
-                supportingText = { Text("A descrição ajuda sua publicação a chegar a pessoas interessadas • ${description.length}/500") },
+                supportingText = {
+                    Text(if (photos.isEmpty() && description.isBlank())
+                        "Escreva uma descrição sobre o conteúdo para publicar. • ${description.length}/500"
+                    else "A descrição ajuda sua publicação a chegar a pessoas interessadas • ${description.length}/500")
+                },
                 maxLines = 3,
                 enabled = !busy,
                 shape = RoundedCornerShape(18.dp),
@@ -1955,6 +1963,7 @@ private fun DetailsStage(
                 onClick = onPublish,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 enabled = acceptedGuidelines && madeForKids != null && !busy &&
+                    (photos.isNotEmpty() || description.isNotBlank()) &&
                     (selectedProduct == null || !selectedCategoryId.isNullOrBlank()),
                 shape = AfiliCreateShape,
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(

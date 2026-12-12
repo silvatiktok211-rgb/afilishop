@@ -3323,13 +3323,17 @@ class AfiliShopViewModel(
         val videoUrl = _uiState.value.uploadedVideoUrl ?: return false
         val thumbnailUrl = _uiState.value.uploadedImageUrl
         val photoAlbum = PhotoAlbum.fromVideoUrl(videoUrl)
+        if (photoAlbum == null && description.isBlank()) {
+            _uiState.update { it.copy(publishMessage = "Escreva uma descrição para o vídeo antes de publicar.") }
+            return false
+        }
         val moderationDraft = activeModerationDraft
         val thematicIndex = pendingVideoIndex?.takeIf { it.owner == userId && it.url == videoUrl }
         viewModelScope.launch {
             val request = SocialVideoInsert(
                 userId = userId,
                 videoUrl = videoUrl,
-                description = description.ifBlank { null },
+                description = description.trim().ifBlank { null },
                 categoryId = resolvedCategoryId,
                 madeForKids = madeForKids,
                 productId = product?.id,
@@ -3421,9 +3425,13 @@ class AfiliShopViewModel(
     }
 
     fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String, moderationText: String = "") {
+        val thematicVideo = mediaType == "video" && bucket == "videos"
+        if (thematicVideo && moderationText.isBlank()) {
+            _uiState.update { it.copy(isUploading = false, publishMessage = "Escreva uma descrição para o vídeo antes de publicar.") }
+            return
+        }
         mediaUploadJob?.cancel()
         activeUploadTarget = bucket to path
-        val thematicVideo = mediaType == "video" && bucket == "videos"
         if (thematicVideo) pendingVideoIndex = null
         val uploadOwner = _uiState.value.user?.id
         val publicationId = if (thematicVideo) UUID.randomUUID().toString() else null
