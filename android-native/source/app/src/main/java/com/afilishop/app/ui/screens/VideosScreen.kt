@@ -458,9 +458,9 @@ fun VideoSearchScreen(
             val topics = normalizedSearchText(video.aiTopics.joinToString(" ")).split(" ")
             val caption = normalizedSearchText(listOf(video.caption.orEmpty(), video.productTitle.orEmpty(),
                 video.profile?.displayName ?: video.userId?.let(names::get).orEmpty()).joinToString(" ")).split(" ")
-            return words.sumOf { word ->
-                if (topics.any { it.startsWith(word) }) 3
-                else if (caption.any { it.startsWith(word) }) 2 else 0
+            return words.fold(0) { score, word ->
+                score + (if (topics.any { it.startsWith(word) }) 3
+                else if (caption.any { it.startsWith(word) }) 2 else 0)
             }
         }
         currentResult?.videos.orEmpty().sortedWith(compareByDescending<SocialVideo> { relevance(it) }
