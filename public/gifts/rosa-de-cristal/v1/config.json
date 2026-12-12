@@ -1,0 +1,19 @@
+{
+  "id": "76c51d9b-d37b-4544-b8de-769d3d740bcc",
+  "name": "Rosa de Cristal",
+  "priceCoins": 0,
+  "durationMs": 4250,
+  "type": "grande",
+  "canvas": {
+    "width": 750,
+    "height": 1334
+  },
+  "area": "inferior",
+  "hasAudio": true,
+  "version": 1,
+  "animation": "gift.svga",
+  "sha256": {
+    "gift.svga": "fe177c6a98395cf75362b4781c19612e9119d0c6ee6c2ddd371efd2c37166072",
+    "icon.png": "4b82289378593257c3a3fae0121a05919f4be4d8a7344dcad29ea856ca9cab4b"
+  }
+}
