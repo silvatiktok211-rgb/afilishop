@@ -1,0 +1,25 @@
+name: Muse Admin - isolated security tests
+on:
+  push:
+    branches: [feat/muse-admin-v1-staging]
+    paths: ['docs/sql/muse-admin-v1-staging.sql','src/lib/muse-admin-contract.ts','tests/muse-admin-*.spec.ts','.github/workflows/muse-admin-staging-tests.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated:
+    if: github.ref == 'refs/heads/feat/muse-admin-v1-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node --experimental-strip-types --test tests/muse-admin-contract.spec.ts tests/muse-admin-isolated-db.spec.ts

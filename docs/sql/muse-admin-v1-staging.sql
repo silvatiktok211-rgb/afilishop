@@ -135,13 +135,13 @@ BEGIN
  ELSIF p_op IN ('users.list','users.get','lives.list','lives.get','feed.list','feed.get','gifts.list','gifts.get','reports.list','notifications.list') THEN
   -- All branches have the same safe projection shape. Limit is applied in each branch before union.
   WITH selected AS (
-   (SELECT id,to_jsonb(x) AS item FROM (SELECT id,display_name,avatar_url,status,is_banned,created_at FROM public.profiles WHERE p_op IN ('users.list','users.get') AND (p_id IS NULL OR id=p_id) AND (p_cursor IS NULL OR id>p_cursor) AND (p_search IS NULL OR strpos(lower(coalesce(display_name,'')),lower(p_search))>0) ORDER BY id LIMIT 51)x)
+   (SELECT id,to_jsonb(x) AS item FROM (SELECT id,display_name,CASE WHEN avatar_url ~ '^https://' AND avatar_url !~ '[?#]' THEN avatar_url END AS avatar_url,status,is_banned,created_at FROM public.profiles WHERE p_op IN ('users.list','users.get') AND (p_id IS NULL OR id=p_id) AND (p_cursor IS NULL OR id>p_cursor) AND (p_search IS NULL OR strpos(lower(coalesce(display_name,'')),lower(p_search))>0) ORDER BY id LIMIT 51)x)
    UNION ALL
-   (SELECT id,to_jsonb(x) FROM (SELECT id,title,cover_url,is_live,viewers_count,started_at,ended_at FROM public.lives WHERE p_op IN ('lives.list','lives.get') AND (p_id IS NULL OR id=p_id) AND (p_cursor IS NULL OR id>p_cursor) AND (p_filter IS NULL OR is_live=(p_filter='active')) ORDER BY id LIMIT 51)x)
+   (SELECT id,to_jsonb(x) FROM (SELECT id,title,CASE WHEN cover_url ~ '^https://' AND cover_url !~ '[?#]' THEN cover_url END AS cover_url,is_live,viewers_count,started_at,ended_at FROM public.lives WHERE p_op IN ('lives.list','lives.get') AND (p_id IS NULL OR id=p_id) AND (p_cursor IS NULL OR id>p_cursor) AND (p_filter IS NULL OR is_live=(p_filter='active')) ORDER BY id LIMIT 51)x)
    UNION ALL
-   (SELECT id,to_jsonb(x) FROM (SELECT id,description,video_url,thumbnail_url,is_active,is_featured,views_count,likes_count,created_at FROM public.social_videos WHERE p_op IN ('feed.list','feed.get') AND (p_id IS NULL OR id=p_id) AND (p_cursor IS NULL OR id>p_cursor) ORDER BY id LIMIT 51)x)
+   (SELECT id,to_jsonb(x) FROM (SELECT id,description,CASE WHEN video_url ~ '^https://' AND video_url !~ '[?#]' THEN video_url END AS video_url,CASE WHEN thumbnail_url ~ '^https://' AND thumbnail_url !~ '[?#]' THEN thumbnail_url END AS thumbnail_url,is_active,is_featured,views_count,likes_count,created_at FROM public.social_videos WHERE is_active AND p_op IN ('feed.list','feed.get') AND (p_id IS NULL OR id=p_id) AND (p_cursor IS NULL OR id>p_cursor) ORDER BY id LIMIT 51)x)
    UNION ALL
-   (SELECT id,to_jsonb(x) FROM (SELECT id,name,emoji,image_url,video_url,cost_points,sort_order,is_active,updated_at FROM public.live_gifts WHERE p_op IN ('gifts.list','gifts.get') AND (p_id IS NULL OR id=p_id) AND (p_cursor IS NULL OR id>p_cursor) ORDER BY id LIMIT 51)x)
+   (SELECT id,to_jsonb(x) FROM (SELECT id,name,emoji,CASE WHEN image_url ~ '^https://' AND image_url !~ '[?#]' THEN image_url END AS image_url,CASE WHEN video_url ~ '^https://' AND video_url !~ '[?#]' THEN video_url END AS video_url,cost_points,sort_order,is_active,updated_at FROM public.live_gifts WHERE p_op IN ('gifts.list','gifts.get') AND (p_id IS NULL OR id=p_id) AND (p_cursor IS NULL OR id>p_cursor) ORDER BY id LIMIT 51)x)
    UNION ALL
    (SELECT id,to_jsonb(x) FROM (SELECT id,status,created_at FROM public.user_reports WHERE p_op='reports.list' AND (p_cursor IS NULL OR id>p_cursor) AND (p_filter IS NULL OR status=p_filter) ORDER BY id LIMIT 51)x)
    UNION ALL

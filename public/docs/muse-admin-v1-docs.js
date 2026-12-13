@@ -1,0 +1,4 @@
+const host=document.getElementById('routes'),filter=document.getElementById('filter');
+fetch('./muse-admin-v1.openapi.json',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(spec=>{
+const entries=Object.entries(spec.paths).flatMap(([path,ops])=>Object.entries(ops).map(([method,op])=>({path,method,op})));
+function render(){host.replaceChildren();const q=filter.value.toLowerCase();for(const {path,method,op} of entries){if(![path,method,op.summary].join(' ').toLowerCase().includes(q))continue;const d=document.createElement('details'),s=document.createElement('summary'),pre=document.createElement('pre');s.textContent=method.toUpperCase()+' '+path+' — '+op.summary;pre.textContent=JSON.stringify(op,null,2);d.append(s,pre);host.append(d);}}filter.addEventListener('input',render);render();}).catch(()=>{host.textContent='Não foi possível carregar a documentação.';});
