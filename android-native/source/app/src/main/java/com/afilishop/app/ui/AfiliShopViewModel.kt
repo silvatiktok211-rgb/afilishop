@@ -181,6 +181,19 @@ class AfiliShopViewModel(
     private val repository: AfiliShopRepository,
     private val autoStart: Boolean = true,
 ) : ViewModel() {
+    // Only retain the current organic clip during a short tab switch.
+    private var returnClip: Triple<String, Long, SocialVideo>? = null
+
+    internal fun saveReturnClip(viewer: String?, clip: SocialVideo?) {
+        returnClip = if (viewer != null && viewer == _uiState.value.user?.id &&
+            clip != null && clip.isActive && clip.promotionCampaignId.isNullOrBlank())
+            Triple(viewer, SystemClock.elapsedRealtime(), clip) else null
+    }
+
+    internal fun recentClip(viewer: String?): SocialVideo? = returnClip?.takeIf {
+        it.first == viewer && SystemClock.elapsedRealtime() - it.second in 0L..30_000L
+    }?.third
+
     private val siteSyncMutex = Mutex()
     private val homeRefreshPolicy = RefreshPolicy(60_000L, SystemClock::elapsedRealtime)
     private val accountRefreshPolicy = RefreshPolicy(45_000L, SystemClock::elapsedRealtime)
@@ -3708,6 +3721,7 @@ class AfiliShopViewModel(
     }
 
     fun signOut() {
+        returnClip = null
         pendingVideoIndex = null
         engagementWorker?.cancel()
         pendingEngagement.clear()
