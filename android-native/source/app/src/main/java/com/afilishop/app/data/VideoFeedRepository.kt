@@ -57,6 +57,7 @@ data class VideoTopicSearchResult(
     val videos: List<SocialVideo> = emptyList(),
     val creators: List<VideoTopicCreator> = emptyList(),
     val semantic: Boolean = false,
+    @kotlinx.serialization.Transient val recentCandidates: List<SocialVideo> = emptyList(),
 )
 
 /** The Lovable API embeds a profile without its required Android id. */
@@ -347,6 +348,7 @@ class VideoFeedRepository(context: Context) {
                 else searchVisibleVideos(viewer, mapOf("id" to "in.(${ids.joinToString(",")})"), 30, thematicOnly = true)
             VideoTopicSearchResult(videos = videos)
         }
+        var recentCandidates = emptyList<SocialVideo>()
         var combined = VideoTopicSearchResult()
         var successes = 0
         var received = 0
@@ -410,6 +412,7 @@ class VideoFeedRepository(context: Context) {
                     matchRecentVideoSearch(normalized, recent)
                 }
                 if (searchSession.currentViewerId() != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
+                if (matches.isEmpty()) recentCandidates = recent.take(20)
                 if (matches.isNotEmpty()) {
                     combined = mergeTopicSearch(combined, VideoTopicSearchResult(videos = matches))
                     onPartial(combined)
@@ -437,11 +440,11 @@ class VideoFeedRepository(context: Context) {
             attachSearchProfiles(viewer, combined, requestedProfiles)
         } ?: combined
         if (searchSession.currentViewerId() != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
-        hydrated
+        if (hydrated.videos.isEmpty()) hydrated.copy(recentCandidates = recentCandidates) else hydrated
     }
 
     /** Enrich an already loaded lexical result without repeating its database lookups. */
-    internal suspend fun discoverySuggestions(query: String, viewer: String): List<SocialVideo> {
+    internal suspend fun discoverySuggestions(query: String, viewer: String, recent: List<SocialVideo>): List<SocialVideo> {
         if (searchSession.currentViewerId() != viewer) return emptyList()
         val words = videoTopicTerms(normalizedSearchText(query))
         val filters = words.sortedByDescending { it.length }.take(3).flatMap {
@@ -453,12 +456,19 @@ class VideoFeedRepository(context: Context) {
             val partial = if (words.size > 1 && filters.isNotEmpty())
                 searchVisibleVideos(viewer, mapOf("or" to "(${filters.joinToString(",")})"), 30)
             else emptyList()
-            partial.ifEmpty { searchVisibleVideos(viewer, emptyMap(), 12) }
-        }.orEmpty()
+            partial.ifEmpty { recent.ifEmpty { searchVisibleVideos(viewer, emptyMap(), 12) } }
+        } ?: recent
         if (searchSession.currentViewerId() != viewer) return emptyList()
         val visible = rows.filter { it.isActive }.distinctBy { it.id }.take(20)
         val enriched = withTimeoutOrNull(1200L) { attachViewerWarnings(visible) } ?: visible
-        return if (searchSession.currentViewerId() == viewer) enriched else emptyList()
+        if (searchSession.currentViewerId() != viewer) return emptyList()
+        // Unsolicited suggestions should not promote flagged material.
+        return enriched.filterNot { hasReducedRecommendationReach(it.viewerWarningCodes) }
+            .distinctBy { it.id }.sortedByDescending { video ->
+                val fields = normalizedSearchText(listOf(video.caption.orEmpty(), video.productTitle.orEmpty(),
+                    video.aiTopics.joinToString(" ")).joinToString(" "))
+                words.count { fields.contains(it) }
+            }
     }
 
     suspend fun searchSemanticTopics(query: String): VideoTopicSearchResult {
