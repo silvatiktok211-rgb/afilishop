@@ -128,7 +128,7 @@ internal fun matchRecentVideoSearch(query: String, videos: List<SocialVideo>): L
     if (words.isEmpty()) return emptyList()
     return videos.asSequence().filter { it.isActive }.mapNotNull { video ->
         val tokens = normalizedSearchText(listOf(video.caption.orEmpty(), video.productTitle.orEmpty(),
-            video.aiTopics.joinToString(" "), video.profile?.displayName.orEmpty()).joinToString(" ")).split(" ").filter { it.isNotBlank() }
+            video.aiTopics.joinToString(" "), video.profile?.displayName.orEmpty(), video.profile?.username.orEmpty()).joinToString(" ")).split(" ").filter { it.isNotBlank() }
         if (!words.all { word -> tokens.any { nearVideoSearchPrefix(word, it) } }) null
         else video to words.count { word -> tokens.any { it.startsWith(word) } }
     }.sortedByDescending { it.second }.map { it.first }.distinctBy { it.id }.take(30).toList()
@@ -304,7 +304,7 @@ class VideoFeedRepository(context: Context) {
         // Names never wait for a model or video query. Show creators immediately.
         launch {
             val names = try {
-                Result.success(withTimeoutOrNull(3_000) { searchNamedCreators(viewer, terms) }
+                Result.success(withTimeoutOrNull(3_000) { searchNamedCreators(viewer, terms, normalized.startsWith("@")) }
                     ?: throw VideoSearchFailure(VideoSearchFailureKind.SERVER))
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { Result.failure(failure) }
@@ -506,9 +506,30 @@ class VideoFeedRepository(context: Context) {
             .distinct().take(30)
     }
 
-    private suspend fun searchNamedCreators(viewer: String, terms: List<String>): List<VideoTopicCreator> {
+    @Volatile private var handlesSupported = true
+
+    private suspend fun searchNamedCreators(viewer: String, terms: List<String>, preferHandle: Boolean): List<VideoTopicCreator> {
+        // Older profiles_public views expose only display_name. Never query private profiles.
+        suspend fun handles(): List<VideoTopicCreator> = try {
+            withTimeoutOrNull(750L) { creatorMatches(viewer, terms, true) }.orEmpty()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            if ((failure as? VideoSearchFailure)?.kind == VideoSearchFailureKind.SESSION) throw failure
+            emptyList()
+        }
+        if (preferHandle && handlesSupported) {
+            val handleMatches = handles()
+            if (handleMatches.isNotEmpty()) return handleMatches
+        }
+        val names = creatorMatches(viewer, terms, false)
+        if (names.isNotEmpty() || preferHandle || !handlesSupported) return names
+        return handles()
+    }
+
+    private suspend fun creatorMatches(viewer: String, terms: List<String>, byHandle: Boolean): List<VideoTopicCreator> {
+        val column = if (byHandle) "username" else "display_name"
         val conditions = terms.take(4).joinToString(",") { term ->
-            "or(" + videoSearchVariants(term).take(8).joinToString(",") { "display_name.ilike.*$it*" } + ")"
+            "or(" + videoSearchVariants(term).take(8).joinToString(",") { "$column.ilike.*$it*" } + ")"
         }
         val response = searchRequest(viewer) { token ->
             client.get("$supabaseUrl/rest/v1/profiles_public") {
@@ -518,6 +539,10 @@ class VideoFeedRepository(context: Context) {
                 url.parameters.append("and", "($conditions)")
                 url.parameters.append("limit", "12")
             }
+        }
+        if (byHandle && response.status.value == 400) {
+            handlesSupported = false
+            return emptyList()
         }
         if (response.status.value !in 200..299) throw VideoSearchFailure(VideoSearchFailureKind.SERVER)
         return response.body<List<VideoTopicCreator>>()
