@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   catalog:
-    if: github.repository == 'silvatiktok211-rgb/afilishop' && github.ref == 'refs/heads/main' && github.event.before == 'ec25f532db745d21638dde9dd76c7398abcaa215'
+    if: github.repository == 'silvatiktok211-rgb/afilishop' && github.ref == 'refs/heads/main' && github.event.before == '50ba92d18c818e08f4d61eb13a236de33104ae03'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts
-            public/gifts/cervo-celestial/v4
+            public/gifts/cervo-celestial/v5
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
