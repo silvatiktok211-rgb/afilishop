@@ -421,13 +421,26 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                 }
             }
             if (status != null && !state.ended) Text(status.orEmpty(), Modifier.padding(vertical = 4.dp), color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val bannerAtTop = giftCinematicActive && !compact
+            val senderBanner: @Composable () -> Unit = {
+                if (displayEffect && effect != null && !effect.welcome) {
+                    LiveGiftSenderBanner(effect.copy(
+                        imageUrl = effect.giftId?.let { packageIcons[it] } ?: effect.imageUrl,
+                        giftName = effect.giftId?.let { packageConfigs[it]?.name } ?: effect.giftName,
+                    )) { controller.effectFinished(effect.id) }
+                }
+            }
+            if (bannerAtTop) {
+                Spacer(Modifier.height(8.dp))
+                senderBanner()
+            }
             // Only the scrollable chat gives up height to the keyboard. Photos keep their diameter.
             Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
-                if (displayEffect && effect != null && !effect.welcome) LiveGiftSenderBanner(effect.copy(imageUrl = effect.giftId?.let { packageIcons[it] } ?: effect.imageUrl, giftName = effect.giftId?.let { packageConfigs[it]?.name } ?: effect.giftName)) { controller.effectFinished(effect.id) }
+                if (!bannerAtTop) senderBanner()
                 LiveEntranceBanner(state.entranceNotices.firstOrNull(), !giftCinematicActive && !compact && showEntrances && !state.ended, controller::entranceFinished)
                 state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (!state.ended) LazyColumn(
-                    Modifier.fillMaxWidth(if (compact) 1f else .76f)
+                    Modifier.fillMaxWidth(when { compact -> 1f; giftCinematicActive -> .68f; else -> .76f })
                         .weight(1f, fill = false).heightIn(min = minOf(32.dp, chatHeight), max = chatHeight)
                         .liveChatTopFade(chatFade, fadeLiveChat),
                     state = chatScroll, reverseLayout = true,
