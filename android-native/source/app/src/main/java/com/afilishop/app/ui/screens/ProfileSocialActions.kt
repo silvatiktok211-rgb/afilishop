@@ -1,5 +1,9 @@
 package com.afilishop.app.ui.screens
 
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -59,6 +63,7 @@ internal fun ProfileSocialActions(
     profileUserId: String?,
     isOwn: Boolean,
     onProfile: (String) -> Unit,
+    visitorButtons: @Composable RowScope.() -> Unit = {},
 ) {
     val appState by viewModel.uiState.collectAsStateWithLifecycle()
     val viewerId = appState.user?.id ?: return
@@ -138,8 +143,17 @@ internal fun ProfileSocialActions(
                     }
                 }
             } else {
+                visitorButtons()
+                val shape = RoundedCornerShape(11.dp)
+                val heart = Modifier.width(66.dp).height(48.dp)
+                    .background(Color.White.copy(alpha = .06f), shape)
+                    .border(1.dp, Color.White.copy(alpha = .31f), shape)
+                if (social == null) Box(heart, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.FavoriteBorder, "Curtidas", tint = SocialOrange)
+                }
                 social?.let { value ->
-                    TextButton(enabled = !busy && !loadingSocial && (value.canLike || value.likedByMe), onClick = {
+                    TextButton(modifier = heart, shape = shape, contentPadding = PaddingValues(0.dp),
+                        enabled = !busy && !loadingSocial && (value.canLike || value.likedByMe), onClick = {
                         if (!sameViewer()) return@TextButton
                         val previous = value
                         val desired = !value.likedByMe
@@ -161,9 +175,9 @@ internal fun ProfileSocialActions(
                     }) {
                         Icon(if (value.likedByMe) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                             if (value.likedByMe) "Descurtir perfil" else "Curtir perfil",
-                            Modifier.size(19.dp), tint = if (value.canLike || value.likedByMe) SocialOrange else Color.Gray)
-                        Text("${if (value.likedByMe) "Perfil curtido" else "Curtir perfil"} · ${value.likesCount}",
-                            Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Modifier.size(19.dp), tint = SocialOrange)
+                        Text(value.likesCount.toString(), color = Color.White,
+                            modifier = Modifier.padding(start = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

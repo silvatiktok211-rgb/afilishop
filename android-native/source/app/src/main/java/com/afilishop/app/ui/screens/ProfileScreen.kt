@@ -1,5 +1,13 @@
 package com.afilishop.app.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.outlined.PersonAddAlt
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.ui.unit.sp
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -70,9 +78,7 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
@@ -257,7 +263,7 @@ fun ProfileScreen(
     val profile = if (isOwn) {
         state.profile ?: state.socialProfile
     } else {
-        state.socialProfile
+        state.socialProfile?.takeIf { it.id == profileUserId }
     }
     var showAvatarViewer by rememberSaveable(profileUserId) { mutableStateOf(false) }
     val viewableAvatar = profile?.takeIf { it.id == profileUserId }?.avatarUrl?.takeIf { it.isNotBlank() }
@@ -368,10 +374,16 @@ fun ProfileScreen(
     }
 
     val shownName = profile?.displayName?.takeIf { it.isNotBlank() }
-        ?: state.user?.email?.substringBefore('@')
+        ?: state.user?.email?.takeIf { isOwn }?.substringBefore('@')
         ?: "Criador AfiliShop"
     val handle = profile?.username?.takeIf { it.isNotBlank() } ?: usernameFrom(shownName)
-    val profileVideos = state.profileVideos
+    val profileVideos = remember(state.profileVideos, isOwn, profileUserId) {
+        if (isOwn) state.profileVideos else {
+            val videos = state.profileVideos.filter { it.userId == null || it.userId == profileUserId }
+            val featured = videos.indexOfFirst { it.isFeatured }
+            if (featured <= 0) videos else videos.toMutableList().apply { add(0, removeAt(featured)) }
+        }
+    }
     val profileProducts = state.profileProducts
     val totalLikes = profileVideos.sumOf { it.likesCount ?: 0 }
     val tier = if (isOwn) state.effectiveTier else 0
@@ -508,13 +520,14 @@ fun ProfileScreen(
                                 .padding(
                                     start = profileHorizontalPadding,
                                     end = profileHorizontalPadding,
-                                    top = if (hasCoverHeader) coverHeight - 28.dp else coverHeight + 8.dp,
+                                    top = when { !hasCoverHeader -> coverHeight + 8.dp; isOwn -> coverHeight - 28.dp; else -> coverHeight - avatarSize * .64f },
                                     bottom = 8.dp,
                                 ),
-                            horizontalAlignment = Alignment.Start,
+                            horizontalAlignment = if (isOwn) Alignment.Start else Alignment.CenterHorizontally,
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (isOwn) Arrangement.Start else Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(contentAlignment = Alignment.BottomEnd) {
@@ -556,7 +569,7 @@ fun ProfileScreen(
                                     }
                                 }
 
-                                if (!stackMetrics) {
+                                if (isOwn && !stackMetrics) {
                                     ProfileMetrics(
                                         following = profile?.followingCount ?: 0,
                                         followers = profile?.followersCount ?: 0,
@@ -567,7 +580,7 @@ fun ProfileScreen(
                                     )
                                 }
                             }
-                            if (stackMetrics) {
+                            if (isOwn && stackMetrics) {
                                 ProfileMetrics(
                                     following = profile?.followingCount ?: 0,
                                     followers = profile?.followersCount ?: 0,
@@ -578,17 +591,18 @@ fun ProfileScreen(
                                 )
                             }
 
-                            Spacer(Modifier.height(if (compactPhone) 11.dp else 13.dp))
+                            Spacer(Modifier.height(if (!isOwn) 4.dp else if (compactPhone) 11.dp else 13.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (isOwn) Arrangement.Start else Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     shownName,
                                     modifier = Modifier.weight(1f, fill = false),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = if (isOwn) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleLarge.copy(fontSize = if (compactPhone) 18.sp else 20.sp, fontWeight = FontWeight.Bold),
+                                    fontWeight = if (isOwn) FontWeight.SemiBold else FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -637,11 +651,24 @@ fun ProfileScreen(
                                 }
                             }
 
+                            if (!isOwn) {
+                                Text("@" + handle.trimStart('@'), color = Color.White.copy(alpha = .67f),
+                                    fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                ProfileMetrics(
+                                    following = profile?.followingCount ?: 0,
+                                    followers = profile?.followersCount ?: 0,
+                                    likes = totalLikes,
+                                    onFollowing = { socialList = false },
+                                    onFollowers = { socialList = true },
+                                    modifier = Modifier.fillMaxWidth(if (compactPhone) 1f else .91f),
+                                )
+                            }
+
                             if (!profile?.bio.isNullOrBlank() || isOwn) {
                                 Text(
                                     profile?.bio?.takeIf { it.isNotBlank() }
                                         ?: "Adicione uma bio para contar quem você é.",
-                                    textAlign = TextAlign.Start,
+                                    textAlign = if (isOwn) TextAlign.Start else TextAlign.Center,
                                     color = if (profile?.bio.isNullOrBlank()) {
                                         Color(0xFF858585)
                                     } else {
@@ -649,7 +676,7 @@ fun ProfileScreen(
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 9.dp),
+                                        .padding(top = if (isOwn) 9.dp else 2.dp),
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
@@ -681,45 +708,21 @@ fun ProfileScreen(
 
                                 }
                             } else if (state.user != null && publicUserId != null) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 13.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
+                                Spacer(Modifier.height(9.dp))
+                                ProfileSocialActions(viewModel, profileUserId, false, onProfile) {
                                     if (!state.isFollowingPublicProfile) {
-                                        Button(
-                                            onClick = { viewModel.toggleFollow(publicUserId) },
-                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
-                                            contentPadding = PaddingValues(horizontal = 10.dp),
-                                        ) {
-                                            Text("Seguir", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                        VisitorAction("Seguir", Icons.Outlined.PersonAddAlt, Modifier.weight(1.08f),
+                                            primary = true, compact = compactPhone || stackMetrics) {
+                                            viewModel.toggleFollow(publicUserId)
                                         }
                                     }
-                                    OutlinedButton(
-                                        onClick = ::sendProfileMessage,
-                                        enabled = !startingConversation,
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, Color(0xFF2D3036)),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            contentColor = Color.White,
-                                            containerColor = Color(0xA6191C21),
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 10.dp),
-                                    ) {
-                                        Text(
-                                            if (startingConversation) "Abrindo…" else "Enviar mensagem",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                                    VisitorAction(if (startingConversation) "Abrindo…" else "Mensagem",
+                                        Icons.Outlined.ChatBubbleOutline, Modifier.weight(1f),
+                                        compact = compactPhone || stackMetrics, enabled = !startingConversation,
+                                        onClick = ::sendProfileMessage)
                                 }
                             }
-
-                            ProfileSocialActions(viewModel, profileUserId, isOwn, onProfile)
+                            if (isOwn) ProfileSocialActions(viewModel, profileUserId, true, onProfile)
 
                             if (isOwn && editing) {
                                 PremiumProfileEditor(
@@ -741,7 +744,7 @@ fun ProfileScreen(
                                 )
                             }
 
-                            Box(
+                            if (isOwn) Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 14.dp)
@@ -761,13 +764,15 @@ fun ProfileScreen(
                         ProfileTabButton(
                             selected = selectedTab == ProfileTab.VIDEOS,
                             label = "Vídeos",
-                            icon = Icons.Default.GridView,
+                            visitor = !isOwn,
+                            icon = Icons.Outlined.GridView,
                             modifier = Modifier.weight(1f),
                             onClick = { selectedTab = ProfileTab.VIDEOS },
                         )
                         ProfileTabButton(
                             selected = selectedTab == ProfileTab.REPOSTS,
                             label = "Republicados",
+                            visitor = !isOwn,
                             icon = Icons.Default.Repeat,
                             modifier = Modifier.weight(1f),
                             onClick = { selectedTab = ProfileTab.REPOSTS },
@@ -775,7 +780,8 @@ fun ProfileScreen(
                         ProfileTabButton(
                             selected = selectedTab == ProfileTab.PRODUCTS,
                             label = "Produtos",
-                            icon = Icons.Default.ShoppingBag,
+                            visitor = !isOwn,
+                            icon = Icons.Outlined.ShoppingBag,
                             modifier = Modifier.weight(1f),
                             onClick = { selectedTab = ProfileTab.PRODUCTS },
                         )
@@ -805,7 +811,7 @@ fun ProfileScreen(
                             )
                         }
                         else -> items(reposts, key = { "repost-${it.id}" }, span = { GridItemSpan(2) }) { video ->
-                            ProfileVideoCard(video) { video.userId?.let { onVideo(it, video.id) } }
+                            ProfileVideoCard(video, visitor = !isOwn) { video.userId?.let { onVideo(it, video.id) } }
                         }
                     }
                 } else if (state.isProfileLoading && selectedContentIsEmpty) {
@@ -837,15 +843,24 @@ fun ProfileScreen(
                             )
                         }
                     } else {
+                        val withMosaic = !isOwn && profileVideos.size >= 3
+                        if (withMosaic) {
+                            item(key = "visitor-mosaic-$profileUserId", span = { GridItemSpan(maxLineSpan) }) {
+                                VisitorMosaic(profileVideos) { video ->
+                                    profileUserId?.let { onVideo(it, video.id) }
+                                }
+                            }
+                        }
                         items(
-                            items = profileVideos,
+                            items = if (withMosaic) profileVideos.drop(3) else profileVideos,
                             key = { "video-${it.id}" },
                             span = { GridItemSpan(2) },
                         ) { video ->
-                            ProfileVideoCard(video) {
+                            ProfileVideoCard(video, visitor = !isOwn, pinned = !isOwn && !withMosaic && video.isFeatured) {
                                 profileUserId?.let { onVideo(it, video.id) }
                             }
                         }
+
                     }
                 } else if (profileProducts.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -1057,15 +1072,17 @@ private fun ProfileHeaderActions(
             ProfileCoverAction(Icons.Default.ArrowBack, "Voltar", onBack)
         }
         Spacer(Modifier.weight(1f))
+        if (!isOwn) ProfileCoverAction(Icons.Outlined.Share, "Compartilhar perfil", onShare)
         Box {
-            ProfileMenuTrigger { onMenuExpanded(true) }
+            if (isOwn) ProfileMenuTrigger { onMenuExpanded(true) }
+            else ProfileCoverAction(Icons.Default.MoreVert, "Opções do perfil") { onMenuExpanded(true) }
             if (menuExpanded) PremiumDialog(dark = true, onDismiss = { onMenuExpanded(false) }) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Meu perfil",
+                        if (isOwn) "Meu perfil" else "Perfil",
                         modifier = Modifier.weight(1f),
                         color = Color.White,
                         style = MaterialTheme.typography.headlineSmall,
@@ -1086,7 +1103,7 @@ private fun ProfileHeaderActions(
 
                 ProfileMenuSectionHeader("PERFIL")
 
-                ProfileMenuItem(
+                if (isOwn) ProfileMenuItem(
                     icon = Icons.Default.Edit,
                     title = "Editar perfil",
                     highlighted = true,
@@ -1097,7 +1114,7 @@ private fun ProfileHeaderActions(
                     title = "Compartilhar perfil",
                     onClick = { closeAnd(onShare) },
                 )
-                ProfileMenuItem(
+                if (isOwn) ProfileMenuItem(
                     icon = Icons.Default.Image,
                     title = "Alterar capa",
                     subtitle = "Imagem, GIF ou vídeo",
@@ -1303,7 +1320,8 @@ private fun ProfileCoverAction(
     // A 48 dp touch target around the smaller visible circle.
     IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+            Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .39f))
+                .border(1.dp, Color.White.copy(alpha = .19f), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, description, tint = Color.White, modifier = Modifier.size(22.dp))
@@ -1314,6 +1332,7 @@ private fun ProfileCoverAction(
 @Composable
 private fun ProfileTabButton(
     selected: Boolean,
+    visitor: Boolean,
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier,
@@ -1325,7 +1344,13 @@ private fun ProfileTabButton(
             .padding(top = 9.dp, bottom = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (visitor) {
+            Icon(icon, null, Modifier.size(22.dp), tint = if (selected) ProfileOrange else Color(0xFFC7C5C9))
+            Text(label, modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                color = if (selected) Color.White else Color(0xFFC7C5C9),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 icon,
                 null,
@@ -1352,24 +1377,79 @@ private fun ProfileTabButton(
 }
 
 @Composable
-private fun ProfileVideoCard(video: SocialVideo, onClick: () -> Unit) {
+private fun VisitorAction(
+    label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier,
+    primary: Boolean = false, compact: Boolean, enabled: Boolean = true, onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(11.dp)
+    val surface = if (primary) Brush.horizontalGradient(listOf(Color(0xFFFF6400), Color(0xFFFF5100)))
+        else Brush.horizontalGradient(listOf(Color(0x442E252C), Color(0x55393236)))
+    Row(modifier.heightIn(min = 48.dp).clip(shape).background(surface)
+        .border(1.dp, Color.White.copy(alpha = if (primary) .10f else .31f), shape)
+        .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 3.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(if (compact) 18.dp else 21.dp), tint = Color.White)
+        Spacer(Modifier.width(if (compact) 4.dp else 7.dp))
+        Text(label, Modifier.weight(1f, fill = false), color = Color.White,
+            fontSize = if (compact) 12.sp else 14.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun VisitorMosaic(videos: List<SocialVideo>, onOpen: (SocialVideo) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).aspectRatio(1.61f),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        ProfileVideoCard(videos[0], modifier = Modifier.weight(1.72f).fillMaxHeight(),
+            pinned = videos[0].isFeatured, visitor = true) { onOpen(videos[0]) }
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (index in 1..2) {
+                val video = videos[index]
+                ProfileVideoCard(video, modifier = Modifier.weight(1f).fillMaxWidth(), visitor = true) { onOpen(video) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileVideoCard(
+    video: SocialVideo,
+    modifier: Modifier = Modifier.fillMaxWidth().aspectRatio(4f / 5f),
+    pinned: Boolean = false,
+    visitor: Boolean = false,
+    onClick: () -> Unit,
+) {
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().aspectRatio(4f / 5f),
-        shape = RoundedCornerShape(2.dp),
+        modifier = modifier,
+        shape = RoundedCornerShape(if (visitor) 9.dp else 2.dp),
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             AsyncImage(
-                model = video.thumbnailUrl ?: video.videoUrl,
+                model = video.thumbnailUrl ?: video.coverUrl ?: video.videoUrl,
                 contentDescription = video.caption ?: "Vídeo",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
+            if (pinned) Row(
+                Modifier.align(Alignment.TopStart).padding(7.dp).background(Color.Black.copy(alpha = .68f), CircleShape)
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.PushPin, null, Modifier.size(13.dp), tint = Color.White)
+                Text(" Fixado", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            if (visitor && (!video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank() || video.product != null)) {
+                Icon(Icons.Outlined.ShoppingBag, "Produto vinculado",
+                    Modifier.align(Alignment.TopEnd).padding(6.dp)
+                        .background(Color.Black.copy(alpha = .56f), RoundedCornerShape(8.dp)).padding(5.dp).size(15.dp),
+                    tint = Color.White)
+            }
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.52f))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .68f))))
                     .padding(horizontal = 7.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
