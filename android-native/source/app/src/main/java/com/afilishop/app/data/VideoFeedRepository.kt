@@ -127,7 +127,7 @@ internal fun matchRecentVideoSearch(query: String, videos: List<SocialVideo>): L
     if (words.isEmpty()) return emptyList()
     return videos.asSequence().filter { it.isActive }.mapNotNull { video ->
         val tokens = normalizedSearchText(listOf(video.caption.orEmpty(), video.productTitle.orEmpty(),
-            video.aiTopics.joinToString(" ")).joinToString(" ")).split(" ").filter { it.isNotBlank() }
+            video.aiTopics.joinToString(" "), video.profile?.displayName.orEmpty()).joinToString(" ")).split(" ").filter { it.isNotBlank() }
         if (!words.all { word -> tokens.any { nearVideoSearchPrefix(word, it) } }) null
         else video to words.count { word -> tokens.any { it.startsWith(word) } }
     }.sortedByDescending { it.second }.map { it.first }.distinctBy { it.id }.take(30).toList()
@@ -383,7 +383,22 @@ class VideoFeedRepository(context: Context) {
         if (combined.videos.isEmpty()) {
             val recent = try {
                 withTimeoutOrNull(1_800) {
-                    searchVisibleVideos(viewer, emptyMap(), 120)
+                    // Match across fields even when a clip is older than the recent window.
+                    val mixed = if (terms.size in 2..4) withTimeoutOrNull(850L) {
+                        val conditions = terms.joinToString(",") { term ->
+                            val options = videoSearchVariants(term).take(3).flatMap {
+                                listOf("description.ilike.*$it*", "product_title.ilike.*$it*", "ai_topics.cs.{$it}")
+                            }
+                            "or(${options.joinToString(",")})"
+                        }
+                        try {
+                            searchVisibleVideos(viewer, mapOf("and" to "($conditions)"), 30, thematicOnly = true)
+                        } catch (failure: VideoSearchFailure) {
+                            if (failure.kind == VideoSearchFailureKind.SESSION) throw failure
+                            emptyList()
+                        }
+                    } else null
+                    mixed.orEmpty().ifEmpty { searchVisibleVideos(viewer, emptyMap(), 120) }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: VideoSearchFailure) {
@@ -391,7 +406,10 @@ class VideoFeedRepository(context: Context) {
                 null
             } catch (_: Exception) { null }
             if (recent != null) {
-                val matches = matchRecentVideoSearch(normalized, recent)
+                val matches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    matchRecentVideoSearch(normalized, recent)
+                }
+                if (searchSession.currentViewerId() != viewer) throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
                 if (matches.isNotEmpty()) {
                     combined = mergeTopicSearch(combined, VideoTopicSearchResult(videos = matches))
                     onPartial(combined)
@@ -423,6 +441,26 @@ class VideoFeedRepository(context: Context) {
     }
 
     /** Enrich an already loaded lexical result without repeating its database lookups. */
+    internal suspend fun discoverySuggestions(query: String, viewer: String): List<SocialVideo> {
+        if (searchSession.currentViewerId() != viewer) return emptyList()
+        val words = videoTopicTerms(normalizedSearchText(query))
+        val filters = words.sortedByDescending { it.length }.take(3).flatMap {
+            videoSearchVariants(it).take(3).flatMap { term ->
+                listOf("description.ilike.*$term*", "product_title.ilike.*$term*")
+            }
+        }
+        val rows = withTimeoutOrNull(2500L) {
+            val partial = if (words.size > 1 && filters.isNotEmpty())
+                searchVisibleVideos(viewer, mapOf("or" to "(${filters.joinToString(",")})"), 30)
+            else emptyList()
+            partial.ifEmpty { searchVisibleVideos(viewer, emptyMap(), 12) }
+        }.orEmpty()
+        if (searchSession.currentViewerId() != viewer) return emptyList()
+        val visible = rows.filter { it.isActive }.distinctBy { it.id }.take(20)
+        val enriched = withTimeoutOrNull(1200L) { attachViewerWarnings(visible) } ?: visible
+        return if (searchSession.currentViewerId() == viewer) enriched else emptyList()
+    }
+
     suspend fun searchSemanticTopics(query: String): VideoTopicSearchResult {
         val viewer = searchSession.currentViewerId() ?: throw VideoSearchFailure(VideoSearchFailureKind.SESSION)
         val normalized = query.trim().take(120)
