@@ -233,7 +233,7 @@ export const deleteGift = createServerFn({ method: "POST" })
 export const sendGift = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) =>
-    z.object({ liveId: z.string().uuid(), giftId: z.string().uuid(), quantity: z.number().int().min(1).max(99).default(1) }).parse(input),
+    z.object({ liveId: z.string().uuid(), giftId: z.string().uuid(), requestId: z.string().uuid().optional(), expectedPrice: z.number().int().nonnegative().optional(), quantity: z.number().int().min(1).max(99).default(1) }).parse(input),
   )
   .handler(async ({ context, data }) => {
     if (!(await hasVerifiedAdultAccess(context.supabase,context.userId))) throw new Error("Este recurso exige 18 anos ou mais.");
@@ -243,6 +243,8 @@ export const sendGift = createServerFn({ method: "POST" })
       _live_id: data.liveId,
       _gift_id: data.giftId,
       _quantity: data.quantity,
+      _request_id: data.requestId ?? null,
+      _expected_price: data.expectedPrice ?? null,
     });
 
     if (error) throw new Error("Não foi possível enviar o presente.");
@@ -251,6 +253,8 @@ export const sendGift = createServerFn({ method: "POST" })
         throw new Error(`Pontos insuficientes (necessário ${result.required}, você tem ${result.balance}).`);
       }
       if (result?.error === "live_not_active") throw new Error("Live não está mais no ar");
+      if (result?.error === "gift_price_changed") throw new Error("Preço atualizado. Abra o catálogo novamente.");
+      if (result?.error === "gift_not_joined") throw new Error("Entre novamente na live.");
       if (result?.error === "gift_unavailable") throw new Error("Presente indisponível");
       throw new Error("Não foi possível enviar o presente.");
     }

@@ -136,19 +136,34 @@ export const Route = createFileRoute("/api/mobile/lives")({
             return Response.json({ ok: true });
           }
 
+          const keyHeader = request.headers.get("Idempotency-Key");
+          const priceHeader = request.headers.get("X-Gift-Price");
+          if ((keyHeader !== null && !z.string().uuid().safeParse(keyHeader).success) ||
+              (priceHeader !== null && (!/^\d{1,10}$/.test(priceHeader) || Number(priceHeader) > 2147483647))) {
+            return Response.json({ ok: false, error: "invalid_request" }, { status: 400 });
+          }
           const { data: result, error } = await (supabaseAdmin as any).rpc("send_live_gift_guarded", {
             _user_id: userId,
             _live_id: payload.liveId,
             _gift_id: payload.giftId,
             _quantity: payload.quantity,
+            _request_id: keyHeader,
+            _expected_price: priceHeader === null ? null : Number(priceHeader),
           });
-          if (error) throw error;
+          if (error) {
+            console.error("live.gift.rpc", { code: error.code, requestId: keyHeader });
+            const reason = ["PGRST202", "42883"].includes(error.code) ? "gift_service_unavailable" : "gift_processing_failed";
+            return Response.json({ ok: false, error: reason }, { status: 503 });
+          }
           if (!result?.ok) {
             const status = result?.error === "insufficient_points" ? 400 : result?.error === "live_not_active" ? 404 : 400;
             return Response.json({ ok: false, error: result?.error || "gift_failed" }, { status });
           }
-          return Response.json({ ok: true });
+          return Response.json({ ok: true, sendId: result.sendId, replayed: result.replayed });
         } catch {
+          if (payload.action === "send-gift") {
+            return Response.json({ ok: false, error: "gift_processing_failed" }, { status: 503 });
+          }
           return Response.json({ ok: false, error: "live_action_failed" }, { status: 400 });
         }
       },

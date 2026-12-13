@@ -346,14 +346,23 @@ export function AgoraLive({
     setCamOn(!camOn);
   }, [camOn]);
 
+  const giftBusy = useRef(false);
+  const giftRetry = useRef(new Map<string, string>());
   const handleSend = useCallback(async (g: Gift) => {
+    if (giftBusy.current) return;
+    const key = [liveId, g.id, g.cost_points].join(":");
+    const requestId = giftRetry.current.get(key) ?? crypto.randomUUID();
+    giftRetry.current.set(key, requestId);
+    giftBusy.current = true;
     setSending(g.id);
     try {
-      await fnSendGift({ data: { liveId, giftId: g.id, quantity: 1 } });
+      await fnSendGift({ data: { liveId, giftId: g.id, quantity: 1, requestId, expectedPrice: g.cost_points } });
+      giftRetry.current.delete(key);
       setGiftSheetOpen(false);
     } catch (e: any) {
       toast.error(e?.message || "Não foi possível enviar");
     } finally {
+      giftBusy.current = false;
       setSending(null);
     }
   }, [fnSendGift, liveId]);
