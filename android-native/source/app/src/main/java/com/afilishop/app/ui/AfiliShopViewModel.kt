@@ -462,9 +462,26 @@ class AfiliShopViewModel(
         returnedState: String?,
         onSuccess: () -> Unit,
     ) {
+        completeGoogleLogin(onSuccess) {
+            repository.restoreGoogleSession(accessToken, refreshToken, returnedState)
+        }
+    }
+
+    fun acceptGoogleCredential(token: String, nonce: String) {
+        // AuthScreen observes the user transition and handles navigation once.
+        completeGoogleLogin({}) { repository.exchangeGoogleIdToken(token, nonce) }
+    }
+
+    private fun completeGoogleLogin(onSuccess: () -> Unit, exchange: suspend () -> AuthSession?) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, authMessage = null) }
-            val session = repository.restoreGoogleSession(accessToken, refreshToken, returnedState)
+            val session = try {
+                exchange()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
             if (session?.user != null) {
                 _uiState.update {
                     it.copy(

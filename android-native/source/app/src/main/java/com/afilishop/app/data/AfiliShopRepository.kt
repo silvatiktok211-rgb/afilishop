@@ -613,6 +613,26 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         }
     }
 
+    suspend fun exchangeGoogleIdToken(idToken: String, nonce: String): AuthSession? {
+        if (!configured || idToken.isBlank() || nonce.isBlank()) return null
+        val response = client.post("$supabaseUrl/auth/v1/token?grant_type=id_token") {
+            header("apikey", anonKey)
+            header("Content-Type", "application/json")
+            setBody(JsonObject(mapOf(
+                "provider" to JsonPrimitive("google"),
+                "id_token" to JsonPrimitive(idToken),
+                "nonce" to JsonPrimitive(nonce),
+            )))
+        }
+        if (response.status.value !in 200..299) return null
+        val verified = response.body<AuthSession>()
+        if (verified.user == null || verified.accessToken.isBlank() || verified.refreshToken.isNullOrBlank()) return null
+        oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).apply()
+        sessionStore.write(verified)
+        session = verified
+        return verified
+    }
+
     suspend fun restoreGoogleSession(
         accessToken: String,
         refreshToken: String?,

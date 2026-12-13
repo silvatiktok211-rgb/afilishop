@@ -1,6 +1,16 @@
 package com.afilishop.app.ui.screens
 
 import android.content.Intent
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.afilishop.app.BuildConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -275,7 +285,51 @@ fun AuthScreen(
         if (primaryPressed && !state.isLoading) 0.98f else 1f,
         spring(dampingRatio = 0.85f, stiffness = 520f), label = "auth-primary-press",
     )
-    val primaryEnabled = !state.isLoading && email.contains("@") &&
+    val pickerScope = rememberCoroutineScope()
+    var choosing by remember { mutableStateOf(false) }
+    var offerBrowser by rememberSaveable { mutableStateOf(false) }
+    val startGoogle: () -> Unit = {
+        if (!choosing && !state.isLoading) {
+            choosing = true
+            offerBrowser = false
+            viewModel.clearMessage()
+            oauthLaunchError = null
+            pickerScope.launch {
+                try {
+                    check(BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotEmpty())
+                    val nonce = android.util.Base64.encodeToString(
+                        java.security.SecureRandom().generateSeed(32),
+                        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+                    )
+                    val challenge = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(nonce.toByteArray(Charsets.UTF_8))
+                        .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+                    val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+                        .setNonce(challenge).build()
+                    val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+                    val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                        .filterIsInstance<android.app.Activity>().first()
+                    val credential = CredentialManager.create(activity).getCredential(activity, request).credential
+                    check(credential is CustomCredential &&
+                        credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
+                    val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                    offerBrowser = true
+                    viewModel.acceptGoogleCredential(token, nonce)
+                } catch (_: GetCredentialCancellationException) {
+                    // Closing the system picker must never open the browser automatically.
+                    offerBrowser = true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    offerBrowser = true
+                    oauthLaunchError = "Não foi possível abrir o seletor do Google. Tente novamente ou use o navegador."
+                } finally {
+                    choosing = false
+                }
+            }
+        }
+    }
+    val primaryEnabled = !choosing && !state.isLoading && email.contains("@") &&
         (mode == AuthMode.RECOVER || password.length >= 6) &&
         (mode != AuthMode.SIGN_UP || (name.trim().length >= 2 && authBirthDateIso(birthDate) != null))
     val submit: () -> Unit = {
@@ -291,7 +345,7 @@ fun AuthScreen(
             }
         }
     }
-    val startGoogle: () -> Unit = {
+    val openBrowser: () -> Unit = {
         viewModel.clearMessage()
         oauthLaunchError = null
         val oauthUrl = viewModel.googleOAuthUrl()
@@ -335,7 +389,7 @@ fun AuthScreen(
         viewModel.clearMessage()
     }
     if (!formOpen) {
-        LoginLanding(padding, state.isLoading, authFeedback, startGoogle, onTerms) { target ->
+        LoginLanding(padding, state.isLoading || choosing, authFeedback, startGoogle, onTerms, if (offerBrowser) openBrowser else null) { target ->
             mode = target
             viewModel.clearMessage()
             oauthLaunchError = null
@@ -379,7 +433,7 @@ fun AuthScreen(
                                 onClick = startGoogle,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
                                     .graphicsLayer { scaleX = googleScale; scaleY = googleScale },
-                                enabled = !state.isLoading,
+                                enabled = !choosing && !state.isLoading,
                                 interactionSource = googleInteraction,
                                 shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(
@@ -392,6 +446,9 @@ fun AuthScreen(
                                 Spacer(Modifier.size(12.dp))
                                 Text("Continuar com Google", fontSize = 15.sp,
                                     fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium)
+                            }
+                            if (offerBrowser && !state.isLoading && !choosing) {
+                                BrowserLoginOption(openBrowser)
                             }
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -587,6 +644,7 @@ private fun LoginLanding(
     feedback: String?,
     google: () -> Unit,
     terms: () -> Unit,
+    browser: (() -> Unit)?,
     open: (AuthMode) -> Unit,
 ) {
     val context = LocalContext.current
@@ -622,6 +680,7 @@ private fun LoginLanding(
                         Icon(Icons.Outlined.Email, null, tint = Color(0xFF682CC1), modifier = Modifier.size(25.dp))
                     }
                 }
+                if (!busy && browser != null) BrowserLoginOption(browser)
                 if (busy) CircularProgressIndicator(Modifier.padding(top = 10.dp).size(22.dp),
                     color = Color.White, strokeWidth = 2.dp)
                 if (!feedback.isNullOrBlank()) Text(feedback, color = Color.White,
@@ -642,6 +701,13 @@ private fun LoginLanding(
                 Spacer(Modifier.weight(.45f).heightIn(min = 14.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun BrowserLoginOption(open: () -> Unit) {
+    TextButton(onClick = open) {
+        Text("Usar Google pelo navegador", color = Color.White)
     }
 }
 
