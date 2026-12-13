@@ -445,6 +445,7 @@ fun VideoSearchScreen(
         }
     }
 
+    var suggesting by remember(accountId, activeQuery, requestVersion) { mutableStateOf(false) }
     var suggestions by remember(accountId, activeQuery, requestVersion) {
         mutableStateOf<List<SocialVideo>>(emptyList())
     }
@@ -472,9 +473,11 @@ fun VideoSearchScreen(
             result?.videos?.isNotEmpty() != false || !related?.videos.isNullOrEmpty() ||
             suggestions.isNotEmpty()) return@LaunchedEffect
         try {
-            suggestions = repository.discoverySuggestions(activeQuery, accountId)
+            suggesting = true
+            suggestions = repository.discoverySuggestions(activeQuery, accountId, result?.recentCandidates.orEmpty())
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { /* Keep the normal empty state. */ }
+        finally { suggesting = false }
     }
     val showSuggestions = !editing && selectedTab != 2 && error == null &&
         result?.videos?.isEmpty() == true && related?.videos.isNullOrEmpty() && suggestions.isNotEmpty()
@@ -491,7 +494,7 @@ fun VideoSearchScreen(
         }
     }
     // Switching tabs uses the same verified response; no additional request.
-    val principalVideos = remember(currentResult, activeQuery, selectedTab) {
+    val principalVideos = remember(currentResult, activeQuery, selectedTab, showSuggestions) {
         if (selectedTab != 0) return@remember emptyList<SocialVideo>()
         val words = normalizedSearchText(activeQuery).split(" ").filter { it.length >= 2 }
         val names = currentResult?.creators.orEmpty().associate { it.id to it.displayName.orEmpty() }
@@ -505,6 +508,7 @@ fun VideoSearchScreen(
             }
         }
         val candidates = currentResult?.videos.orEmpty()
+        if (showSuggestions) return@remember candidates
         val scores = candidates.associate { it.id to relevance(it) }
         candidates.sortedWith(compareByDescending<SocialVideo> { scores.getValue(it.id) }
             .thenByDescending { it.likesCount ?: 0 }.thenByDescending { it.viewsCount })
@@ -669,7 +673,7 @@ fun VideoSearchScreen(
                 if (selectedTab == 2) it.creators.isNotEmpty() else it.videos.isNotEmpty() || it.creators.isNotEmpty()
             } == true
             when {
-                (loading || resultQuery != activeQuery || !lexicalDone) && !hasTabResults ->
+                (loading || resultQuery != activeQuery || !lexicalDone || (selectedTab != 2 && (suggesting || enriching))) && !hasTabResults ->
                     VideoSearchSkeleton(creatorsOnly = selectedTab == 2)
                 error != null && !hasTabResults -> SearchEmptyPanel(
                     query = activeQuery,
@@ -2267,6 +2271,9 @@ private fun VideoFeedItem(
                 translationX = mediaZoom.x
                 translationY = mediaZoom.y
             },
+            // A parked ExoPlayer must not retain the previous Activity via PlayerView.
+            onReset = null,
+            onRelease = { it.player = null },
             update = {
                 it.player = player
                 it.useController = false
