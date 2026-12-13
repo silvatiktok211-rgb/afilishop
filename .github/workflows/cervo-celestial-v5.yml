@@ -1,0 +1,92 @@
+name: Cervo Celestial v5
+on:
+  push:
+    branches: [main]
+    paths: ['public/gifts/cervo-celestial/v5/config.json', '.github/workflows/cervo-celestial-v5.yml']
+permissions:
+  contents: read
+concurrency:
+  group: afilishop-gift-publication
+  cancel-in-progress: false
+jobs:
+  catalog:
+    if: github.repository == 'silvatiktok211-rgb/afilishop' && github.ref == 'refs/heads/main' && github.event.before == 'ec25f532db745d21638dde9dd76c7398abcaa215'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GIFT_SLUG: cervo-celestial
+      GIFT_VERSION: '5'
+      GIFT_ACTIVATE: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            public/gifts/cervo-celestial/v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verificar pacote e publicador
+        run: |
+          echo '9d00e9f07309a6951c06ca68a155204f5399d2d5b14f9d16a4295a3e9ee42ae5  scripts/publish-live-gift.mjs' | sha256sum -c -
+          echo '7d314125550de989623573b0c02c1298962bd8a6bffc464f489d208485f3ccf9  public/gifts/cervo-celestial/v5/config.json' | sha256sum -c -
+          if ! command -v ffprobe; then sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; fi
+          GIFT_VALIDATE_ONLY=true node scripts/publish-live-gift.mjs
+      - name: Posicionar e verificar Cervo Celestial
+        env:
+          AFILISHOP_GIFTS_DEPLOY_TOKEN: ${{ secrets.AFILISHOP_GIFTS_DEPLOY_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process'
+          import { readFileSync } from 'node:fs'
+          import { createHash } from 'node:crypto'
+          import assert from 'node:assert/strict'
+          const slug = process.env.GIFT_SLUG
+          const dir = 'public/gifts/'+slug+'/v5/'
+          const m = JSON.parse(readFileSync(dir+'config.json'))
+          const deerId = '31b9be22-bae2-457c-b9c7-11d082206888'
+          const prefix = 'https://mdfmqslxlpwjczleyfjn.supabase.co/storage/v1/object/public/gift-catalog/gifts/'+slug+'/v5/'
+          async function call(route,method='GET',body) {
+            const r=await fetch('https://afilishop.lovable.app/api/public/gifts/v1/'+route,{
+              headers:{Authorization:'Bearer '+process.env.AFILISHOP_GIFTS_DEPLOY_TOKEN,...(body instanceof FormData?{}:{'Content-Type':'application/json'})},
+              method,body:body instanceof FormData?body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(90000)})
+            if(route==='assets' && r.status===409)return; if(!r.ok) throw Error(method+' '+route+' HTTP '+r.status)
+            const data=await r.json()
+            assert(data.ok)
+            return data
+          }
+          const {gifts}=await call('catalog')
+          const deer=gifts.find(g=>g.id===deerId && g.isActive)
+          assert(deer, 'Cervo inativo ou ausente')
+          const old=prefix.replace('/v5/','/v4/')
+          assert(m.id===deerId && deer.name===m.name && deer.costPoints===0 && deer.manifestUrl===old+'config.json','Check old manifest origin')
+          const path='gifts/'+deerId
+          for(const file of [...Object.keys(m.sha256),'config.json']){
+            const b=readFileSync(dir+file)
+            const form=new FormData()
+            form.set('file',new Blob([b]),file)
+            form.set('slug',slug)
+            form.set('version','5')
+            form.set('sha256',createHash('sha256').update(b).digest('hex'))
+            await call('assets','POST',form)
+            const res=await fetch(prefix+file,{redirect:'error',signal:AbortSignal.timeout(30000)})
+            assert(res.ok && Buffer.from(await res.arrayBuffer()).equals(b))
+            console.log('Verified',file)
+          }
+          const get=async()=> (await call('catalog')).gifts.find(g=>g.id===deerId)
+          assert.deepEqual(await get(),deer)
+          async function switchTo(version,url){
+            await call(path,'PATCH',{slug,version,manifestUrl:url+'config.json',iconUrl:url+'icon.png',animationUrl:url+'gift.mp4'})
+            const r=await call(path+'/activate','POST')
+            assert(r.gift.isActive && r.verified.length===3)
+          }
+          try{await switchTo(5,prefix)}catch(e){
+            const state=await get()
+            if(!state.isActive && state.manifestUrl===prefix+'config.json')await switchTo(4,old)
+            throw e
+          }
+          const after=await get()
+          assert(after.isActive && after.manifestUrl===prefix+'config.json' && after.iconUrl===prefix+'icon.png' && after.sortOrder===deer.sortOrder && after.costPoints===0)
+          console.log('Active v5',after.name,after.sortOrder,after.costPoints)
+          NODE

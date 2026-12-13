@@ -1,0 +1,21 @@
+{
+  "id": "31b9be22-bae2-457c-b9c7-11d082206888",
+  "name": "Cervo Celestial",
+  "priceCoins": 0,
+  "durationMs": 9000,
+  "type": "grande",
+  "canvas": {
+    "width": 960,
+    "height": 1280
+  },
+  "area": "inferior",
+  "hasAudio": true,
+  "version": 5,
+  "animation": "gift.mp4",
+  "lite": "gift_lite.mp4",
+  "sha256": {
+    "gift.mp4": "bbe710f6ddb85e9f6e452e99dd1082a704d4a033cb1ae2997b8737705d410ff4",
+    "gift_lite.mp4": "850aaf4ae42b3250986c5f62536656b646bd761884d29e0a8e95239df83ff472",
+    "icon.png": "80050d66500c2bdac5e8e4ffc0eb6f05e5113df82aa69df0024813d264162efe"
+  }
+}
