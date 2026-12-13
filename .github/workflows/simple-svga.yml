@@ -1,0 +1,96 @@
+name: SVGA AfiliShop
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/simple-svga.yml']
+permissions:
+  contents: read
+concurrency: afilishop-gift-publication
+jobs:
+  publish:
+    if: github.event.before == '7f678890ae83caeec2078ce1edf69e0e938e509e'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: gift-assets
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          echo 'b8ba0de7c21453ad401a3bccff7dce70aaf3625316b0c1c4aaf16355f845c60d  gift-assets/simple.zip' | sha256sum -c -
+          unzip -q gift-assets/simple.zip -d "$RUNNER_TEMP"
+      - name: Publish SVGA
+        env:
+          AFILISHOP_GIFTS_DEPLOY_TOKEN: ${{ secrets.AFILISHOP_GIFTS_DEPLOY_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process'
+          import { readFileSync } from 'node:fs'
+          import { createHash } from 'node:crypto'
+          import assert from 'node:assert/strict'
+          async function call(route,method='GET',body) {
+            const r=await fetch('https://afilishop.lovable.app/api/public/gifts/v1/'+route,{
+              headers:{Authorization:'Bearer '+process.env.AFILISHOP_GIFTS_DEPLOY_TOKEN,...(body instanceof FormData?{}:{'Content-Type':'application/json'})},
+              method,body:body instanceof FormData?body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(90000)})
+            if(route==='assets' && r.status===409)return; if(!r.ok) throw Error(method+' '+route+' HTTP '+r.status)
+            const data=await r.json()
+            assert(data.ok)
+            return data
+          }
+
+          import {readdirSync} from 'node:fs'
+          const root=process.env.RUNNER_TEMP+'/bundle/'
+          const items=readdirSync(root).filter(x=>x!=='README.txt').map(slug=>({slug,...JSON.parse(readFileSync(root+slug+'/config.json'))})).sort((a,b)=>a.priceCoins-b.priceCoins)
+          const {gifts}=await call('catalog')
+          assert(items.length===8)
+          const ring=items.find(m=>m.slug==='gold-flame-vip-ring')
+          const car=items.find(m=>m.slug==='flaming-supercar-arrival')
+          const rootUrl='https://mdfmqslxlpwjczleyfjn.supabase.co/storage/v1/object/public/gift-catalog/gifts/'
+          for(const m of items){
+            const old=gifts.find(g=>g.id===m.id)
+            const slug=m.slug
+            const base=rootUrl+slug+'/'
+            assert(old && old.costPoints===m.priceCoins && old.manifestUrl===base+'v1/config.json')
+            if(m===ring||m===car){
+              if(old.isActive)await call('gifts/'+m.id+'/deactivate','POST')
+              console.log('Verified removed',slug)
+              continue
+            }
+            assert(old.isActive)
+            const url=base+'v2/'
+            const {slug:unused,...config}=m
+            config.version=2
+            config.area='centro'
+            for(const file of ['icon.png','gift.svga','config.json']){
+              const b=file==='config.json'?Buffer.from(JSON.stringify(config)):readFileSync(root+slug+'/'+file)
+              const hash=createHash('sha256').update(b).digest('hex')
+              if(file!=='config.json')assert(hash===m.sha256[file])
+              const f=new FormData()
+              f.set('file',new Blob([b]),file)
+              f.set('sha256',hash)
+              f.set('version','2')
+              f.set('slug',slug)
+              await call('assets','POST',f)
+              const res=await fetch(url+file,{redirect:'error',signal:AbortSignal.timeout(30000)})
+              assert(res.ok && Buffer.from(await res.arrayBuffer()).equals(b),file)
+            }
+            async function update(v){
+              const p=base+'v'+v+'/'
+              await call('gifts/'+m.id,'PATCH',{slug,version:v,manifestUrl:p+'config.json',animationUrl:p+'gift.svga',iconUrl:p+'icon.png'})
+              const a=await call('gifts/'+m.id+'/activate','POST')
+              assert(a.gift.isActive && a.verified.length===2)
+            }
+            try{await update(2)}catch(e){await update(1);throw e}
+            console.log('Verified centered',slug)
+          }
+          const list=(await call('catalog')).gifts
+          for(const m of items){
+            const row=list.find(g=>g.id===m.id)
+            if(m===ring||m===car)assert(!row.isActive)
+            else assert(row.isActive && row.costPoints===m.priceCoins && row.manifestUrl.endsWith('/v2/config.json'))
+          }
+          console.log('Verified all eight')
+          NODE
