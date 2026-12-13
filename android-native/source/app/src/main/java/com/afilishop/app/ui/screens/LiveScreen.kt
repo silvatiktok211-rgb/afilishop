@@ -1,5 +1,12 @@
 package com.afilishop.app.ui.screens
 
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -159,26 +166,44 @@ private fun Modifier.liveChatTopFade(height: Dp, enabled: Boolean): Modifier {
 @Composable
 private fun LiveCompactChatRow(event: LiveChatEvent, host: Boolean, own: Boolean, onRetry: () -> Unit) {
     val normal = event.kind == LiveEventKind.CHAT
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        LiveProfileAvatar(event.userId, event.person?.avatarUrl, event.person?.displayName, 24.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(event.person?.displayName ?: if (own) "Você" else "Participante",
-                    Modifier.weight(1f, fill = false),
-                    color = Color.White.copy(alpha = .72f), fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (host) Text("CRIADOR", fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                    color = Color(0xFFFFB16A),
-                    modifier = Modifier.background(Color.Black.copy(alpha = .4f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+    val accent = when {
+        !normal -> Color(0xFFFFD18F)
+        host -> Color(0xFFFFB1DD)
+        else -> Color(0xFF91EBFF)
+    }
+    val name = event.person?.displayName?.takeIf { it.isNotBlank() }
+        ?: if (own) "Você" else "Participante"
+    val line = remember(name, event.text, accent, host) {
+        buildAnnotatedString {
+            appendInlineContent("badge", "★")
+            withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold)) {
+                append(" ")
+                append(name)
+                append(": ")
             }
-            Text(event.text, color = if (normal) Color.White.copy(alpha = if (event.pending) .6f else 1f) else Color(0xFFFFC586),
-                fontSize = 13.sp, lineHeight = 17.sp,
-                style = MaterialTheme.typography.bodySmall.copy(shadow = androidx.compose.ui.graphics.Shadow(
-                    Color.Black.copy(alpha = .9f), blurRadius = 4f)))
-            if (own && event.pending) Text("Enviando…", color = Color.White.copy(alpha = .55f), fontSize = 10.sp)
-            if (own && event.failed) Text("Não enviado · tentar novamente", color = Color(0xFFFFB4AB), fontSize = 11.sp,
-                modifier = Modifier.clickable(onClick = onRetry).padding(vertical = 4.dp))
+            append(event.text)
         }
+    }
+    val badge = remember(accent, host) {
+        mapOf("badge" to InlineTextContent(
+            Placeholder(21.sp, 13.sp, PlaceholderVerticalAlign.TextCenter)
+        ) {
+            Box(Modifier.fillMaxSize().background(accent.copy(alpha = .72f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(if (host) Icons.Default.Mic else Icons.Default.Star, null,
+                    Modifier.fillMaxHeight(.85f), tint = Color.White)
+            }
+        })
+    }
+    Column(Modifier.background(Color.Black.copy(alpha = .36f), RoundedCornerShape(14.dp))
+        .padding(horizontal = 8.dp, vertical = 3.dp)) {
+        Text(line, inlineContent = badge,
+            color = if (normal) Color.White.copy(alpha = if (event.pending) .65f else 1f) else accent,
+            fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+            style = TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .55f), blurRadius = 3f)))
+        if (own && event.pending) Text("Enviando…", color = Color.White, fontSize = 11.sp)
+        if (own && event.failed) Text("Não enviado · tentar novamente", color = Color(0xFFFFB4AB), fontSize = 12.sp,
+            modifier = Modifier.clickable(onClick = onRetry).padding(vertical = 4.dp))
     }
 }
 
@@ -296,7 +321,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
             giftCinematicActive && keyboardOpen -> (maxHeight * .20f).coerceAtMost(80.dp)
             giftCinematicActive -> (maxHeight * .11f).coerceAtMost(80.dp)
             keyboardOpen -> (maxHeight * .24f).coerceAtMost(128.dp)
-            else -> (maxHeight * .20f).coerceAtMost(144.dp)
+            else -> (maxHeight * .29f).coerceAtMost(244.dp)
         }
         val chatFade = if (giftCinematicActive) 12.dp else if (keyboardOpen) 38.dp else 24.dp
         val fadeLiveChat by remember(chatScroll) {
@@ -309,7 +334,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
             AgoraLiveView(session.appId, session.token, session.channel, session.uid, isHost, Modifier.fillMaxSize(), mic, camera, cameraSwitch, onStatus = { status = it }, initialFrontCamera = state.broadcastSettings.frontCamera, giftAudioDuck = giftPeak && effectSound)
         }
         if (isHost && !camera) Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Icon(Icons.Default.VideocamOff, "Câmera desligada", tint = Color.White.copy(alpha = .5f), modifier = Modifier.size(60.dp)) }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .85f)))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .25f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .48f)))))
         if (!isHost && !state.ended) Box(Modifier.fillMaxSize().pointerInput(room.id) { detectTapGestures(onDoubleTap = { controller.like(); heart++ }) })
         if (heartProgress.value < 1f) Icon(Icons.Default.Favorite, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.Center).size(80.dp).graphicsLayer { translationY = -240 * heartProgress.value; alpha = 1 - heartProgress.value })
         // Keep the authored gift canvas at its original adaptive viewport size.
@@ -324,41 +349,77 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                 })
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Surface(Modifier.weight(1f), shape = RoundedCornerShape(28.dp), color = Color.Black.copy(alpha = .5f)) {
-                    Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LiveProfileAvatar(room.hostId, room.host?.avatarUrl, room.host?.displayName, 36.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(room.host?.displayName ?: if (isHost) "Você" else "Criador AfiliShop", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (state.ended) "ENCERRADA" else "AO VIVO", color = Color(0xFFFFAE80), fontWeight = FontWeight.Bold, fontSize = 10.sp)
+            val glass = Color.Black.copy(alpha = .38f)
+            val faces = when {
+                maxWidth < 360.dp || LocalDensity.current.fontScale > 1.25f -> 0
+                maxWidth < 400.dp -> 2
+                else -> 3
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.weight(1f)) {
+                    Row(Modifier.widthIn(max = 246.dp).background(glass, CircleShape).padding(3.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        LiveProfileAvatar(room.hostId, room.host?.avatarUrl, room.host?.displayName, 30.dp)
+                        Column(Modifier.weight(1f, fill = false).padding(end = 4.dp)) {
+                            Text(room.host?.displayName ?: if (isHost) "Você" else "Criador AfiliShop",
+                                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                                lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Favorite, "Curtidas", Modifier.size(11.dp), tint = Color(0xFFFF528F))
+                                Text(" ${liveNumber(room.totalLikes + state.pendingLikes)}", color = Color.White,
+                                    fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1)
+                            }
+                        }
+                        if (!isHost && !state.following && !state.ended) {
+                            Box(Modifier.clip(CircleShape).background(Brush.horizontalGradient(
+                                listOf(Color(0xFFE12EC9), Color(0xFF913CF5))))
+                                .clickable(enabled = !state.followingBusy, onClick = controller::follow)
+                                .heightIn(min = 30.dp).padding(horizontal = 9.dp), contentAlignment = Alignment.Center) {
+                                Text(if (state.followingBusy) "…" else "Seguir", color = Color.White,
+                                    fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
                         }
                     }
-                }
-                if (!isHost && !state.following && !state.ended) IconButton(onClick = controller::follow, enabled = !state.followingBusy) { Icon(Icons.Default.PersonAdd, "Seguir criador", tint = Color.White) }
-                if (isHost && !state.ended) IconButton(onClick = { dismissKeyboard(); settings = true }) { Icon(Icons.Default.Tune, "Controles do criador", tint = Color.White) }
-                IconButton(onClick = { leave() }, enabled = !state.busy) { Icon(Icons.Default.Close, if (isHost) "Encerrar live" else "Sair da live", tint = Color.White) }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(onClick = { dismissKeyboard(); audience = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(18.dp), color = Color.Black.copy(alpha = .55f)) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.Visibility, null, Modifier.size(18.dp), tint = Color(0xFFFFAE80))
-                        Text(room.viewerCount?.let { liveNumber(it.coerceAtLeast(0)) } ?: "—", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text("assistindo", color = Color.White.copy(alpha = .8f), fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                        Icon(Icons.Default.ChevronRight, null, Modifier.size(16.dp), tint = Color.White)
+                    }
+                    Row(Modifier.heightIn(min = 44.dp).clickable(onClickLabel = "Ver espectadores") {
+                        dismissKeyboard(); audience = true
+                    }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        state.recentViewers.take(faces).forEach { viewer ->
+                            LiveProfileAvatar(viewer.id, viewer.avatarUrl, viewer.displayName, 23.dp)
+                        }
+                        Row(Modifier.background(glass, CircleShape).padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (faces == 0 || state.recentViewers.isEmpty())
+                                Icon(Icons.Default.Visibility, "Assistindo", Modifier.size(14.dp), tint = Color.White)
+                            Text(" " + (room.viewerCount?.let { liveNumber(it.coerceAtLeast(0)) } ?: "—"),
+                                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                        }
+                    }
+                    IconButton(onClick = { leave() }, enabled = !state.busy, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Default.Close, if (isHost) "Encerrar live" else "Sair da live", tint = Color.White)
                     }
                 }
-                Surface(shape = RoundedCornerShape(16.dp), color = Color.Black.copy(alpha = .5f)) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Favorite, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(" ${liveNumber(room.totalLikes + state.pendingLikes)}", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                if (!compact) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.background(glass, CircleShape).padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).background(if (state.ended) Color.Gray else Color(0xFFFF4277), CircleShape))
+                        Text(if (state.ended) "  ENCERRADA" else "  AO VIVO  $elapsed", color = Color.White,
+                            fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp)
+                    }
+                    Box(Modifier.weight(1f)) {
+                    Text(room.title?.takeIf { it.isNotBlank() } ?: "Live AfiliShop",
+                        Modifier.background(glass, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
+                        color = Color.White, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (isHost && !state.ended) {
+                    IconButton(onClick = { share() }, modifier = Modifier.size(36.dp).background(glass, CircleShape)) {
+                        Icon(Icons.Default.Share, "Compartilhar live", Modifier.size(18.dp), tint = Color.White)
                     }
                 }
-                if (!compact) Text(elapsed, color = Color.White.copy(alpha = .85f), fontSize = 11.sp)
-                if (!isHost && !state.ended && !keyboardOpen) IconButton(onClick = { dismissKeyboard(); settings = true }) {
-                    Icon(Icons.Default.Tune, "Preferências da live", modifier = Modifier.size(20.dp), tint = Color.White)
-                }
             }
-            if (!compact) Text(room.title ?: "Live AfiliShop", Modifier.padding(top = 6.dp), color = Color.White.copy(alpha = .85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (status != null && !state.ended) Text(status.orEmpty(), Modifier.padding(vertical = 4.dp), color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Only the scrollable chat gives up height to the keyboard. Photos keep their diameter.
             Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
@@ -366,11 +427,11 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                 LiveEntranceBanner(state.entranceNotices.firstOrNull(), !giftCinematicActive && !compact && showEntrances && !state.ended, controller::entranceFinished)
                 state.chatError?.let { Text(it, Modifier.clickable { controller.refreshActive() }.padding(vertical = 6.dp), color = Color(0xFFFFD0B8), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (!state.ended) LazyColumn(
-                    Modifier.fillMaxWidth(if (compact) 1f else .86f)
+                    Modifier.fillMaxWidth(if (compact) 1f else .76f)
                         .weight(1f, fill = false).heightIn(min = minOf(32.dp, chatHeight), max = chatHeight)
                         .liveChatTopFade(chatFade, fadeLiveChat),
                     state = chatScroll, reverseLayout = true,
-                    verticalArrangement = Arrangement.spacedBy(if (giftCinematicActive) 2.dp else 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (giftCinematicActive) 2.dp else 3.dp),
                     contentPadding = PaddingValues(vertical = if (giftCinematicActive) 2.dp else 4.dp),
                 ) {
                     items(state.chat.asReversed(), key = { it.id }) { event ->
@@ -397,41 +458,23 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
                 Text("Esta live foi encerrada", style = MaterialTheme.typography.headlineSmall, color = Color.White)
                 AfiliButton(controller::leave, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = !state.busy) { Text("Voltar às lives") }
             } else {
-                if (!isHost) {
-                    CompactLiveComposer(
-                        message = message,
-                        onMessage = { message = it.take(300) },
-                        canSend = message.isNotBlank() && !state.busy && state.chat.count { it.pending } < 3,
-                        enabled = !state.busy,
-                        keyboardOpen = keyboardOpen,
-                        giftBusy = state.sendingGift,
-                        onSend = { send() },
-                        onGift = { openGifts() },
-                        onLike = { controller.like(); heart++ },
-                        onShare = { share() },
-                    )
-                } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(message, { message = it.take(300) }, Modifier.weight(1f), placeholder = { Text("Comentar…", fontSize = 13.sp) }, shape = RoundedCornerShape(24.dp), singleLine = true,
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedContainerColor = Color.Black.copy(alpha = .5f), unfocusedContainerColor = Color.Black.copy(alpha = .5f), unfocusedPlaceholderColor = Color.White.copy(alpha = .65f), focusedPlaceholderColor = Color.White.copy(alpha = .65f)),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }), enabled = !state.busy)
-                    FilledIconButton(onClick = { send() }, enabled = message.isNotBlank() && !state.busy && state.chat.count { it.pending } < 3,
-                        modifier = Modifier.size(42.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFFF7900), contentColor = Color.White)) {
-                        Icon(Icons.Default.Send, "Enviar mensagem", modifier = Modifier.size(20.dp))
-                    }
-                }
+                CompactLiveComposer(
+                    message = message, onMessage = { message = it.take(300) },
+                    canSend = message.isNotBlank() && !state.busy && state.chat.count { it.pending } < 3,
+                    enabled = !state.busy, keyboardOpen = keyboardOpen, giftBusy = state.sendingGift,
+                    onSend = { send() }, onGift = { openGifts() },
+                    onLike = { controller.like(); heart++ }, onShare = { share() },
+                    host = isHost, mic = mic, camera = camera,
+                    onMic = {
+                        if (!mic && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                        else mic = !mic
+                    },
+                    onCamera = { camera = !camera }, onFlip = { cameraSwitch++ },
+                    onMore = { dismissKeyboard(); settings = true },
+                )
                 if (keyboardOpen && message.length >= 250) Text("${message.length}/300", color = Color.White.copy(alpha = .75f),
                     fontSize = 11.sp, modifier = Modifier.align(Alignment.End).padding(top = 2.dp))
-                if (!keyboardOpen && isHost) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    if (isHost) {
-                        IconButton(onClick = { mic = !mic }) { Icon(if (mic) Icons.Default.Mic else Icons.Default.MicOff, if (mic) "Desligar microfone" else "Ligar microfone", tint = if (mic) Color.White else Color(0xFFFFB4AB)) }
-                        IconButton(onClick = { camera = !camera }) { Icon(if (camera) Icons.Default.Videocam else Icons.Default.VideocamOff, if (camera) "Desligar câmera" else "Ligar câmera", tint = Color.White) }
-                        IconButton(onClick = { cameraSwitch++ }, enabled = camera) { Icon(Icons.Default.Cameraswitch, "Alternar câmera", tint = Color.White) }
-                        IconButton(onClick = { share() }) { Icon(Icons.Default.Share, "Compartilhar live", tint = Color.White) }
-                        TextButton(onClick = { confirmEnd = true }, enabled = !state.busy) { Text("Encerrar", color = Color(0xFFFFB4AB)) }
-                    }
-                }
             }
         }
     }
@@ -470,12 +513,12 @@ private fun MiniLiveGiftBox() {
     Canvas(Modifier.size(26.dp).graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }) {
         val u = size.width / 26f
         fun pt(x: Float, y: Float) = Offset(x * u, y * u)
-        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFFFAB24), Color(0xFFF35A10))),
+        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFFF92FF), Color(0xFF923CFF))),
             topLeft = pt(3f, 10f), size = Size(20*u, 14*u), cornerRadius = CornerRadius(2*u))
-        drawRoundRect(Color(0xFFFF8A16), topLeft = pt(1f, 8f), size = Size(24*u, 5*u), cornerRadius = CornerRadius(1.5f*u))
-        drawRect(Color(0xFFFFE2A0), topLeft = pt(11f, 8f), size = Size(4*u, 16*u))
-        drawOval(Color(0xFFFFD581), topLeft = pt(5f, 2f), size = Size(8*u, 7*u), style = Stroke(1.8f*u))
-        drawOval(Color(0xFFFFD581), topLeft = pt(13f, 2f), size = Size(8*u, 7*u), style = Stroke(1.8f*u))
+        drawRoundRect(Color(0xFFC548ED), topLeft = pt(1f, 8f), size = Size(24*u, 5*u), cornerRadius = CornerRadius(1.5f*u))
+        drawRect(Color(0xFFF7E7FF), topLeft = pt(11f, 8f), size = Size(4*u, 16*u))
+        drawOval(Color(0xFFEAC0FF), topLeft = pt(5f, 2f), size = Size(8*u, 7*u), style = Stroke(1.8f*u))
+        drawOval(Color(0xFFEAC0FF), topLeft = pt(13f, 2f), size = Size(8*u, 7*u), style = Stroke(1.8f*u))
         drawCircle(Color(0xFFFFF1BA).copy(alpha = .85f), radius = 1.3f*u, center = pt(24f, 5f))
     }
 }
@@ -485,12 +528,28 @@ private fun CompactLiveComposer(
     message: String, onMessage: (String) -> Unit, canSend: Boolean, enabled: Boolean,
     keyboardOpen: Boolean, giftBusy: Boolean,
     onSend: () -> Unit, onGift: () -> Unit, onLike: () -> Unit, onShare: () -> Unit,
+    host: Boolean, mic: Boolean, camera: Boolean,
+    onMic: () -> Unit, onCamera: () -> Unit, onFlip: () -> Unit, onMore: () -> Unit,
 ) {
-    val actionSize = 48.dp
+    var reactions by remember { mutableStateOf(false) }
+    BackHandler(enabled = reactions) { reactions = false }
+    if (reactions) {
+        Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .55f), CircleShape),
+            horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf("❤️", "😂", "👏", "🔥", "😍", "🙌").forEach { symbol ->
+                Text(symbol, Modifier.clip(CircleShape).clickable {
+                    if (message.length + symbol.length <= 300) onMessage(message + symbol)
+                    reactions = false
+                }.padding(7.dp), fontSize = 19.sp)
+            }
+        }
+    }
+    val actionSize = if (LocalConfiguration.current.screenWidthDp < 360) 40.dp else 48.dp
+    val control = Modifier.size(actionSize).padding(2.dp).background(Color.Black.copy(alpha = .34f), CircleShape)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         BasicTextField(
-            value = message, onValueChange = onMessage, enabled = enabled,
+            value = message, onValueChange = { reactions = false; onMessage(it) }, enabled = enabled,
             modifier = Modifier.weight(1f), singleLine = true,
             textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
             cursorBrush = SolidColor(Color.White),
@@ -500,27 +559,53 @@ private fun CompactLiveComposer(
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(Color.Black.copy(alpha = .42f))
-                    .border(1.dp, Color.White.copy(alpha = .38f), RoundedCornerShape(24.dp))
+                    .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(24.dp))
                     .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        if (message.isEmpty()) Text("Comentar…", color = Color.White.copy(alpha = .72f),
+                        if (message.isEmpty()) Text("Digite aqui…", color = Color.White.copy(alpha = .72f),
                             fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         inner()
                     }
-                    IconButton(onClick = onSend, enabled = canSend, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Default.Send, "Enviar mensagem", Modifier.size(18.dp),
-                            tint = Color.White.copy(alpha = if (canSend) 1f else .45f))
+                    if (message.isNotEmpty()) {
+                        IconButton(onClick = onSend, enabled = canSend, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.Send, "Enviar mensagem", Modifier.size(20.dp),
+                                tint = if (canSend) Color.White else Color.White.copy(alpha = .45f))
+                        }
+                    } else {
+                        IconButton(onClick = { reactions = !reactions }, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.SentimentSatisfied, "Emojis", Modifier.size(23.dp), tint = Color.White)
+                        }
                     }
                 }
             },
         )
         if (!keyboardOpen) {
-            IconButton(onClick = onGift, enabled = !giftBusy, modifier = Modifier.size(actionSize).semantics { contentDescription = "Presentes" }) { MiniLiveGiftBox() }
-            IconButton(onClick = onLike, modifier = Modifier.size(actionSize)) {
-                Icon(Icons.Default.FavoriteBorder, "Curtir live", Modifier.size(25.dp), tint = Color.White)
+            if (host) {
+                IconButton(onClick = onMic, modifier = control) {
+                    Icon(if (mic) Icons.Default.Mic else Icons.Default.MicOff,
+                        if (mic) "Desligar microfone" else "Ligar microfone",
+                        tint = if (mic) Color.White else Color(0xFFFF949B))
+                }
+                IconButton(onClick = onCamera, modifier = control) {
+                    Icon(if (camera) Icons.Default.Videocam else Icons.Default.VideocamOff,
+                        if (camera) "Desligar câmera" else "Ligar câmera",
+                        tint = if (camera) Color.White else Color(0xFFFF949B))
+                }
+                IconButton(onClick = onFlip, enabled = camera, modifier = control) {
+                    Icon(Icons.Default.Cameraswitch, "Alternar câmera", tint = Color.White.copy(alpha = if (camera) 1f else .4f))
+                }
+            } else {
+                IconButton(onClick = onLike, modifier = control) {
+                    Icon(Icons.Default.FavoriteBorder, "Curtir live", tint = Color.White)
+                }
+                IconButton(onClick = onShare, modifier = control) {
+                    Icon(Icons.Default.Share, "Compartilhar live", tint = Color.White)
+                }
+                IconButton(onClick = onGift, enabled = !giftBusy,
+                    modifier = control.semantics { contentDescription = "Presentes" }) { MiniLiveGiftBox() }
             }
-            IconButton(onClick = onShare, modifier = Modifier.size(actionSize)) {
-                Icon(Icons.Default.Share, "Compartilhar live", Modifier.size(24.dp), tint = Color.White)
+            IconButton(onClick = onMore, modifier = control) {
+                Icon(Icons.Default.MoreHoriz, if (host) "Controles do criador" else "Preferências da live", tint = Color.White)
             }
         }
     }
