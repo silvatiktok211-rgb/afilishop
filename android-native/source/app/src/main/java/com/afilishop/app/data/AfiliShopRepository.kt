@@ -1031,18 +1031,25 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         val normalizedQuery = query.trim()
         if (normalizedQuery.isBlank()) return loadHome().products
 
+        val terms = videoTopicTerms(normalizedQuery)
+        val normalized = normalizedSearchText(normalizedQuery)
+        val words = terms.map { normalizedSearchText(it) }.filter { it.isNotEmpty() }
+        suspend fun matches(products: List<Product>) = withContext(Dispatchers.Default) {
+            products.filter { product ->
+                val title = normalizedSearchText(product.title)
+                if (words.isEmpty()) product.title.contains(normalizedQuery, ignoreCase = true)
+                else title.contains(normalized) || words.all { title.contains(it) }
+            }
+        }
         val cached = publicContentCache.readProducts()
         if (cached.hasStoredValue && cached.isFresh) {
-            return cached.value.filter {
-                it.title.contains(normalizedQuery, ignoreCase = true)
-            }
+            val local = matches(cached.value)
+            if (local.isNotEmpty()) return local
         }
 
         if (!configured) {
             val source = if (cached.hasStoredValue) cached.value else bundledContent.products
-            return source.filter {
-                it.title.contains(normalizedQuery, ignoreCase = true)
-            }
+            return matches(source)
         }
 
         return runCatching {
@@ -1054,14 +1061,12 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         }.getOrElse {
             if (it is CancellationException) throw it
             if (cached.hasStoredValue) {
-                cached.value.filter { it.title.contains(normalizedQuery, ignoreCase = true) }
+                matches(cached.value)
             } else {
                 emptyList()
             }
         }.ifEmpty {
-            bundledContent.products.filter {
-                it.title.contains(normalizedQuery, ignoreCase = true)
-            }
+            matches(if (cached.hasStoredValue) cached.value else bundledContent.products)
         }
     }
 
