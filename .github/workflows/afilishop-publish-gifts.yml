@@ -1,0 +1,50 @@
+name: AfiliShop - publicar presente
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: "Pasta do presente (ex. cervo-celestial)"
+        required: true
+        type: string
+      version:
+        description: "Numero da versao (ex. 4)"
+        required: true
+        type: string
+      validate_only:
+        description: "Somente validar arquivos"
+        type: boolean
+        default: true
+      activate:
+        description: "Ativar globalmente depois da verificacao"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: afilishop-gift-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Validar pacote
+        env:
+          GIFT_SLUG: ${{ inputs.slug }}
+          GIFT_VERSION: ${{ inputs.version }}
+          GIFT_VALIDATE_ONLY: 'true'
+        run: node scripts/publish-live-gift.mjs
+      - name: Publicar pacote
+        if: inputs.validate_only == false
+        env:
+          GIFT_SLUG: ${{ inputs.slug }}
+          GIFT_VERSION: ${{ inputs.version }}
+          GIFT_ACTIVATE: ${{ inputs.activate }}
+          AFILISHOP_GIFTS_DEPLOY_TOKEN: ${{ secrets.AFILISHOP_GIFTS_DEPLOY_TOKEN }}
+        run: node scripts/publish-live-gift.mjs

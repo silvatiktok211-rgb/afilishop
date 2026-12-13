@@ -4,15 +4,16 @@ export const GIFT_CATALOG_BUCKET = "gift-catalog";
 export const GIFT_API_BASE_PATH = "/api/public/gifts/v1";
 export const GIFT_RATE_LIMIT_PER_MINUTE = 120;
 export const MAX_GIFT_FILE_BYTES = 25 * 1024 * 1024;
-export const MAX_GIFT_ICON_BYTES = 5 * 1024 * 1024;
-export const MAX_GIFT_MANIFEST_BYTES = 128 * 1024;
+export const MAX_GIFT_ICON_BYTES = 2 * 1024 * 1024;
+export const MAX_GIFT_MANIFEST_BYTES = 32 * 1024;
 
 export const GIFT_FILE_RULES = {
   "gift.mp4": { contentType: "video/mp4", maxBytes: MAX_GIFT_FILE_BYTES },
   "gift_lite.mp4": { contentType: "video/mp4", maxBytes: MAX_GIFT_FILE_BYTES },
-  "gift.webm": { contentType: "video/webm", maxBytes: MAX_GIFT_FILE_BYTES },
   "gift.svga": { contentType: "application/octet-stream", maxBytes: MAX_GIFT_FILE_BYTES },
-  "gift.vap": { contentType: "video/mp4", maxBytes: MAX_GIFT_FILE_BYTES },
+  "gift_lite.svga": { contentType: "application/octet-stream", maxBytes: MAX_GIFT_FILE_BYTES },
+  "gift.vap.mp4": { contentType: "video/mp4", maxBytes: MAX_GIFT_FILE_BYTES },
+  "gift_lite.vap.mp4": { contentType: "video/mp4", maxBytes: MAX_GIFT_FILE_BYTES },
   "icon.png": { contentType: "image/png", maxBytes: MAX_GIFT_ICON_BYTES },
   "config.json": { contentType: "application/json", maxBytes: MAX_GIFT_MANIFEST_BYTES },
 } as const;
@@ -110,6 +111,18 @@ export function validateGiftManifest(input: unknown, expected?: { id?: string; v
   const manifest = giftManifestSchema.parse(input);
   if (expected?.id && manifest.id !== expected.id) throw new Error("manifest_id_mismatch");
   if (expected?.version && manifest.version !== expected.version) throw new Error("manifest_version_mismatch");
+  const primary = ["gift.mp4", "gift.vap.mp4", "gift.svga"];
+  const lite = ["gift_lite.mp4", "gift_lite.vap.mp4", "gift_lite.svga"];
+  if (!primary.includes(manifest.animation) || (manifest.lite && !lite.includes(manifest.lite))) throw new Error("unsupported_manifest_asset");
+  if (manifest.lite && manifest.lite !== manifest.animation.replace("gift.", "gift_lite.")) throw new Error("invalid_lite_format");
+  if (!["pequeno", "medio", "grande", "premium"].includes(manifest.type) || !["inferior", "centro", "tela_inteira"].includes(manifest.area)) throw new Error("invalid_gift_layout");
+  if (manifest.type === "grande" && manifest.area !== "inferior" || manifest.area === "tela_inteira" && manifest.type !== "premium") throw new Error("invalid_gift_layout");
+  if (manifest.durationMs < 300 || manifest.canvas.width > 2160 || manifest.canvas.height > 2160) throw new Error("invalid_gift_dimensions");
+  if (manifest.animation === "gift.mp4" && (manifest.durationMs < 1000 || manifest.area !== "inferior" || !["grande", "premium"].includes(manifest.type) || manifest.canvas.width < 360 || manifest.canvas.height < 360 || manifest.canvas.width > 1920 || manifest.canvas.height > 1920)) throw new Error("invalid_cinematic_layout");
+  const peakStart = manifest.peakStartMs ?? Math.floor(manifest.durationMs / 4);
+  const peakEnd = manifest.peakEndMs ?? Math.floor(manifest.durationMs * 3 / 4);
+  if (peakStart < 0 || peakEnd <= peakStart || peakEnd > manifest.durationMs) throw new Error("invalid_peak");
+  if (Object.keys(manifest.sha256).length !== manifestAssetNames(manifest).length) throw new Error("unexpected_asset_hash");
   for (const fileName of manifestAssetNames(manifest)) {
     if (!isGiftFileName(fileName)) throw new Error("unsupported_manifest_asset");
     if (!manifest.sha256[fileName]) throw new Error("missing_asset_hash");

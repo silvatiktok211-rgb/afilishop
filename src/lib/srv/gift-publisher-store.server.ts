@@ -52,6 +52,7 @@ export interface GiftPublisherStore {
   updateGift(id: string, row: any): Promise<GiftCatalogRow>;
   listOperations(limit: number): Promise<GiftOperationRow[]>;
   uploadAsset(upload: GiftAssetUpload): Promise<string>;
+  assetUrl(path: string): string;
 }
 
 export class GiftStoreError extends Error {
@@ -118,6 +119,9 @@ export function createGiftPublisherStore(admin: SupabaseClient<Database>): GiftP
       return (data || []) as GiftOperationRow[];
     },
 
+    assetUrl(path) {
+      return admin.storage.from(GIFT_CATALOG_BUCKET).getPublicUrl(path).data.publicUrl;
+    },
     async uploadAsset({ path, bytes, contentType }) {
       const { error } = await admin.storage.from(GIFT_CATALOG_BUCKET).upload(path, bytes, {
         contentType,

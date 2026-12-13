@@ -82,7 +82,7 @@ function giftResponse(gift: GiftCatalogRow) {
   };
 }
 
-function validateAnimationUrl(urlValue: string, slug: string, version: number) {
+function validateAnimationUrl(urlValue: string, slug: string, version: number, store: GiftPublisherStore) {
   const url = new URL(urlValue);
   const prefix = expectedGiftUrlPath(slug, version, "").replace(/\/$/, "/");
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || !url.pathname.startsWith(prefix)) {
@@ -92,6 +92,15 @@ function validateAnimationUrl(urlValue: string, slug: string, version: number) {
   if (!isGiftFileName(fileName) || fileName === "icon.png" || fileName === "config.json") {
     throw new GiftStoreError(400, "invalid_animation_url");
   }
+  assertCanonicalAssetUrl(store, urlValue, slug, version, fileName);
+}
+
+function assertCanonicalAssetUrl(store: GiftPublisherStore, value: string, slug: string, version: number, name: string) {
+  const url = assertGiftAssetUrl(value, slug, version, name);
+  // Never fetch caller-selected origins. The URL must match this project's own storage.
+  if (url.href !== new URL(store.assetUrl(giftObjectPath(slug, version, name))).href) {
+    throw new GiftStoreError(400, "asset_origin_mismatch");
+  }
 }
 
 function validateRegistrationUrls(data: {
@@ -100,11 +109,11 @@ function validateRegistrationUrls(data: {
   manifestUrl: string;
   iconUrl: string;
   animationUrl: string;
-}) {
+}, store: GiftPublisherStore) {
   try {
-    assertGiftAssetUrl(data.manifestUrl, data.slug, data.version, "config.json");
-    assertGiftAssetUrl(data.iconUrl, data.slug, data.version, "icon.png");
-    validateAnimationUrl(data.animationUrl, data.slug, data.version);
+    assertCanonicalAssetUrl(store, data.manifestUrl, data.slug, data.version, "config.json");
+    assertCanonicalAssetUrl(store, data.iconUrl, data.slug, data.version, "icon.png");
+    validateAnimationUrl(data.animationUrl, data.slug, data.version, store);
   } catch (error) {
     if (error instanceof GiftStoreError) throw error;
     throw new GiftStoreError(400, safeErrorCode(error, "invalid_asset_url"));
@@ -157,7 +166,7 @@ async function uploadAsset(request: Request, store: GiftPublisherStore, requestI
 
 async function registerGift(request: Request, store: GiftPublisherStore, requestId: string): Promise<RoutedResult> {
   const parsed = giftRegistrationSchema.parse(await readJson(request));
-  validateRegistrationUrls(parsed);
+  validateRegistrationUrls(parsed, store);
   if (await store.getGift(parsed.id)) throw new GiftStoreError(409, "gift_already_exists");
   const gift = await store.insertGift({
     id: parsed.id,
@@ -199,7 +208,7 @@ async function patchGift(id: string, request: Request, store: GiftPublisherStore
       iconUrl: string;
       animationUrl: string;
     };
-    validateRegistrationUrls(assets);
+    validateRegistrationUrls(assets, store);
     slug = assets.slug;
     version = assets.version;
     update.video_url = assets.manifestUrl;
@@ -219,9 +228,27 @@ async function readLimited(response: Response, maxBytes: number) {
   if (!response.ok) throw new GiftStoreError(409, "asset_not_available");
   const declared = Number(response.headers.get("content-length") || 0);
   if (declared > maxBytes) throw new GiftStoreError(409, "asset_too_large");
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength <= 0 || bytes.byteLength > maxBytes) throw new GiftStoreError(409, "invalid_asset_size");
-  return bytes;
+  if (!response.body) throw new GiftStoreError(409, "invalid_asset_size");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new GiftStoreError(409, "asset_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  if (!total) throw new GiftStoreError(409, "invalid_asset_size");
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes.buffer;
 }
 
 async function fetchAsset(fetcher: typeof fetch, url: string, maxBytes: number, accept: string) {
@@ -240,15 +267,15 @@ async function fetchAsset(fetcher: typeof fetch, url: string, maxBytes: number, 
   return readLimited(response, maxBytes);
 }
 
-function giftLocation(gift: GiftCatalogRow) {
+function giftLocation(gift: GiftCatalogRow, store: GiftPublisherStore) {
   if (!gift.video_url || !gift.image_url) throw new GiftStoreError(409, "manifest_or_icon_missing");
   const url = new URL(gift.video_url);
   const match = url.pathname.match(/\/gift-catalog\/gifts\/([a-z0-9-]+)\/v(\d+)\/config\.json$/);
   if (!match?.[1] || !match[2]) throw new GiftStoreError(409, "invalid_catalog_location");
   const slug = match[1];
   const version = Number(match[2]);
-  assertGiftAssetUrl(gift.video_url, slug, version, "config.json");
-  assertGiftAssetUrl(gift.image_url, slug, version, "icon.png");
+  assertCanonicalAssetUrl(store, gift.video_url, slug, version, "config.json");
+  assertCanonicalAssetUrl(store, gift.image_url, slug, version, "icon.png");
   return { slug, version, manifestUrl: gift.video_url };
 }
 
@@ -257,7 +284,7 @@ async function activateGift(id: string, store: GiftPublisherStore, fetcher: type
   if (!gift) throw new GiftStoreError(404, "gift_not_found");
   let location: { slug: string; version: number; manifestUrl: string } | undefined;
   try {
-    location = giftLocation(gift);
+    location = giftLocation(gift, store);
     const manifestBytes = await fetchAsset(fetcher, location.manifestUrl, GIFT_FILE_RULES["config.json"].maxBytes, "application/json");
     let rawManifest: unknown;
     try {
