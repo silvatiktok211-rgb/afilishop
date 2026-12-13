@@ -77,12 +77,11 @@ GRANT EXECUTE ON FUNCTION public.muse_validate_draft(text,jsonb) TO service_role
 -- One transaction per request. Only the trusted server calls this RPC.
 CREATE FUNCTION public.muse_admin_dispatch(p_hash text,p_owner uuid,p_op text,p_scope text,p_id uuid,p_cursor uuid,p_search text,p_filter text,p_body jsonb,p_idem text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
-#variable_conflict use_variable
 DECLARE
  k public.muse_api_keys%ROWTYPE; a public.muse_service_accounts%ROWTYPE; d public.muse_drafts%ROWTYPE;
  pa public.muse_pending_actions%ROWTYPE; old public.muse_idempotency%ROWTYPE;
  actor uuid; scope_needed text; write_op boolean; outp jsonb; prior jsonb; afterp jsonb; obj uuid;
- current_version bigint; new_version bigint; payload jsonb; kind text; rows_json jsonb; next_cursor uuid;
+ current_version bigint; new_version bigint; v_payload jsonb; v_kind text; rows_json jsonb; next_cursor uuid;
  input_record jsonb := jsonb_build_object('id',p_id,'body',p_body); minute_now timestamptz := date_trunc('minute',clock_timestamp());
 BEGIN
  -- Serialize dispatch transactions before acquiring row locks (initial low-throughput staging design).
@@ -164,33 +163,33 @@ BEGIN
   SELECT * INTO d FROM public.muse_drafts WHERE id=p_id AND account_id=actor AND kind='visual';
   IF NOT FOUND THEN outp:=jsonb_build_object('status',404,'error','not_found'); ELSE outp:=jsonb_build_object('ok',true,'preview',d.payload,'revision',d.revision,'rendered',false); END IF;
  ELSIF p_op IN ('visual.create','visual.patch','notification.create','notification.patch') THEN
-  kind:=CASE WHEN p_op LIKE 'visual.%' THEN 'visual' ELSE 'notification' END;
+  v_kind:=CASE WHEN p_op LIKE 'visual.%' THEN 'visual' ELSE 'notification' END;
   IF p_op LIKE '%.patch' THEN
-   SELECT * INTO d FROM public.muse_drafts WHERE id=p_id AND account_id=actor AND muse_drafts.kind=kind FOR UPDATE;
+   SELECT * INTO d FROM public.muse_drafts WHERE id=p_id AND account_id=actor AND muse_drafts.kind=v_kind FOR UPDATE;
    IF NOT FOUND THEN RETURN jsonb_build_object('status',404,'error','not_found'); END IF;
    IF (p_body->>'revision') IS DISTINCT FROM d.revision::text THEN RETURN jsonb_build_object('status',409,'error','revision_conflict'); END IF;
-   prior:=to_jsonb(d); payload:=p_body->'config';
-  ELSE payload:=p_body->'config'; END IF;
-  IF public.muse_validate_draft(kind,payload) IS NOT TRUE THEN RETURN jsonb_build_object('status',400,'error','invalid_draft'); END IF;
-  IF p_op LIKE '%.patch' THEN UPDATE public.muse_drafts SET payload=payload,revision=muse_drafts.revision+1,updated_at=now() WHERE muse_drafts.id=d.id RETURNING * INTO d;
-  ELSE INSERT INTO public.muse_drafts(account_id,kind,payload) VALUES(actor,kind,payload) RETURNING * INTO d; END IF;
+   prior:=to_jsonb(d); v_payload:=p_body->'config';
+  ELSE v_payload:=p_body->'config'; END IF;
+  IF public.muse_validate_draft(v_kind,v_payload) IS NOT TRUE THEN RETURN jsonb_build_object('status',400,'error','invalid_draft'); END IF;
+  IF p_op LIKE '%.patch' THEN UPDATE public.muse_drafts SET payload=v_payload,revision=muse_drafts.revision+1,updated_at=now() WHERE muse_drafts.id=d.id RETURNING * INTO d;
+  ELSE INSERT INTO public.muse_drafts(account_id,kind,payload) VALUES(actor,v_kind,v_payload) RETURNING * INTO d; END IF;
   obj:=d.id; afterp:=to_jsonb(d); outp:=jsonb_build_object('ok',true,'draft',afterp);
  ELSIF p_op IN ('visual.publish','visual.rollback','notifications.send') THEN
   PERFORM pg_advisory_xact_lock(hashtext('muse_visual_publish')::bigint);
   SELECT max(version) INTO current_version FROM public.muse_visual_versions;
   IF p_op='visual.rollback' THEN
    IF coalesce(p_body->>'version','') !~ '^[1-9][0-9]{0,15}$' THEN RETURN jsonb_build_object('status',400,'error','invalid_version'); END IF;
-   SELECT config INTO payload FROM public.muse_visual_versions WHERE version=(p_body->>'version')::bigint;
+   SELECT config INTO v_payload FROM public.muse_visual_versions WHERE version=(p_body->>'version')::bigint;
    IF NOT FOUND THEN RETURN jsonb_build_object('status',404,'error','not_found'); END IF;
   ELSE
    SELECT * INTO d FROM public.muse_drafts WHERE id=p_id AND account_id=actor AND muse_drafts.kind=CASE WHEN p_op='visual.publish' THEN 'visual' ELSE 'notification' END FOR UPDATE;
    IF NOT FOUND THEN RETURN jsonb_build_object('status',404,'error','not_found'); END IF;
    IF (p_body->>'revision') IS DISTINCT FROM d.revision::text THEN RETURN jsonb_build_object('status',409,'error','revision_conflict'); END IF;
    IF EXISTS(SELECT 1 FROM public.muse_pending_actions WHERE draft_id=d.id AND draft_revision=d.revision AND status IN ('pending','executed')) THEN RETURN jsonb_build_object('status',409,'error','already_proposed'); END IF;
-   payload:=d.payload;
+   v_payload:=d.payload;
   END IF;
   INSERT INTO public.muse_pending_actions(account_id,key_id,kind,draft_id,draft_revision,snapshot,base_version)
-   VALUES(actor,k.id,p_op,d.id,d.revision,payload,current_version) RETURNING * INTO pa;
+   VALUES(actor,k.id,p_op,d.id,d.revision,v_payload,current_version) RETURNING * INTO pa;
   obj:=pa.id; afterp:=to_jsonb(pa); outp:=jsonb_build_object('ok',true,'status',202,'action',afterp);
  ELSIF p_op IN ('pending.list','pending.get') THEN
   SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) INTO rows_json FROM (SELECT id,kind,draft_id,draft_revision,snapshot,base_version,status,created_at,expires_at,decided_at,result FROM public.muse_pending_actions WHERE (p_owner IS NOT NULL OR account_id=actor) AND (p_id IS NULL OR id=p_id) AND (p_cursor IS NULL OR id>p_cursor) ORDER BY id LIMIT 51)x;
