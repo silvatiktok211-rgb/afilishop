@@ -1104,6 +1104,7 @@ fun AfiliShopApp(
                     AuthScreen(
                         viewModel = viewModel,
                         padding = padding,
+                        onTerms = { navController.navigate("terms") { launchSingleTop = true } },
                         onDone = {
                             val destination = pendingPrivateRoute ?: "videos"
                             pendingPrivateRoute = null

@@ -1,6 +1,21 @@
 package com.afilishop.app.ui.screens
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.text.font.FontStyle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.browser.auth.AuthTabIntent
@@ -114,6 +129,7 @@ enum class AuthMode { LOGIN, SIGN_UP, RECOVER }
 fun AuthScreen(
     viewModel: AfiliShopViewModel,
     padding: PaddingValues,
+    onTerms: () -> Unit,
     onDone: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,7 +149,7 @@ fun AuthScreen(
 
     val context = LocalContext.current
     val oauthToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
-    var mode by remember { mutableStateOf(AuthMode.LOGIN) }
+    var mode by rememberSaveable { mutableStateOf(AuthMode.LOGIN) }
     var name by remember { mutableStateOf("") }
     var birthDate by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -275,6 +291,59 @@ fun AuthScreen(
             }
         }
     }
+    val startGoogle: () -> Unit = {
+        viewModel.clearMessage()
+        oauthLaunchError = null
+        val oauthUrl = viewModel.googleOAuthUrl()
+        if (oauthUrl.isNullOrBlank()) {
+            oauthLaunchError = "O login Google não está disponível agora."
+        } else {
+            val uri = Uri.parse(oauthUrl)
+            pendingOAuthUri = uri
+            triedCustomSchemeAuthTab = false
+            val opened = runCatching {
+                // O broker Lovable abre o seletor do Google. A ponte
+                // devolve a sessão ao esquema nativo do aplicativo.
+                triedCustomSchemeAuthTab = true
+                AuthTabIntent.Builder()
+                    .build()
+                    .launch(oauthLauncher, uri, "afilishop")
+            }.isSuccess
+            if (!opened) {
+                runCatching {
+                    CustomTabsIntent.Builder()
+                        .setShowTitle(false)
+                        .setUrlBarHidingEnabled(true)
+                        .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                        .setToolbarColor(oauthToolbarColor)
+                        .build()
+                        .launchUrl(context, uri)
+                }.recoverCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                }.onFailure {
+                    oauthLaunchError = "Não foi possível abrir o Google neste aparelho."
+                }
+            }
+        }
+    }
+    var formOpen by rememberSaveable { mutableStateOf(false) }
+    val closeForm = {
+        formOpen = false
+        passwordVisible = false
+        password = ""
+        oauthLaunchError = null
+        viewModel.clearMessage()
+    }
+    if (!formOpen) {
+        LoginLanding(padding, state.isLoading, authFeedback, startGoogle, onTerms) { target ->
+            mode = target
+            viewModel.clearMessage()
+            oauthLaunchError = null
+            formOpen = true
+        }
+        return
+    }
+    BackHandler { closeForm() }
     LaunchedEffect(Unit) { entered = true }
 
     Scaffold(modifier = Modifier.padding(padding), containerColor = Color.Black) { inner ->
@@ -288,6 +357,9 @@ fun AuthScreen(
                         .verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    TextButton(onClick = { closeForm() }, modifier = Modifier.align(Alignment.Start)) {
+                        Text("‹  Voltar", color = Color.White)
+                    }
                     AuthSpaceHero()
                     Column(
                         Modifier.fillMaxWidth().padding(horizontal = 24.dp),
@@ -304,41 +376,7 @@ fun AuthScreen(
                         Spacer(Modifier.height(2.dp))
                         if (mode != AuthMode.RECOVER) {
                             Button(
-                                onClick = {
-                                    viewModel.clearMessage()
-                                    oauthLaunchError = null
-                                    val oauthUrl = viewModel.googleOAuthUrl()
-                                    if (oauthUrl.isNullOrBlank()) {
-                                        oauthLaunchError = "O login Google não está disponível agora."
-                                    } else {
-                                        val uri = Uri.parse(oauthUrl)
-                                        pendingOAuthUri = uri
-                                        triedCustomSchemeAuthTab = false
-                                        val opened = runCatching {
-                                            // O broker Lovable abre o seletor do Google. A ponte
-                                            // devolve a sessão ao esquema nativo do aplicativo.
-                                            triedCustomSchemeAuthTab = true
-                                            AuthTabIntent.Builder()
-                                                .build()
-                                                .launch(oauthLauncher, uri, "afilishop")
-                                        }.isSuccess
-                                        if (!opened) {
-                                            runCatching {
-                                                CustomTabsIntent.Builder()
-                                                    .setShowTitle(false)
-                                                    .setUrlBarHidingEnabled(true)
-                                                    .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
-                                                    .setToolbarColor(oauthToolbarColor)
-                                                    .build()
-                                                    .launchUrl(context, uri)
-                                            }.recoverCatching {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                                            }.onFailure {
-                                                oauthLaunchError = "Não foi possível abrir o Google neste aparelho."
-                                            }
-                                        }
-                                    }
-                                },
+                                onClick = startGoogle,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
                                     .graphicsLayer { scaleX = googleScale; scaleY = googleScale },
                                 enabled = !state.isLoading,
@@ -540,4 +578,137 @@ private fun AuthFormField(
             cursorColor = AuthOrange,
         ),
     )
+}
+
+@Composable
+private fun LoginLanding(
+    padding: PaddingValues,
+    busy: Boolean,
+    feedback: String?,
+    google: () -> Unit,
+    terms: () -> Unit,
+    open: (AuthMode) -> Unit,
+) {
+    val context = LocalContext.current
+    val logo = remember(context) { context.applicationInfo.loadIcon(context.packageManager) }
+    Box(Modifier.fillMaxSize().background(Color(0xFF220C46))) {
+        CreatorWall()
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to Color(0x59482082), .35f to Color(0x7A27074F),
+            .62f to Color(0x9420074F), 1f to Color(0xF018033F)
+        )))
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp),
+            contentAlignment = Alignment.TopCenter) {
+            val height = maxHeight
+            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                .heightIn(min = height), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height((height * .18f).coerceAtMost(180.dp)))
+                AsyncImage(model = logo, contentDescription = null,
+                    modifier = Modifier.size(68.dp).clip(RoundedCornerShape(17.dp)))
+                Spacer(Modifier.height(10.dp))
+                Text("AfiliShop", color = Color.White, fontSize = 27.sp,
+                    fontWeight = FontWeight.Black, letterSpacing = .4.sp)
+                Text("Vídeos, compras e comunidade", color = Color.White,
+                    fontSize = 14.sp, fontStyle = FontStyle.Italic,
+                    fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                Spacer(Modifier.weight(1.7f).heightIn(min = 26.dp))
+                Column(Modifier.widthIn(max = 310.dp).fillMaxWidth(.79f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LoginPill("Entrar com Google", busy, google) {
+                        Icon(painterResource(R.drawable.ic_google_g), null,
+                            tint = Color.Unspecified, modifier = Modifier.size(25.dp))
+                    }
+                    LoginPill("Entrar com e-mail", busy, { open(AuthMode.LOGIN) }) {
+                        Icon(Icons.Outlined.Email, null, tint = Color(0xFF682CC1), modifier = Modifier.size(25.dp))
+                    }
+                }
+                if (busy) CircularProgressIndicator(Modifier.padding(top = 10.dp).size(22.dp),
+                    color = Color.White, strokeWidth = 2.dp)
+                if (!feedback.isNullOrBlank()) Text(feedback, color = Color.White,
+                    fontSize = 13.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 10.dp).background(Color(0xAA1C102D), RoundedCornerShape(12.dp))
+                        .padding(10.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                Spacer(Modifier.height(16.dp))
+                TextButton(enabled = !busy, onClick = { open(AuthMode.SIGN_UP) }) {
+                    Icon(Icons.Outlined.Person, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Criar conta", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+                TextButton(onClick = terms) {
+                    Text("Ao entrar, você concorda com os Termos de Uso e a Política de Privacidade.",
+                        color = Color(0xFFECE6F8), textAlign = TextAlign.Center, fontSize = 12.sp,
+                        lineHeight = 16.sp, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
+                }
+                Spacer(Modifier.weight(.45f).heightIn(min = 14.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoginPill(label: String, busy: Boolean, action: () -> Unit, symbol: @Composable () -> Unit) {
+    androidx.compose.material3.Button(onClick = action, enabled = !busy,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF201D26))) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+            symbol()
+            Text(label, Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+                textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 18.sp)
+        }
+    }
+}
+
+@Composable
+private fun CreatorWall() {
+    val resources = LocalContext.current.resources
+    val sheet by produceState<android.graphics.Bitmap?>(null, resources) {
+        value = withContext(Dispatchers.IO) {
+            android.graphics.BitmapFactory.decodeResource(resources, R.drawable.auth_creators)
+        }
+    }
+    val bitmap = sheet ?: return
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val phase = if (lifecycle.isAtLeast(Lifecycle.State.RESUMED) &&
+        android.animation.ValueAnimator.areAnimatorsEnabled()) {
+        rememberInfiniteTransition(label = "wall").animateFloat(
+            0f, 1f, infiniteRepeatable(tween(36000, easing = LinearEasing)), label = "scroll")
+    } else null
+    Box(Modifier.fillMaxSize().drawWithCache {
+        val cardWidth = maxOf(size.width * .46f, size.height * .195f)
+        val gap = cardWidth * .046f
+        val step = cardWidth * 1.5f + gap
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        val src = android.graphics.Rect()
+        val dst = android.graphics.RectF()
+        val clip = android.graphics.Path()
+        onDrawBehind {
+            val canvas = drawContext.canvas.nativeCanvas
+            val progress = phase?.value ?: 0f
+            val save = canvas.save()
+            canvas.rotate(11f, size.width / 2f, size.height / 2f)
+            for (column in -2..2) {
+                val x = (size.width - cardWidth) / 2f + column * (cardWidth + gap)
+                val col = (column + 4) % 3
+                val drift = if (col == 1) progress else -progress
+                val start = ((drift * 3f + col * .58f) % 3f) * step
+                for (row in -6..11) {
+                    val y = start + row * step
+                    if (y > size.height + size.width * .18f || y + step < -size.width * .18f) continue
+                    val index = (row + 6) % 3
+                    src.set(col * bitmap.width / 3 + 2, index * bitmap.height / 3 + 2,
+                        (col + 1) * bitmap.width / 3 - 2, (index + 1) * bitmap.height / 3 - 2)
+                    dst.set(x, y, x + cardWidth, y + step - gap)
+                    clip.rewind()
+                    clip.addRoundRect(dst, gap, gap, android.graphics.Path.Direction.CW)
+                    val tile = canvas.save()
+                    canvas.clipPath(clip)
+                    canvas.drawBitmap(bitmap, src, dst, paint)
+                    canvas.restoreToCount(tile)
+                }
+            }
+            canvas.restoreToCount(save)
+        }
+    })
 }
