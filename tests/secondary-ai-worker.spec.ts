@@ -80,3 +80,48 @@ test("changed bytes and unapproved redirect cannot reach inference",async()=>{
     assert.equal(reserved,false);
   }
 });
+
+test("real MP4 preserves temporal order, validates owner and routes a brief danger signal to review",async()=>{
+  const mp4=execFileSync("ffmpeg",["-v","error","-f","lavfi","-i","nullsrc=size=160x120:rate=15:duration=3,geq=lum=30+4*N:cb=128:cr=128",
+    "-threads","1","-c:v","mpeg4","-movflags","frag_keyframe+empty_moov","-f","mp4","pipe:1"]);
+  const source={...row,video_url:bridge+owner+"/clip.mp4"};
+  for(const changeOwner of [false,true]){
+    const seen:string[]=[];
+    let reads=0,reserved=0;
+    let finished:any;
+    const worker=createWorker(config,async(input,init)=>{
+      const url=String(input);
+      if(url===source.video_url)return new Response(mp4);
+      if(url.startsWith(db+"/rest/v1/social_videos?")){
+        reads++;
+        return Response.json([changeOwner&&reads>1?{...source,user_id:evidence}:source]);
+      }
+      if(url.endsWith("/claim_secondary_ai_review_job"))return Response.json([{id:video,video_id:video,
+        asset_sha256:assetDigest([mp4]),policy_version:"secondary-v1",evidence_revision:evidence,frame_count:3,lease_id:lease}]);
+      if(url.endsWith("/reserve_secondary_ai_job_frame")){reserved++;return Response.json("reserved");}
+      if(url.includes("api.cloudflare.com/")){
+        seen.push(JSON.parse(String(init?.body)).images[0].base64);
+        const hazard=seen.length===2;
+        return Response.json({success:true,result:{answers:{
+          category:{type:"choice",choice:hazard?"dangerous_activity":"none",confidence:0.9,
+            probabilities:{none:hazard?0.01:0.9,dangerous_activity:hazard?0.9:0.01,sensitive_conflict:0.01,mature_theme:0.01,prohibited:0.01,uncertain:0.06}},
+          exposure:{type:"noul",noul:hazard?0.95:0.01},protection:{type:"noul",noul:0.01},synthetic:{type:"noul",noul:0.01}
+        },usage:{input_tokens:850}}});
+      }
+      if(url.endsWith("/finish_secondary_ai_review_job")){finished=JSON.parse(String(init?.body));return Response.json(true);}
+      throw Error("unexpected_url");
+    });
+    assert.equal(await worker.run(),changeOwner?"retry_before_inference":"candidate");
+    assert.equal(reserved,changeOwner?0:3);
+    assert.equal(seen.length,reserved);
+    if(!changeOwner){
+      const luminance=seen.map(base64=>execFileSync("ffmpeg",["-v","error","-i","pipe:0",
+        "-threads","1","-vf","scale=1:1","-pix_fmt","gray","-f","rawvideo","pipe:1"],
+        {input:Buffer.from(base64,"base64")})[0]);
+      assert.ok(luminance[0]<luminance[1]&&luminance[1]<luminance[2]);
+      assert.deepEqual(finished.p_candidate.labels,["dangerous_activity"]);
+      assert.equal(finished.p_candidate.needsReview,true);
+      assert.equal(finished.p_candidate.suggestTemporaryHide,false);
+    }
+  }
+});
