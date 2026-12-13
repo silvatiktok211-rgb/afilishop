@@ -194,6 +194,45 @@ class AfiliShopViewModel(
         it.first == viewer && SystemClock.elapsedRealtime() - it.second in 0L..30_000L
     }?.third
 
+    // Main-thread ownership transfer. No listener or Activity surface while parked.
+    private var parked: Triple<String, SocialVideo, androidx.media3.exoplayer.ExoPlayer>? = null
+    private var expiry: Job? = null
+    private var disposed = false
+
+    private fun releaseParked() {
+        expiry?.cancel()
+        expiry = null
+        parked?.third?.release()
+        parked = null
+    }
+
+    internal fun parkFeedPlayer(viewer: String?, clip: SocialVideo, player: androidx.media3.exoplayer.ExoPlayer) {
+        releaseParked()
+        if (disposed || viewer == null || viewer != _uiState.value.user?.id ||
+            player.playerError != null || !clip.promotionCampaignId.isNullOrBlank()) {
+            player.release()
+            return
+        }
+        player.pause()
+        player.clearVideoSurface()
+        parked = Triple(viewer, clip, player)
+        expiry = viewModelScope.launch {
+            delay(10_000L)
+            if (parked?.third === player) releaseParked()
+        }
+    }
+
+    internal fun takeFeedPlayer(viewer: String?, clip: SocialVideo): androidx.media3.exoplayer.ExoPlayer? {
+        val saved = parked ?: return null
+        if (saved.first != viewer || saved.second.id != clip.id ||
+            saved.second.videoUrl != clip.videoUrl ||
+            saved.third.playerError != null) return null
+        expiry?.cancel()
+        expiry = null
+        parked = null
+        return saved.third
+    }
+
     private val siteSyncMutex = Mutex()
     private val homeRefreshPolicy = RefreshPolicy(60_000L, SystemClock::elapsedRealtime)
     private val accountRefreshPolicy = RefreshPolicy(45_000L, SystemClock::elapsedRealtime)
@@ -3721,6 +3760,7 @@ class AfiliShopViewModel(
     }
 
     fun signOut() {
+        releaseParked()
         returnClip = null
         pendingVideoIndex = null
         engagementWorker?.cancel()
@@ -3816,6 +3856,8 @@ class AfiliShopViewModel(
     }
 
     override fun onCleared() {
+        disposed = true
+        releaseParked()
         repository.close()
         super.onCleared()
     }
