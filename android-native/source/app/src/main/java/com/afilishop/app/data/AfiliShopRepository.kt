@@ -3444,18 +3444,20 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
 
     override suspend fun liveGiftBalance(userId: String): Int? = loadPoints(userId)?.balance
 
-    private suspend fun liveAction(request: LiveActionRequest): Result<LiveActionResponse> = runCatching {
+    private suspend fun liveAction(request: LiveActionRequest, requestId: String? = null, expectedPrice: Int? = null): Result<LiveActionResponse> = runCatching {
         val active = session ?: restoreSession()
         require(active?.accessToken != null) { "Entre para usar as lives." }
         val response = requestWithSessionRefresh(active.accessToken, { token ->
             client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/lives") {
                 token?.let { bearerAuth(it) }
                 header("Content-Type", "application/json")
+                requestId?.let { header("Idempotency-Key", it) }
+                expectedPrice?.let { header("X-Gift-Price", it.toString()) }
                 setBody(request)
             }
         }, ::refreshAfterUnauthorized)
         val body = runCatching { response.body<LiveActionResponse>() }.getOrNull()
-        if (response.status.value !in 200..299 || body?.ok != true) error(liveActionError(body?.error))
+        if (response.status.value !in 200..299 || body?.ok != true) error(liveActionError(body?.error ?: if (request.action == "send-gift") "gift_unconfirmed" else null))
         body
     }.onFailure { if (it is CancellationException) throw it }
 
@@ -3463,6 +3465,16 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
     override suspend fun joinLive(liveId: String): Result<LiveActionResponse> = liveAction(LiveActionRequest("join", liveId = liveId))
     override suspend fun leaveLive(liveId: String): Result<Boolean> = liveAction(LiveActionRequest("leave", liveId = liveId)).map { true }
     override suspend fun endLive(liveId: String): Result<Boolean> = liveAction(LiveActionRequest("end", liveId = liveId)).map { true }
+    override suspend fun sendLiveGiftOnce(liveId: String, giftId: String, quantity: Int, requestId: String, expectedPrice: Int): Result<String?> =
+        liveAction(LiveActionRequest("send-gift", liveId = liveId, giftId = giftId, quantity = quantity), requestId, expectedPrice)
+            .map { if (it.replayed) null else it.sendId }
+
+    override suspend fun recentLiveGifts(liveId: String, since: String): List<LiveGiftSend> =
+        getTable<LiveGiftSend>("live_gift_sends", mapOf(
+            "select" to "id,live_id,sender_id,gift_id,quantity", "live_id" to "eq.$liveId",
+            "created_at" to "gte.$since", "order" to "created_at.desc", "limit" to "24"
+        )).reversed()
+
     override suspend fun sendLiveGift(liveId: String, giftId: String, quantity: Int): Result<Boolean> = liveAction(LiveActionRequest("send-gift", liveId = liveId, giftId = giftId, quantity = quantity)).map { true }
 
     override suspend fun liveRoom(liveId: String): LiveRoom? = getTable<LiveRoom>("lives", mapOf("select" to "*", "id" to "eq.$liveId", "limit" to "1")).firstOrNull()

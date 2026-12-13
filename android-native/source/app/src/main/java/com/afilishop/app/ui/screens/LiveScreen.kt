@@ -543,7 +543,7 @@ private fun CompactLiveGiftCatalog(
     val cost = (selected?.costPoints?.toLong() ?: 0L) * quantity
     val balance = state.giftBalance
     val canSend = selected != null && selected.costPoints >= 0 && !state.sendingGift &&
-        !state.balanceLoading && !state.balanceError && balance != null && cost <= balance.toLong()
+        (cost == 0L || (!state.balanceLoading && !state.balanceError && balance != null && cost <= balance.toLong()))
     val receiptAtOpen = remember { state.giftReceipt?.id }
     LaunchedEffect(Unit) { controller.prepareGifts() }
     LaunchedEffect(state.giftReceipt?.id) {

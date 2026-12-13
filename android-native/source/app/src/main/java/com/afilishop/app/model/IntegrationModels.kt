@@ -350,7 +350,9 @@ data class LiveActionResponse(
     @SerialName("appId") val appId: String? = null,
     val token: String? = null,
     val uid: Int? = null,
-    val channel: String? = null
+    val channel: String? = null,
+    val sendId: String? = null,
+    val replayed: Boolean = false,
 )
 
 @Serializable

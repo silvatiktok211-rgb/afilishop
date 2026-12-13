@@ -98,6 +98,14 @@ fun mergeLiveChat(current: List<LiveChatEvent>, incoming: List<LiveChatEvent>): 
 }
 
 fun liveActionError(code: String?): String = when (code) {
+    "gift_service_unavailable", "live_action_failed" -> "O serviço de presentes está indisponível no momento."
+    "gift_failed", "gift_unconfirmed", "gift_processing_failed" -> "Envio não confirmado. Tente novamente com o mesmo presente e quantidade."
+    "gift_not_joined" -> "Entre novamente na live para enviar presentes."
+    "gift_access_denied" -> "Esta conta não tem permissão para enviar presentes."
+    "gift_self" -> "Você não pode enviar presentes para a própria live."
+    "gift_unavailable", "gift_price_changed" -> "O presente mudou ou ficou indisponível. Reabra o catálogo."
+    "gift_request_conflict" -> "Esta solicitação já foi usada para outro envio."
+    "invalid_request", "invalid_payload" -> "Confira os dados da solicitação."
     "live_permission_required" -> "Você precisa de 500 seguidores ou de uma liberação para transmitir."
     "live_not_active" -> "Esta live já foi encerrada."
     "insufficient_points" -> "Você não tem pontos suficientes para este presente."

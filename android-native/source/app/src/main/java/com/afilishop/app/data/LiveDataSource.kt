@@ -30,6 +30,9 @@ interface LiveDataSource {
     suspend fun joinLive(liveId: String): Result<LiveActionResponse>
     suspend fun leaveLive(liveId: String): Result<Boolean>
     suspend fun endLive(liveId: String): Result<Boolean>
+    suspend fun sendLiveGiftOnce(liveId: String, giftId: String, quantity: Int, requestId: String, expectedPrice: Int): Result<String?> =
+        sendLiveGift(liveId, giftId, quantity).map { null }
+    suspend fun recentLiveGifts(liveId: String, since: String): List<LiveGiftSend> = emptyList()
     suspend fun sendLiveGift(liveId: String, giftId: String, quantity: Int): Result<Boolean>
     suspend fun liveRoom(liveId: String): LiveRoom?
     suspend fun livePeople(ids: List<String>): Map<String, LivePerson>

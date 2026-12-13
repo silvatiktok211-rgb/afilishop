@@ -17,6 +17,8 @@ class LiveSessionControllerTest {
         var failStart = false
         var startGate: CompletableDeferred<Unit>? = null
         var roomLoads = 0
+        var recovered = emptyList<LiveGiftSend>()
+        override suspend fun recentLiveGifts(liveId: String, since: String) = recovered
         var giftLoads = 0
         var eligibilityLoads = 0
         var failRooms = false
@@ -32,6 +34,11 @@ class LiveSessionControllerTest {
         var mediaGate: CompletableDeferred<Unit>? = null
         var balance: Int? = 1000
         var giftQuantity = 0
+        val keys = mutableListOf<String>()
+        override suspend fun sendLiveGiftOnce(liveId: String, giftId: String, quantity: Int, requestId: String, expectedPrice: Int): Result<String?> {
+            keys.add(requestId)
+            return sendLiveGift(liveId, giftId, quantity).map { "event-$requestId" }
+        }
         var failGift = false
         var failLeave = false
         var failSend = false
@@ -39,7 +46,7 @@ class LiveSessionControllerTest {
         var history: List<LiveChatRow> = emptyList()
         private fun session() = Result.success(LiveActionResponse(true, live = room, appId = "app", channel = "channel", uid = 123))
         override suspend fun listLiveRooms(): List<LiveRoom> { roomLoads++; roomsGate?.await(); if (failRooms) error("offline"); return listOf(room) }
-        override suspend fun listLiveGifts(): List<LiveGift> { giftLoads++; return listOf(LiveGift("rose", "Rosa", costPoints = 10, videoUrl = "https://example.invalid/rose.mp4")) }
+        override suspend fun listLiveGifts(): List<LiveGift> { giftLoads++; return listOf(LiveGift("deer", "Cervo Celestial", costPoints = 0), LiveGift("rose", "Rosa", costPoints = 10, videoUrl = "https://example.invalid/rose.mp4")) }
         override suspend fun liveGiftBalance(userId: String) = balance
         override suspend fun liveEligibility(userId: String): LiveEligibility { eligibilityLoads++; return LiveEligibility(500, false) }
         override suspend fun startLive(title: String, coverUrl: String?): Result<LiveActionResponse> {
@@ -50,7 +57,7 @@ class LiveSessionControllerTest {
         override suspend fun joinLive(liveId: String): Result<LiveActionResponse> { joins++; joinGate?.await(); return session() }
         override suspend fun leaveLive(liveId: String): Result<Boolean> { leaves++; leaveGate?.await(); return if (failLeave) Result.failure(Exception("offline")) else Result.success(true) }
         override suspend fun endLive(liveId: String): Result<Boolean> { ends++; return Result.success(true) }
-        override suspend fun sendLiveGift(liveId: String, giftId: String, quantity: Int): Result<Boolean> { gifts++; giftQuantity = quantity; giftGate?.await(); if (failGift) return Result.failure(Exception("Presente não enviado")); balance = balance?.minus(quantity * 10); return Result.success(true) }
+        override suspend fun sendLiveGift(liveId: String, giftId: String, quantity: Int): Result<Boolean> { gifts++; giftQuantity = quantity; giftGate?.await(); if (failGift) return Result.failure(Exception("Presente não enviado")); if (giftId == "rose") balance = balance?.minus(quantity * 10); return Result.success(true) }
         override suspend fun liveRoom(liveId: String) = room
         override suspend fun livePeople(ids: List<String>) = ids.associateWith { LivePerson(it, displayName = it) }
         override suspend fun liveEntrancePerson(userId: String) = LivePerson(userId, displayName = userId, welcomeType = "off")
@@ -195,6 +202,38 @@ class LiveSessionControllerTest {
         backend.failLeave = false
         assertTrue(c.close())
         assertNull(c.state.value.active)
+    }
+
+    @Test fun freeGiftDoesNotRequireWalletAndReconnectReplaysOnlyMissingEvents() = checkLive { backend, c ->
+        c.enter(liveId = "room")
+        backend.balance = null
+        c.refreshGiftBalance()
+        c.sendGift(LiveGift("deer", "Cervo Celestial", costPoints = 0))
+        yield()
+        assertEquals(1, backend.gifts)
+        assertNull(backend.balance)
+        backend.recovered = listOf(LiveGiftSend("missing", "room", "other", "deer"))
+        backend.updates.emit(LiveUpdate.Subscribed)
+        backend.updates.emit(LiveUpdate.Subscribed)
+        yield()
+        assertEquals(1, c.state.value.effects.count { it.id == "missing" })
+    }
+
+    @Test fun retryKeepsKeyAndRealtimeEchoDoesNotReplay() = checkLive { backend, c ->
+        c.enter(liveId = "room")
+        val rose = LiveGift("rose", "Rosa", costPoints = 10)
+        backend.failGift = true
+        c.sendGift(rose)
+        backend.failGift = false
+        c.sendGift(rose)
+        yield()
+        assertEquals(2, backend.keys.size)
+        assertEquals(backend.keys.first(), backend.keys.last())
+        val id = "event-${backend.keys.first()}"
+        backend.updates.emit(LiveUpdate.Gift(LiveGiftSend(id, "room", "me", "rose")))
+        yield()
+        assertEquals(1, c.state.value.effects.count { it.id == id })
+        assertEquals(990, c.state.value.giftBalance)
     }
 
     @Test fun giftDoubleTapMakesOnlyOneDebitRequest() = checkLive { backend, c ->
@@ -355,7 +394,7 @@ class LiveSessionControllerTest {
         assertEquals(1000, c.state.value.giftBalance)
         assertNull(c.state.value.giftReceipt)
         assertFalse(c.state.value.sendingGift)
-        assertEquals("Presente não enviado", c.state.value.error)
+        assertEquals(liveActionError("gift_unconfirmed"), c.state.value.error)
     }
 
     @Test fun entranceBannerQueueIsBoundedAndIgnoresDuplicateJoin() = checkLive { backend, c ->

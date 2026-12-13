@@ -64,6 +64,9 @@ class LiveSessionController(
     private var roomGeneration = 0L
     private val closeMutex = Mutex()
     private val people = LinkedHashMap<String, LivePerson>()
+    private val giftEcho = MutableSharedFlow<LiveUpdate.Gift>(extraBufferCapacity = 24)
+    private val pendingGiftKeys = LinkedHashMap<String, String>()
+    private var lastGift: Pair<String, Long>? = null
     private val giftIds = LinkedHashSet<String>()
     private val entrances = LinkedHashMap<String, Long>()
     private var entrance: LiveEntrance? = null
@@ -189,16 +192,27 @@ class LiveSessionController(
                     if (current(id)) mutable.update { it.copy(following = following) }
                 }
             }
-            repository.observeLive(id, entrance!!).retryWhen { cause, attempt ->
+            val joined = System.currentTimeMillis()
+            val updates = repository.observeLive(id, entrance!!).retryWhen { cause, attempt ->
                 if (cause is CancellationException || !current(id)) false else {
                     mutable.update { it.copy(chatError = "Reconectando o chat…") }
                     delay(minOf(15_000L, 1_000L shl attempt.toInt().coerceAtMost(4)))
                     true
                 }
-            }.collect { update ->
+            }
+            merge(updates, giftEcho).collect { update ->
                 if (!current(id)) return@collect
                 when (update) {
                     is LiveUpdate.Subscribed -> {
+                        launch {
+                            val since = java.time.Instant.ofEpochMilli(maxOf(joined, System.currentTimeMillis() - 15_000))
+                            try {
+                                repository.recentLiveGifts(id, since.toString()).forEach {
+                                    if (current(id)) giftEcho.emit(LiveUpdate.Gift(it))
+                                }
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { /* Keep the live subscription running. */ }
+                        }
                         mutable.update { it.copy(chatError = null) }
                         refreshActive()
                     }
@@ -439,27 +453,36 @@ class LiveSessionController(
         }
     }
 
+    @Synchronized
     fun sendGift(gift: LiveGift, quantity: Int = 1) {
         val snapshot = mutable.value
         val id = snapshot.active?.live?.id ?: return
         if (snapshot.sendingGift || snapshot.ended || snapshot.active.live?.hostId == userId() || !allow("enviar presentes em lives")) return
         val available = snapshot.gifts.firstOrNull { it.id == gift.id && it.isActive } ?: return
         if (quantity !in 1..99 || available.costPoints < 0) return
+        val sender = userId() ?: return
+        val key = "$sender:$id:${available.id}:$quantity:${available.costPoints}"
+        if (lastGift?.let { it.first == key && nowMillis() - it.second in 0L..450L } == true) return
         val cost = available.totalCost(quantity)
         if (!snapshot.balanceError && snapshot.giftBalance != null && cost > snapshot.giftBalance) {
             mutable.update { it.copy(error = "Saldo insuficiente para esse presente.") }
             return
         }
         val generation = roomGeneration
+        val requestId = pendingGiftKeys.getOrPut(key) { UUID.randomUUID().toString() }
+        if (pendingGiftKeys.size > 64) pendingGiftKeys.remove(pendingGiftKeys.keys.first())
         mutable.update { it.copy(sendingGift = true, error = null) }
         scope.launch {
             try {
-                repository.sendLiveGift(id, available.id, quantity).getOrThrow()
+                val eventId = repository.sendLiveGiftOnce(id, available.id, quantity, requestId, available.costPoints).getOrThrow()
                 if (current(id, generation)) {
-                    mutable.update { it.copy(giftReceipt = LiveGiftReceipt(UUID.randomUUID().toString(), available.name, quantity), giftBalance = it.giftBalance?.let { balance -> (balance.toLong() - cost).coerceAtLeast(0).toInt() }) }
-                    refreshGiftBalance(force = true)
+                    pendingGiftKeys.remove(key)
+                    lastGift = key to nowMillis()
+                    if (eventId != null) giftEcho.tryEmit(LiveUpdate.Gift(LiveGiftSend(eventId, id, sender, available.id, quantity)))
+                    mutable.update { it.copy(giftReceipt = LiveGiftReceipt(requestId, available.name, quantity)) }
+                    if (cost > 0) refreshGiftBalance(force = true)
                 }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (current(id, generation)) mutable.update { it.copy(error = e.message ?: "Não foi possível enviar o presente.") }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (current(id, generation)) mutable.update { it.copy(error = if (e is IllegalStateException) e.message ?: liveActionError("gift_unconfirmed") else liveActionError("gift_unconfirmed")) }
             } finally { if (current(id, generation)) mutable.update { it.copy(sendingGift = false) } }
         }
     }
