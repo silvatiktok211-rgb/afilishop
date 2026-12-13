@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   catalog:
-    if: github.repository == 'silvatiktok211-rgb/afilishop' && github.ref == 'refs/heads/main' && github.event.before == 'd7cb723d2b56005f68212daa6b08ce413c6df4a8'
+    if: github.repository == 'silvatiktok211-rgb/afilishop' && github.ref == 'refs/heads/main' && github.event.before == '973612c853abb48f66e1b7634d9be1c4fb357dd0'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -27,13 +27,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verificar pacote e publicador
-        run: |
-          echo '9d00e9f07309a6951c06ca68a155204f5399d2d5b14f9d16a4295a3e9ee42ae5  scripts/publish-live-gift.mjs' | sha256sum -c -
-          echo '3c261b85854f37d96b6f8b79a20a1b9c9540e0ac32e0f996a329e03fab2c93fe  public/gifts/iate-imperial-vip/v4/config.json' | sha256sum -c -
-          if ! command -v ffprobe; then sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; fi
-          GIFT_VALIDATE_ONLY=true node scripts/publish-live-gift.mjs
-      - name: Posicionar e verificar Iate Imperial VIP
+      - name: Consultar cadastro do Iate Imperial VIP
         env:
           AFILISHOP_GIFTS_DEPLOY_TOKEN: ${{ secrets.AFILISHOP_GIFTS_DEPLOY_TOKEN }}
         run: |
@@ -61,29 +55,21 @@ jobs:
           assert(deer, 'Cervo inativo ou ausente')
           const current=gifts.find(g=>g.id===m.id)
           assert(!gifts.some(g=>g.id!==m.id && (g.name===m.name || g.manifestUrl?.includes('/'+slug+'/'))),'Iate duplicado')
-          if(current) assert(current.name===m.name && current.costPoints===0 && current.manifestUrl===prefix+'config.json','Revisar Iate existente')
-          const following=gifts.filter(g=>g.id!==m.id && g.isActive && g.sortOrder>deer.sortOrder)
-          const order=following[0]?.sortOrder===deer.sortOrder+1 ? deer.sortOrder : Math.min(9999,deer.sortOrder+1)
-          console.log('Ordem Cervo, Iate e seguinte:',deer.sortOrder,order,following[0]?.sortOrder)
-          assert(Number.isInteger(order) && order>=0 && order<=9999)
-          if(!current?.isActive) execFileSync(process.execPath,['scripts/publish-live-gift.mjs'],{stdio:'inherit'})
-          const path='gifts/'+m.id
-          const {gift}=await call(path,'PATCH',{sortOrder:order})
-          assert(gift.manifestUrl===prefix+'config.json' && gift.iconUrl===prefix+'icon.png' && gift.costPoints===0 && gift.sortOrder===order)
-          for(const file of ['config.json',...Object.keys(m.sha256)]){
-            const response=await fetch(prefix+file,{redirect:'error',signal:AbortSignal.timeout(60000)})
-            if(!response.ok) throw Error(file+' HTTP '+response.status)
-            const data=Buffer.from(await response.arrayBuffer())
-            assert(data.equals(readFileSync(dir+file)),file)
-            console.log('Storage OK',file,data.length,createHash('sha256').update(data).digest('hex'))
+          console.log('Cervo, ordem:',deer.sortOrder,'ativos:',gifts.filter(x=>x.isActive).map(x=>x.sortOrder))
+          if(current){
+            console.log('Iate, nome confere:',current.name===m.name,'ativo:',current.isActive,'custo:',current.costPoints,'ordem:',current.sortOrder)
+            const u=new URL(current.manifestUrl)
+            console.log('Origem canonica:',u.origin===new URL(prefix).origin,'versao:',u.pathname.match(/iate-imperial-vip\/(v[0-9]+)\/config.json$/)?.[1])
+            const old=prefix.replace('/v4/','/v3/')
+            if(current.manifestUrl===old+'config.json'){
+              const oldConfig=await (await fetch(current.manifestUrl,{redirect:'error'})).json()
+              console.log('v3',oldConfig.id===m.id,oldConfig.durationMs,current.iconUrl===old+'icon.png')
+              for(const name of ['gift.mp4','gift_lite.mp4','icon.png']){
+                const r=await fetch(old+name,{redirect:'error'})
+                const data=Buffer.from(await r.arrayBuffer())
+                const hash=createHash('sha256').update(data).digest('hex')
+                console.log('Comparacao',name,r.status,data.length,hash,hash===oldConfig.sha256[name])
+              }
+            }
           }
-          if(!gift.isActive) {
-            const activated=await call(path+'/activate','POST')
-            assert(activated.gift.isActive && activated.verified.length===3)
-          }
-          const active=(await call('catalog')).gifts.filter(g=>g.isActive)
-          const a=active.findIndex(g=>g.id===deerId)
-          const b=active.findIndex(g=>g.id===m.id)
-          console.log('Posicoes ativas Cervo e Iate',a+1,b+1,'de',active.length)
-          assert(a>=0 && b===a+1 && b<60 && active[b].costPoints===0)
           NODE
