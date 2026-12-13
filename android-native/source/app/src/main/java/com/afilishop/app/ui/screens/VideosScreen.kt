@@ -427,7 +427,7 @@ fun VideoSearchScreen(
             withTimeoutOrNull(350L) { snapshotFlow { lexicalDone }.first { it } }
             if ((result?.videos?.size ?: 0) >= 6) return@LaunchedEffect
             val extra = repository.searchSemanticTopics(activeQuery)
-            if (extra.videos.isNotEmpty() || extra.creators.isNotEmpty()) {
+            if (selectedVideoId == null && (extra.videos.isNotEmpty() || extra.creators.isNotEmpty())) {
                 related = extra
                 error = null
             }
@@ -445,8 +445,11 @@ fun VideoSearchScreen(
         }
     }
 
+    var suggestions by remember(accountId, activeQuery, requestVersion) {
+        mutableStateOf<List<SocialVideo>>(emptyList())
+    }
     fun openSearchVideo(video: SocialVideo) {
-        if (accountId != null) {
+        if (accountId != null && suggestions.none { it.id == video.id }) {
             saveHistory((listOf(activeQuery) + history.filterNot { normalizedSearchText(it) == normalizedSearchText(activeQuery) }).take(20))
             rememberChoice(activeQuery)
             rememberChoice(activeQuery, video.id, video.userId)
@@ -464,11 +467,24 @@ fun VideoSearchScreen(
         onProfile(id)
     }
     val selected = selectedVideoId
-    val currentResult = remember(result, related, resultQuery, activeQuery, error) {
+    LaunchedEffect(accountId, activeQuery, requestVersion, editing, lexicalDone, selectedTab, error, result, related) {
+        if (editing || !lexicalDone || selectedTab == 2 || accountId == null || error != null ||
+            result?.videos?.isNotEmpty() != false || !related?.videos.isNullOrEmpty() ||
+            suggestions.isNotEmpty()) return@LaunchedEffect
+        try {
+            suggestions = repository.discoverySuggestions(activeQuery, accountId)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Keep the normal empty state. */ }
+    }
+    val showSuggestions = !editing && selectedTab != 2 && error == null &&
+        result?.videos?.isEmpty() == true && related?.videos.isNullOrEmpty() && suggestions.isNotEmpty()
+    val currentResult = remember(suggestions, showSuggestions, result, related, resultQuery, activeQuery, error) {
         val direct = result
         val extra = related
         when {
             resultQuery != activeQuery || error == SearchEmptyReason.SESSION -> null
+            showSuggestions && direct != null -> direct.copy(videos = suggestions,
+                creators = (direct.creators + extra?.creators.orEmpty()).distinctBy { it.id })
             direct == null -> extra
             extra == null -> direct
             else -> mergeTopicSearch(direct, extra)
@@ -689,13 +705,13 @@ fun VideoSearchScreen(
                     // Principais mixes the strongest real matches and related creators.
                     // Videos retains the existing personalized search order.
                     val tabVideos = if (selectedTab == 0) principalVideos else currentResult.videos
-                    if (selectedTab == 0 && tabVideos.isNotEmpty()) {
+                    if ((showSuggestions || selectedTab == 0) && tabVideos.isNotEmpty()) {
                         item(key = "principal-videos-title", span = { GridItemSpan(maxLineSpan) }) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Vídeos relevantes", fontWeight = FontWeight.SemiBold,
+                                Text(if (showSuggestions) "Sugestões para explorar" else "Vídeos relevantes", fontWeight = FontWeight.SemiBold,
                                     style = MaterialTheme.typography.titleSmall)
-                                TextButton(onClick = { selectedTab = 1 }) { Text("Ver todos", color = accent) }
+                                if (selectedTab == 0) TextButton(onClick = { selectedTab = 1 }) { Text("Ver todos", color = accent) }
                             }
                         }
                     }
@@ -887,6 +903,7 @@ private fun VideoFeedContent(
     // on Dispatchers.Default below so regex/affinity scoring never blocks first frame.
     val initialVideos = remember(creatorUserId, state.user?.id, startVideoId, topicQuery) {
         when {
+            ordinaryFeed -> listOfNotNull(viewModel.recentClip(state.user?.id))
             topicQuery != null -> initialTopicResult?.videos.orEmpty()
             // The cache effect below ranks the feed on Dispatchers.Default.
             creatorUserId == null -> emptyList()
@@ -902,7 +919,7 @@ private fun VideoFeedContent(
     var nextFeedOffset by remember(creatorUserId, state.user?.id) { mutableIntStateOf(40) }
     var loadingMore by remember(creatorUserId, state.user?.id) { mutableStateOf(false) }
     var refreshingFeed by remember(creatorUserId, state.user?.id) { mutableStateOf(true) }
-    var protectedVideoPrefix by remember(creatorUserId, startVideoId, state.user?.id) { mutableIntStateOf(0) }
+    var protectedVideoPrefix by remember(creatorUserId, startVideoId, state.user?.id) { mutableIntStateOf(if (ordinaryFeed && initialVideos.isNotEmpty()) 1 else 0) }
     var feedLoadError by remember(creatorUserId, state.user?.id) { mutableStateOf<String?>(null) }
     var feedRetryToken by remember(creatorUserId, state.user?.id) { mutableIntStateOf(0) }
     var feedExhausted by remember(creatorUserId, state.user?.id) { mutableStateOf(false) }
@@ -1222,6 +1239,12 @@ private fun VideoFeedContent(
     }
 
     val visibleVideo = pages.getOrNull(pagerState.currentPage) as? FeedPage.Video
+    if (ordinaryFeed) {
+        val leavingClip by rememberUpdatedState(visibleVideo?.let { videos.getOrNull(it.videoIndex) })
+        DisposableEffect(viewModel, state.user?.id) {
+            onDispose { viewModel.saveReturnClip(state.user?.id, leavingClip) }
+        }
+    }
     val currentCampaignId = visibleVideo?.let { videos.getOrNull(it.videoIndex)?.promotionCampaignId }
     LaunchedEffect(visibleVideo?.id, currentCampaignId, appInForeground, entryPositionReady) {
         if (!appInForeground || !entryPositionReady) return@LaunchedEffect
