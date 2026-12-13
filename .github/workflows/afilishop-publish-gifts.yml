@@ -1,5 +1,8 @@
 name: AfiliShop - publicar presente
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/afilishop-publish-gifts.yml']
   workflow_dispatch:
     inputs:
       slug:
@@ -24,8 +27,36 @@ concurrency:
   group: afilishop-gift-publication
   cancel-in-progress: false
 jobs:
-  publish:
+  check-auth:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testar acesso sem alterar catalogo
+        env:
+          AFILISHOP_GIFTS_DEPLOY_TOKEN: ${{ secrets.AFILISHOP_GIFTS_DEPLOY_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const token = process.env.AFILISHOP_GIFTS_DEPLOY_TOKEN;
+          if (!token) throw new Error('Secret do GitHub ausente');
+          const url = 'https://afilishop.lovable.app/api/public/gifts/v1/catalog';
+          const opts = { redirect: 'error', signal: AbortSignal.timeout(20000) };
+          const anonymous = await fetch(url, opts);
+          console.log('Sem credencial: HTTP ' + anonymous.status);
+          if (anonymous.status !== 401) throw new Error('API sem configuracao ou protecao inesperada');
+          const authenticated = await fetch(url, { ...opts, signal: AbortSignal.timeout(20000), headers: { Authorization: 'Bearer ' + token } });
+          console.log('Com credencial: HTTP ' + authenticated.status);
+          if (!authenticated.ok) throw new Error('Credencial nao reconhecida ou API indisponivel');
+          const data = await authenticated.json();
+          if (!data.ok || !Array.isArray(data.gifts)) throw new Error('Resposta inesperada da API');
+          console.log('Autenticacao e leitura do catalogo confirmadas; nenhum presente alterado.');
+          NODE
+  publish:
+    needs: check-auth
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
