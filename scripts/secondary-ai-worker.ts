@@ -119,13 +119,22 @@ async function decode(bytes: Uint8Array, kind: Media["kind"], count: number): Pr
       for(let i=0;i<count;i++)times.push(duration*(i+0.5)/count);
     }
     const result: Uint8Array[]=[];
-    for(const time of times){
+    async function extract(time:number){
       const {stdout}=await exec("ffmpeg",["-nostdin",...common,"-threads","1","-ss",String(time),"-i",file,
         "-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf","scale=512:512:force_original_aspect_ratio=decrease",
         "-c:v","mjpeg","-q:v","5","-threads","1","-f","image2pipe","pipe:1"],
         {encoding:"buffer",timeout:15000,maxBuffer:512000});
       if(stdout.length<4||stdout[0]!==255||stdout[1]!==216||stdout.at(-2)!==255||stdout.at(-1)!==217)throw Error("invalid_frame");
-      result.push(stdout);
+      return stdout;
+    }
+    // Keep reservations sequential. Only local decoding overlaps. Wait for both
+    // processes before cleanup, including when one timestamp fails.
+    for(let start=0;start<times.length;start+=2){
+      const batch=await Promise.allSettled(times.slice(start,start+2).map(extract));
+      for(const frame of batch){
+        if(frame.status==="rejected")throw frame.reason;
+        result.push(frame.value);
+      }
     }
     return result;
   } finally { await rm(dir,{recursive:true,force:true}); }
@@ -222,7 +231,7 @@ export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
             ? (await Promise.all(sampleIndices(a.sources.length-1,job.frame_count).map(i=>decode(a.bytes[i+1],"image",1)))).flat()
             : await decode(a.bytes[0],a.sources[0].kind,job.frame_count);
           const current=await row(job.video_id,job);
-          if(current.video_url!==a.r.video_url||!current.is_active||current.moderation_disabled)throw Error("asset_changed");
+          if(current.id!==job.video_id||current.user_id!==a.r.user_id||current.video_url!==a.r.video_url||current.is_active!==true||current.moderation_disabled!==false)throw Error("asset_changed");
           const photoCount=a.sources.length>1?a.sources.length-1:a.sources[0].kind==="image"?1:0;
           return photoCount?{frames,photoCount}:frames;
         },
