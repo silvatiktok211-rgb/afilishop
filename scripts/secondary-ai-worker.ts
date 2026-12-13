@@ -12,7 +12,7 @@ import { createSecondaryQueueDB, runOneSecondaryJob } from "../src/lib/srv/secon
 import { createSecondaryGateway, RUNNER_ENDPOINT, GatewayCheckFailure } from "../src/lib/srv/secondary-review-gateway-client.server.ts";
 import type { LeasedReviewJob } from "../src/lib/srv/secondary-review-queue.server.ts";
 import { POLICY_VERSION } from "../src/lib/srv/cloudflare-secondary-moderation.server.ts";
-import { inspectClefFrame } from "../src/lib/srv/clef-visual-pilot.server.ts";
+import { inspectClefFrame, confirmedSyntheticDigest } from "../src/lib/srv/clef-visual-pilot.server.ts";
 
 const exec = promisify(execFile);
 const DB = "https://mdfmqslxlpwjczleyfjn.supabase.co";
@@ -227,7 +227,7 @@ export function createWorker(cfg: Config, fetcher: typeof fetch=fetch) {
           return photoCount?{frames,photoCount}:frames;
         },
         // Visual model suspicion alone can never establish AI provenance.
-        verifiedSyntheticOrigin:async()=>false,
+        verifiedSyntheticOrigin:async job=>confirmedSyntheticDigest(job.asset_sha256,process.env.SECONDARY_VERIFIED_AI_SHA256),
       });
     }
   };
