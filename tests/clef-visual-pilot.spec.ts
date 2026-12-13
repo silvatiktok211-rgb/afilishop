@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adviseVisual,parseClefResponse,inspectClefFrame } from "../src/lib/srv/clef-visual-pilot.server.ts";
+import { confirmedSyntheticDigest,adviseVisual,parseClefResponse,inspectClefFrame } from "../src/lib/srv/clef-visual-pilot.server.ts";
 import type { ClefFinding } from "../src/lib/srv/clef-visual-pilot.server.ts";
 const base:ClefFinding={category:"dangerous_activity",probabilities:{none:0.05,sensitive_conflict:0.02,dangerous_activity:0.88,mature_theme:0.01,prohibited:0.02,uncertain:0.02},confidence:0.70,exposure:0.89,protection:0.07,synthetic:0.10};
 test("confirmed danger is only a candidate for human review",()=>{
@@ -43,4 +43,21 @@ test("budget refusal never calls provider; valid reservation uses 25 neurons onc
     calls++;return Response.json({success:true,result:{usage:{input_tokens:99999}}});
   });
   assert.deepEqual(over,{status:"unavailable",reason:"usage_outside_reservation"});assert.equal(calls,1);
+});
+
+test("low-confidence and conflicting safe predictions require review",()=>{
+  const safe:ClefFinding={...base,category:"none",exposure:0.5,protection:0.1,
+    probabilities:{none:0.80,dangerous_activity:0.12,sensitive_conflict:0.02,mature_theme:0.02,uncertain:0.02,prohibited:0.02}};
+  assert.equal(adviseVisual(safe).needsReview,true);
+  assert.equal(adviseVisual({...safe,exposure:0.1,confidence:0.2}).needsReview,true);
+  assert.equal(adviseVisual({...safe,protection:0.9}).needsReview,false);
+  assert.equal(adviseVisual({...safe,protection:0.9,synthetic:0.95}).proposedLabel,null);
+});
+
+test("trusted synthetic origin is bound to the complete digest",()=>{
+  const digest="a".repeat(64);
+  assert.equal(confirmedSyntheticDigest(digest,undefined),false);
+  assert.equal(confirmedSyntheticDigest(digest,digest+"f"),false);
+  assert.equal(confirmedSyntheticDigest("ai","ai"),false);
+  assert.equal(confirmedSyntheticDigest(digest,"b".repeat(64)+", "+digest),true);
 });
