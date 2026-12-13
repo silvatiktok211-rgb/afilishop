@@ -85,6 +85,7 @@ import { Route as ApiMobileVipSearchRouteImport } from './routes/api/mobile/vip/
 import { Route as ApiPublicHooksExpireSubscriptionsRouteImport } from './routes/api/public/hooks/expire-subscriptions'
 import { Route as ApiPublicHooksMlRefreshRouteImport } from './routes/api/public/hooks/ml-refresh'
 import { Route as ApiPublicHooksPurgeChatStoriesRouteImport } from './routes/api/public/hooks/purge-chat-stories'
+import { Route as ApiPublicGiftsV1SplatRouteImport } from './routes/api/public/gifts/v1/$'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -474,6 +475,11 @@ const ApiPublicHooksPurgeChatStoriesRoute =
     path: '/api/public/hooks/purge-chat-stories',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicGiftsV1SplatRoute = ApiPublicGiftsV1SplatRouteImport.update({
+  id: '/api/public/gifts/v1/$',
+  path: '/api/public/gifts/v1/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -551,6 +557,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
   '/api/public/hooks/purge-chat-stories': typeof ApiPublicHooksPurgeChatStoriesRoute
+  '/api/public/gifts/v1/$': typeof ApiPublicGiftsV1SplatRoute
 }
 export interface FileRoutesByTo {
   '/cadastro': typeof CadastroRoute
@@ -627,6 +634,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
   '/api/public/hooks/purge-chat-stories': typeof ApiPublicHooksPurgeChatStoriesRoute
+  '/api/public/gifts/v1/$': typeof ApiPublicGiftsV1SplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -706,6 +714,7 @@ export interface FileRoutesById {
   '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
   '/api/public/hooks/purge-chat-stories': typeof ApiPublicHooksPurgeChatStoriesRoute
+  '/api/public/gifts/v1/$': typeof ApiPublicGiftsV1SplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -785,6 +794,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
     | '/api/public/hooks/purge-chat-stories'
+    | '/api/public/gifts/v1/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/cadastro'
@@ -861,6 +871,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
     | '/api/public/hooks/purge-chat-stories'
+    | '/api/public/gifts/v1/$'
   id:
     | '__root__'
     | '/_app'
@@ -939,6 +950,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
     | '/api/public/hooks/purge-chat-stories'
+    | '/api/public/gifts/v1/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -976,6 +988,7 @@ export interface RootRouteChildren {
   ApiPublicHooksExpireSubscriptionsRoute: typeof ApiPublicHooksExpireSubscriptionsRoute
   ApiPublicHooksMlRefreshRoute: typeof ApiPublicHooksMlRefreshRoute
   ApiPublicHooksPurgeChatStoriesRoute: typeof ApiPublicHooksPurgeChatStoriesRoute
+  ApiPublicGiftsV1SplatRoute: typeof ApiPublicGiftsV1SplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1512,6 +1525,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksPurgeChatStoriesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/gifts/v1/$': {
+      id: '/api/public/gifts/v1/$'
+      path: '/api/public/gifts/v1/$'
+      fullPath: '/api/public/gifts/v1/$'
+      preLoaderRoute: typeof ApiPublicGiftsV1SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -1674,6 +1694,7 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicHooksExpireSubscriptionsRoute,
   ApiPublicHooksMlRefreshRoute: ApiPublicHooksMlRefreshRoute,
   ApiPublicHooksPurgeChatStoriesRoute: ApiPublicHooksPurgeChatStoriesRoute,
+  ApiPublicGiftsV1SplatRoute: ApiPublicGiftsV1SplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

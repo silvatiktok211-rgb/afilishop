@@ -969,6 +969,68 @@ export type Database = {
         }
         Relationships: []
       }
+      gift_deploy_rate_limits: {
+        Row: {
+          bucket: string
+          request_count: number
+          window_started_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          bucket: string
+          request_count: number
+          window_started_at: string
+        }
+        Update: {
+          bucket?: string
+          request_count?: number
+          window_started_at?: string
+        }
+        Relationships: []
+      }
+      gift_publication_operations: {
+        Row: {
+          created_at: string
+          details: NonNullable<Json>
+          gift_id: string | null
+          gift_slug: string | null
+          http_status: number
+          id: string
+          object_path: string | null
+          operation: string
+          outcome: string
+          request_id: string
+          version: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          details?: NonNullable<Json>
+          gift_id?: string | null
+          gift_slug?: string | null
+          http_status: number
+          id?: string
+          object_path?: string | null
+          operation: string
+          outcome: string
+          request_id?: string
+          version?: number | null
+        }
+        Update: {
+          created_at?: string
+          details?: NonNullable<Json>
+          gift_id?: string | null
+          gift_slug?: string | null
+          http_status?: number
+          id?: string
+          object_path?: string | null
+          operation?: string
+          outcome?: string
+          request_id?: string
+          version?: number | null
+        }
+        Relationships: []
+      }
       home_slots: {
         Row: {
           created_at: string | null
@@ -4751,6 +4813,10 @@ export type Database = {
           period_start: string
           used: number
         }[]
+      }
+      consume_gift_deploy_rate_limit: {
+        Args: { _limit: number; _window_start: string }
+        Returns: number
       }
       consume_vip_ai_search: {
         Args: { _day: string; _limit: number; _user_id: string }

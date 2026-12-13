@@ -11,3 +11,9 @@
 - [x] Adicionar pesquisa por assunto e criadores relacionados dentro da aba de vídeos do site.
 - [x] Testar busca, relevância e indexação automática em segundo plano.
 - [ ] Compilar o APK no Codemagic e testar no aparelho; este ambiente não tem o SDK Android.
+- [ ] Criar armazenamento público dedicado e registros protegidos da publicação de presentes.
+- [ ] Implementar API administrativa versionada, credencial exclusiva, limites e auditoria.
+- [ ] Criar pacote de teste inativo, validador e publicador para GitHub Actions.
+- [ ] Criar workflow manual de presentes sem acionar compilação Android.
+- [ ] Documentar endpoints, segredos, publicação, ativação, desativação e custos.
+- [ ] Executar testes unitários e validação real da API sem alterar presentes existentes.
