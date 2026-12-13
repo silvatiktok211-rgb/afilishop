@@ -1345,6 +1345,7 @@ private fun VideoFeedContent(
             }
             val video = videos[(item as FeedPage.Video).videoIndex]
             VideoFeedItem(
+                ordinaryFeed = ordinaryFeed,
                 video = video,
                 showFeedHeader = onBack == null,
                 viewModel = viewModel,
@@ -1606,6 +1607,7 @@ private fun VideoFeedContent(
 @OptIn(UnstableApi::class)
 @Composable
 private fun VideoFeedItem(
+    ordinaryFeed: Boolean,
     video: SocialVideo,
     showFeedHeader: Boolean,
     viewModel: AfiliShopViewModel,
@@ -1679,15 +1681,19 @@ private fun VideoFeedItem(
         }
     }
     val photoAlbum = remember(video.videoUrl) { PhotoAlbum.fromVideoUrl(video.videoUrl) }
-    val player = remember(video.videoUrl) {
-        val renderersFactory = DefaultRenderersFactory(context)
+    val viewerKey = state.user?.id
+    val resumedPlayer = remember(viewerKey, video.id, video.videoUrl, ordinaryFeed) {
+        if (ordinaryFeed && photoAlbum == null) viewModel.takeFeedPlayer(viewerKey, video) else null
+    }
+    val player = resumedPlayer ?: remember(viewerKey, video.id, video.videoUrl) {
+        val renderersFactory = DefaultRenderersFactory(context.applicationContext)
             .setEnableDecoderFallback(true)
         val dataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(25_000)
             .setUserAgent("AfiliShop-Android")
-        ExoPlayer.Builder(context, renderersFactory)
+        ExoPlayer.Builder(context.applicationContext, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply {
@@ -1786,10 +1792,12 @@ private fun VideoFeedItem(
         ?: video.profile?.displayName?.takeIf { it.isNotBlank() }?.let { "Som original - $it" }
         ?: "Áudio original"
 
-    LaunchedEffect(isActive) {
+    var resumeOnce by remember(player) { mutableStateOf(resumedPlayer != null) }
+    LaunchedEffect(player, isActive) {
         if (isActive) {
             paused = false
-            player.seekTo(0)
+            if (!resumeOnce) player.seekTo(0)
+            resumeOnce = false
             viewModel.refreshVideoInteractionCounts(video.id)
         } else {
             player.pause()
@@ -1797,7 +1805,7 @@ private fun VideoFeedItem(
         }
     }
     LaunchedEffect(muteForFloatingVideo) { player.volume = if (muteForFloatingVideo) 0f else 1f }
-    LaunchedEffect(paused, isActive, isAppForeground, backgroundAudioEnabled, timelineScrubbing) {
+    LaunchedEffect(player, paused, isActive, isAppForeground, backgroundAudioEnabled, timelineScrubbing) {
         if (isActive && !paused && !timelineScrubbing && (isAppForeground || backgroundAudioEnabled)) player.play() else player.pause()
     }
     LaunchedEffect(autoScrollEnabled, photoAlbum) {
@@ -2067,7 +2075,9 @@ private fun VideoFeedItem(
         onDispose {
             finishImpression()
             player.removeListener(listener)
-            player.release()
+            if (ordinaryFeed && currentIsActive && photoAlbum == null) {
+                viewModel.parkFeedPlayer(viewerKey, video, player)
+            } else player.release()
         }
     }
 
