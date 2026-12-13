@@ -314,6 +314,11 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         if (effect != null && !displayEffect) controller.effectFinished(effect.id)
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val faces = when {
+            maxWidth < 360.dp || LocalDensity.current.fontScale > 1.25f -> 0
+            maxWidth < 400.dp -> 2
+            else -> 3
+        }
         val compact = keyboardOpen || maxHeight < 420.dp
         // The weighted column also respects the actual IME / system insets.
         // These are maximums, not forced heights on small or landscape screens.
@@ -350,11 +355,6 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 4.dp)) {
             val glass = Color.Black.copy(alpha = .38f)
-            val faces = when {
-                maxWidth < 360.dp || LocalDensity.current.fontScale > 1.25f -> 0
-                maxWidth < 400.dp -> 2
-                else -> 3
-            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.weight(1f)) {
