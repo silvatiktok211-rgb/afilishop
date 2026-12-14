@@ -234,130 +234,8 @@ fun AuthScreen(
 
     val authFeedback = state.authMessage ?: oauthLaunchError
 
-    Scaffold(modifier = Modifier.padding(padding)) { inner ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner)
-                .background(MaterialTheme.colorScheme.background),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            if (!loginBackground.isNullOrBlank()) {
-                AsyncImage(
-                    model = loginBackground,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.background.copy(alpha = 0.52f),
-                                    MaterialTheme.colorScheme.background.copy(alpha = 0.9f),
-                                    MaterialTheme.colorScheme.background,
-                                ),
-                            ),
-                        ),
-                )
-            }
-            AnimatedVisibility(
-                visible = entered,
-                enter = fadeIn(tween(420, easing = AppleEaseOut)) +
-                    slideInVertically(tween(650, easing = AppleEaseOut)) { it / 12 } +
-                    scaleIn(tween(650, easing = AppleEaseOut), initialScale = 0.97f),
-            ) {
-                Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                Box(
-                    modifier = Modifier.size(112.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                                        Color.Transparent,
-                                    ),
-                                ),
-                                CircleShape,
-                            ),
-                    )
-                    if (!brandLogo.isNullOrBlank()) {
-                        AsyncImage(
-                            model = brandLogo,
-                            contentDescription = "Logo $brandName",
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(CircleShape),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .background(MaterialTheme.colorScheme.primary, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "A",
-                                color = Color.White,
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Black,
-                            )
-                        }
-                    }
-                }
-                Text(
-                    brandName,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-
-                Spacer(Modifier.height(24.dp))
-
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                        ),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text(
-                            subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-
-                        if (mode != AuthMode.RECOVER) {
-                            OutlinedButton(
-                                onClick = {
+    var showEmailSheet by remember { mutableStateOf(false) }
+    val launchGoogle: () -> Unit = {
                                     viewModel.clearMessage()
                                     oauthLaunchError = null
                                     val oauthUrl = viewModel.googleOAuthUrl()
@@ -401,35 +279,213 @@ fun AuthScreen(
                                             }
                                         }
                                     }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer {
-                                        scaleX = googleScale
-                                        scaleY = googleScale
-                                    },
-                                enabled = !state.isLoading,
-                                interactionSource = googleInteraction,
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_google_g),
+    }
+    val violetDeep = Color(0xFF1A0B3D)
+    val violet = Color(0xFF4C1D95)
+    val tileColors = listOf(
+        Color(0xFF7C3AED), Color(0xFFDB2777), Color(0xFF2563EB), Color(0xFFF59E0B),
+        Color(0xFF10B981), Color(0xFF9333EA), Color(0xFFEF4444), Color(0xFF0EA5E9),
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(violetDeep),
+    ) {
+        // Capa em mosaico inclinado (estilo do vídeo de referência)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { rotationZ = -8f; scaleX = 1.35f; scaleY = 1.35f },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            repeat(7) { row ->
+                androidx.compose.foundation.layout.Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    repeat(4) { col ->
+                        val c = tileColors[(row * 3 + col) % tileColors.size]
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(150.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Brush.linearGradient(listOf(c, c.copy(alpha = 0.45f)))),
+                        ) {
+                            if (!loginBackground.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = loginBackground,
                                     contentDescription = null,
-                                    tint = Color.Unspecified,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                    alpha = 0.85f,
                                 )
-                                Spacer(Modifier.size(10.dp))
-                                Text("Continuar com Google", fontWeight = FontWeight.Bold)
                             }
-
-                            Text(
-                                "ou entre com e-mail",
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
+                    }
+                }
+            }
+        }
+        // Véu roxo com vinheta
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            violetDeep.copy(alpha = 0.55f),
+                            violet.copy(alpha = 0.72f),
+                            violetDeep.copy(alpha = 0.97f),
+                        ),
+                    ),
+                ),
+        )
 
+        AnimatedVisibility(
+            visible = entered,
+            enter = fadeIn(tween(420, easing = AppleEaseOut)) +
+                slideInVertically(tween(650, easing = AppleEaseOut)) { it / 12 },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 28.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .size(96.dp)
+                        .background(
+                            Brush.radialGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent)),
+                            CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!brandLogo.isNullOrBlank()) {
+                        AsyncImage(
+                            model = brandLogo,
+                            contentDescription = "Logo $brandName",
+                            modifier = Modifier.size(80.dp).clip(RoundedCornerShape(22.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(80.dp)
+                                .background(Color(0xFF7C3AED), RoundedCornerShape(22.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("A", color = Color.White, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black)
+                        }
+                    }
+                }
+                Text(
+                    brandName.uppercase(),
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White,
+                    modifier = Modifier.padding(top = 14.dp),
+                )
+                Text(
+                    presentation.loginSubtitle ?: "A diversão e as compras ao vivo",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                    color = Color.White.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Spacer(Modifier.weight(1.3f))
+
+                Button(
+                    onClick = launchGoogle,
+                    enabled = !state.isLoading,
+                    interactionSource = googleInteraction,
+                    shape = CircleShape,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF1F1F1F),
+                        disabledContainerColor = Color.White.copy(alpha = 0.7f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .graphicsLayer { scaleX = googleScale; scaleY = googleScale },
+                ) {
+                    if (state.isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = violet)
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_google_g),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.size(12.dp))
+                        Text("Login via Google", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+                androidx.compose.foundation.layout.Row(
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { mode = AuthMode.LOGIN; viewModel.clearMessage(); showEmailSheet = true },
+                        modifier = Modifier
+                            .size(54.dp)
+                            .background(Color.White.copy(alpha = 0.18f), CircleShape),
+                    ) {
+                        Icon(Icons.Default.Email, contentDescription = "Entrar com e-mail", tint = Color.White)
+                    }
+                    IconButton(
+                        onClick = { mode = AuthMode.SIGN_UP; viewModel.clearMessage(); showEmailSheet = true },
+                        modifier = Modifier
+                            .size(54.dp)
+                            .background(Color.White.copy(alpha = 0.18f), CircleShape),
+                    ) {
+                        Icon(Icons.Default.Person, contentDescription = "Criar conta", tint = Color.White)
+                    }
+                }
+
+                AnimatedVisibility(visible = !authFeedback.isNullOrBlank() && !showEmailSheet) {
+                    Text(
+                        authFeedback.orEmpty(),
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    )
+                }
+
+                Spacer(Modifier.height(22.dp))
+                Text(
+                    "Ao fazer login, você concorda com os Termos de Uso e a Política de Privacidade",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.6f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+
+    if (showEmailSheet) {
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { showEmailSheet = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+                    .animateContentSize(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (mode == AuthMode.SIGN_UP) {
                             OutlinedTextField(
                                 value = name,
@@ -563,17 +619,6 @@ fun AuthScreen(
                                 modifier = Modifier.align(Alignment.CenterHorizontally),
                             ) { Text("Voltar para o login") }
                         }
-                    }
-                }
-
-                Text(
-                    "Sua sessão é mantida com segurança no dispositivo. Credenciais privadas do backend não ficam expostas no app.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 18.dp),
-                )
-                }
             }
         }
     }
