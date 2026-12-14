@@ -43,6 +43,22 @@
       },
       "oauth_client": [
         {
+          "client_id": "61259740700-5i6n3894mq50f2rtjnmi9brcrms4oed9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.afilishop.app.debug",
+            "certificate_hash": "097cdd79c366136555ddfe53b8094d597709ecc0"
+          }
+        },
+        {
+          "client_id": "61259740700-7vgs06ljdn03nsukdu1uvtcleerji28b.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.afilishop.app.debug",
+            "certificate_hash": "4052b0d3027fed0844a090bf15e87c84af8be322"
+          }
+        },
+        {
           "client_id": "61259740700-bpldo5123pceo3f3up5oecp2d80jvvpu.apps.googleusercontent.com",
           "client_type": 3
         }
