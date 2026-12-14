@@ -1,0 +1,169 @@
+name: Ajuste de transparência Iate V6 e Cervo V7
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ajuste-transparencia-presentes.yml']
+permissions:
+  contents: read
+concurrency:
+  group: afilishop-gift-publication
+  cancel-in-progress: false
+jobs:
+  boatfix:
+    if: github.repository == 'silvatiktok211-rgb/afilishop' && github.ref == 'refs/heads/main' && github.event.before == '1c03e0e793ec64fd89a6ea4e3f3050a7cafb23e6'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GIFT_SLUG: iate-imperial-vip
+      
+      
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            public/gifts/iate-imperial-vip/v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify VAP package
+        working-directory: public/gifts/iate-imperial-vip/v6
+        run: |
+          echo '2e82865c3bfc67adb8ccd378794ad4ae252d78226012ca5862122721f9503900  config.json' | sha256sum -c -
+          jq -r '.sha256 | to_entries[] | "\(.value)  \(.key)"' config.json | sha256sum -c -
+      - name: Posicionar e verificar Iate Imperial VIP
+        env:
+          AFILISHOP_GIFTS_DEPLOY_TOKEN: ${{ secrets.AFILISHOP_GIFTS_DEPLOY_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process'
+          import { readFileSync } from 'node:fs'
+          import { createHash } from 'node:crypto'
+          import assert from 'node:assert/strict'
+          const slug = process.env.GIFT_SLUG
+          const dir = 'public/gifts/'+slug+'/v6/'
+          const m = JSON.parse(readFileSync(dir+'config.json'))
+          const yachtId = '3ab7f369-df75-4257-9c30-d4b84162cb42'
+          const prefix = 'https://mdfmqslxlpwjczleyfjn.supabase.co/storage/v1/object/public/gift-catalog/gifts/'+slug+'/v6/'
+          async function call(route,method='GET',body) {
+            const r=await fetch('https://afilishop.lovable.app/api/public/gifts/v1/'+route,{
+              headers:{Authorization:'Bearer '+process.env.AFILISHOP_GIFTS_DEPLOY_TOKEN,...(body instanceof FormData?{}:{'Content-Type':'application/json'})},
+              method,body:body instanceof FormData?body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(90000)})
+            if(route==='assets' && r.status===409)return; if(!r.ok) throw Error(method+' '+route+' HTTP '+r.status)
+            const data=await r.json()
+            assert(data.ok)
+            return data
+          }
+          const {gifts}=await call('catalog')
+          const yacht=gifts.find(g=>g.id===yachtId && g.isActive)
+          assert(yacht, 'Iate inativo ou ausente')
+          const old=prefix.replace('/v6/','/v5/')
+          assert(m.id===yachtId && yacht.name===m.name && yacht.costPoints===0 && yacht.manifestUrl===old+'config.json','Check old manifest origin')
+          const path='gifts/'+yachtId
+          for(const file of [...Object.keys(m.sha256),'config.json']){
+            const b=readFileSync(dir+file)
+            const form=new FormData()
+            form.set('file',new Blob([b]),file)
+            form.set('slug',slug)
+            form.set('version','6')
+            form.set('sha256',createHash('sha256').update(b).digest('hex'))
+            await call('assets','POST',form)
+            const res=await fetch(prefix+file,{redirect:'error',signal:AbortSignal.timeout(30000)})
+            assert(res.ok && Buffer.from(await res.arrayBuffer()).equals(b))
+            console.log('Verified',file)
+          }
+          const get=async()=> (await call('catalog')).gifts.find(g=>g.id===yachtId)
+          assert.deepEqual(await get(),yacht)
+          async function switchTo(version,url){
+            await call(path,'PATCH',{slug,version,manifestUrl:url+'config.json',iconUrl:url+'icon.png',animationUrl:url+m.animation})
+            const r=await call(path+'/activate','POST')
+            assert(r.gift.isActive && r.verified.length===3)
+          }
+          try{await switchTo(6,prefix)}catch(e){
+            const state=await get()
+            if(!state.isActive && state.manifestUrl===prefix+'config.json')await switchTo(5,old)
+            throw e
+          }
+          const after=await get()
+          assert(after.isActive && after.manifestUrl===prefix+'config.json' && after.iconUrl===prefix+'icon.png' && after.sortOrder===yacht.sortOrder && after.costPoints===0)
+          console.log('Active v6',after.name,after.sortOrder,after.costPoints)
+          NODE
+  deerfix:
+    if: github.repository == 'silvatiktok211-rgb/afilishop' && github.ref == 'refs/heads/main' && github.event.before == '1c03e0e793ec64fd89a6ea4e3f3050a7cafb23e6'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GIFT_SLUG: cervo-celestial
+      
+      
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            public/gifts/cervo-celestial/v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify VAP package
+        working-directory: public/gifts/cervo-celestial/v7
+        run: |
+          echo '80f7e9a199f06b8a04ad6e98829571c76ce703999f519410f4ad73220c1cee34  config.json' | sha256sum -c -
+          jq -r '.sha256 | to_entries[] | "\(.value)  \(.key)"' config.json | sha256sum -c -
+      - name: Posicionar e verificar Cervo Celestial
+        env:
+          AFILISHOP_GIFTS_DEPLOY_TOKEN: ${{ secrets.AFILISHOP_GIFTS_DEPLOY_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process'
+          import { readFileSync } from 'node:fs'
+          import { createHash } from 'node:crypto'
+          import assert from 'node:assert/strict'
+          const slug = process.env.GIFT_SLUG
+          const dir = 'public/gifts/'+slug+'/v7/'
+          const m = JSON.parse(readFileSync(dir+'config.json'))
+          const deerId = '31b9be22-bae2-457c-b9c7-11d082206888'
+          const prefix = 'https://mdfmqslxlpwjczleyfjn.supabase.co/storage/v1/object/public/gift-catalog/gifts/'+slug+'/v7/'
+          async function call(route,method='GET',body) {
+            const r=await fetch('https://afilishop.lovable.app/api/public/gifts/v1/'+route,{
+              headers:{Authorization:'Bearer '+process.env.AFILISHOP_GIFTS_DEPLOY_TOKEN,...(body instanceof FormData?{}:{'Content-Type':'application/json'})},
+              method,body:body instanceof FormData?body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(90000)})
+            if(route==='assets' && r.status===409)return; if(!r.ok) throw Error(method+' '+route+' HTTP '+r.status)
+            const data=await r.json()
+            assert(data.ok)
+            return data
+          }
+          const {gifts}=await call('catalog')
+          const deer=gifts.find(g=>g.id===deerId && g.isActive)
+          assert(deer, 'Cervo inativo ou ausente')
+          const old=prefix.replace('/v7/','/v6/')
+          assert(m.id===deerId && deer.name===m.name && deer.costPoints===0 && deer.manifestUrl===old+'config.json','Check old manifest origin')
+          const path='gifts/'+deerId
+          for(const file of [...Object.keys(m.sha256),'config.json']){
+            const b=readFileSync(dir+file)
+            const form=new FormData()
+            form.set('file',new Blob([b]),file)
+            form.set('slug',slug)
+            form.set('version','7')
+            form.set('sha256',createHash('sha256').update(b).digest('hex'))
+            await call('assets','POST',form)
+            const res=await fetch(prefix+file,{redirect:'error',signal:AbortSignal.timeout(30000)})
+            assert(res.ok && Buffer.from(await res.arrayBuffer()).equals(b))
+            console.log('Verified',file)
+          }
+          const get=async()=> (await call('catalog')).gifts.find(g=>g.id===deerId)
+          assert.deepEqual(await get(),deer)
+          async function switchTo(version,url){
+            await call(path,'PATCH',{slug,version,manifestUrl:url+'config.json',iconUrl:url+'icon.png',animationUrl:url+m.animation})
+            const r=await call(path+'/activate','POST')
+            assert(r.gift.isActive && r.verified.length===3)
+          }
+          try{await switchTo(7,prefix)}catch(e){
+            const state=await get()
+            if(!state.isActive && state.manifestUrl===prefix+'config.json')await switchTo(6,old)
+            throw e
+          }
+          const after=await get()
+          assert(after.isActive && after.manifestUrl===prefix+'config.json' && after.iconUrl===prefix+'icon.png' && after.sortOrder===deer.sortOrder && after.costPoints===0)
+          console.log('Active v7',after.name,after.sortOrder,after.costPoints)
+          NODE

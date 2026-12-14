@@ -1,0 +1,23 @@
+{
+  "id": "3ab7f369-df75-4257-9c30-d4b84162cb42",
+  "name": "Iate Imperial VIP",
+  "priceCoins": 0,
+  "durationMs": 10000,
+  "type": "premium",
+  "canvas": {
+    "width": 720,
+    "height": 1280
+  },
+  "area": "tela_inteira",
+  "hasAudio": true,
+  "version": 6,
+  "animation": "gift.vap.mp4",
+  "lite": "gift_lite.vap.mp4",
+  "peakStartMs": 3500,
+  "peakEndMs": 9500,
+  "sha256": {
+    "gift.vap.mp4": "a98d7d7d309455b96f4576db73f740f9b9a4336bfd98369ce4d00b69ade41619",
+    "gift_lite.vap.mp4": "866a1013dc1beb844eae03a10bf6e63e4c7ccc2fc55792ac4ec96e6a0c78f6f7",
+    "icon.png": "bc6244ed6251a289c795ec7cbe4453c2a1863dea02c0c4864c37b3e31f0a870c"
+  }
+}
