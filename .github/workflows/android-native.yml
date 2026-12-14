@@ -34,7 +34,13 @@ jobs:
           java-version: '17'
           cache: gradle
           cache-dependency-path: android-native/source/**/*.gradle*
-
+      - name: Load pinned preview identity for unified APKs
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/build/afilishop-2026-10-09-unificado'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "${{ github.event.repository.private }}" = true
+          bash .github/scripts/preview-certificate.sh --sign-preview
 
       - name: Verify debug and preview and build APKs
         working-directory: android-native/source
@@ -43,7 +49,12 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assemblePreview :app:compileDebugAndroidTestKotlin --stacktrace
 
+      - name: Remove temporary preview key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/afilishop-preview.p12"
+
       - name: Verify and publish test APK
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -54,19 +65,27 @@ jobs:
           bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$bt/aapt" dump badging "$dest" > "$RUNNER_TEMP/badging"
           grep -F "package: name='com.afilishop.app.debug' versionCode='45' versionName='1.4.24-preview'" "$RUNNER_TEMP/badging"
-          "$bt/apksigner" verify "$dest"
+          "$bt/apksigner" verify --print-certs "$dest" > "$RUNNER_TEMP/apk-certs"
+          if [[ "$GITHUB_REF" == "refs/heads/build/afilishop-2026-10-09-unificado" ]]; then
+            expected="4ce82d5af8fd5a03061bcd094816df2dcc2e59e6034b44629873e88a5314a608"
+            actual=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' "$RUNNER_TEMP/apk-certs")
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::Unexpected preview signing certificate. Publication blocked."
+              exit 1
+            fi
+          fi
           sha256sum "$dest"
           stat -c '%s bytes' "$dest"
           gh release create "unificado-preview-$GITHUB_RUN_ID" "$dest" --target "$GITHUB_SHA" --prerelease --title "AfiliShop 1.4.24 preview · código 45" --notes "APK para teste da versão unificada."
 
       # The signed preview has already been published as a release; artifact quota must not invalidate it.
       - name: Upload verified APKs
+        if: github.event_name != 'pull_request'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: AfiliShop-1.4.24-${{ github.sha }}
           path: |
-            android-native/source/app/build/outputs/apk/debug/*.apk
             android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           compression-level: 0
