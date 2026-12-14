@@ -65,14 +65,31 @@ jobs:
           bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$bt/aapt" dump badging "$dest" > "$RUNNER_TEMP/badging"
           grep -F "package: name='com.afilishop.app.debug' versionCode='45' versionName='1.4.24-preview'" "$RUNNER_TEMP/badging"
-          "$bt/apksigner" verify --print-certs "$dest" > "$RUNNER_TEMP/apk-certs"
+          "$bt/apksigner" verify --print-certs "$dest"
           if [[ "$GITHUB_REF" == "refs/heads/build/afilishop-2026-10-09-unificado" ]]; then
             expected="4ce82d5af8fd5a03061bcd094816df2dcc2e59e6034b44629873e88a5314a608"
-            actual=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' "$RUNNER_TEMP/apk-certs")
-            if [[ "$actual" != "$expected" ]]; then
-              echo "::error::Unexpected preview signing certificate. Publication blocked."
-              exit 1
-            fi
+            # Compare the binary signing certificate, independent of apksigner CLI wording.
+            cat > "$RUNNER_TEMP/VerifyPreview.java" <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.security.MessageDigest;
+          import java.util.HexFormat;
+
+          class VerifyPreview {
+              public static void main(String[] args) throws Exception {
+                  var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+                  var signers = result.getSignerCertificates();
+                  if (!result.isVerified() || signers.size() != 1) {
+                      throw new SecurityException("Expected one verified APK signer");
+                  }
+                  byte[] der = signers.get(0).getEncoded();
+                  String actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(der));
+                  System.out.println("Verified preview signer SHA-256: " + actual);
+                  if (!actual.equals(args[1])) throw new SecurityException("Unexpected preview certificate");
+              }
+          }
+          JAVA
+            java -cp "$bt/lib/apksigner.jar" "$RUNNER_TEMP/VerifyPreview.java" "$dest" "$expected"
           fi
           sha256sum "$dest"
           stat -c '%s bytes' "$dest"
