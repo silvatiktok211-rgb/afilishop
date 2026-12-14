@@ -1101,6 +1101,43 @@ export type Database = {
           },
         ]
       }
+      live_gift_requests: {
+        Row: {
+          created_at: string
+          gift_id: string
+          legacy: boolean
+          live_id: string
+          quantity: number
+          request_id: string
+          send_id: string
+          sender_id: string
+          unit_cost: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          gift_id: string
+          legacy: boolean
+          live_id: string
+          quantity: number
+          request_id: string
+          send_id: string
+          sender_id: string
+          unit_cost: number
+        }
+        Update: {
+          created_at?: string
+          gift_id?: string
+          legacy?: boolean
+          live_id?: string
+          quantity?: number
+          request_id?: string
+          send_id?: string
+          sender_id?: string
+          unit_cost?: number
+        }
+        Relationships: []
+      }
       live_gift_sends: {
         Row: {
           created_at: string
@@ -5152,6 +5189,17 @@ export type Database = {
       secondary_ai_restricted_playback_key: {
         Args: { p_user_id: string; p_video_id: string }
         Returns: string
+      }
+      send_live_gift_guarded: {
+        Args: {
+          _expected_price?: number
+          _gift_id: string
+          _live_id: string
+          _quantity: number
+          _request_id?: string
+          _user_id: string
+        }
+        Returns: Json
       }
       set_chat_typing: {
         Args: { _conversation_id: string; _typing: boolean }
