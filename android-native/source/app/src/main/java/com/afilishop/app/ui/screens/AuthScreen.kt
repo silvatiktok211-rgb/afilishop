@@ -65,6 +65,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.compose.LocalActivity
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.compose.material3.AlertDialog
+import com.afilishop.app.auth.NativeGoogleLogin
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -177,7 +184,7 @@ fun AuthScreen(
                     accessToken = accessToken,
                     refreshToken = parameters["refresh_token"],
                     returnedState = returnedState,
-                    onSuccess = onDone,
+                    onSuccess = {}, // The session effect above handles navigation once.
                 )
             }
 
@@ -291,7 +298,7 @@ fun AuthScreen(
             }
         }
     }
-    val startGoogle: () -> Unit = {
+    val openGoogleInBrowser: () -> Unit = {
         viewModel.clearMessage()
         oauthLaunchError = null
         val oauthUrl = viewModel.googleOAuthUrl()
@@ -326,6 +333,46 @@ fun AuthScreen(
             }
         }
     }
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+    var choosingGoogle by remember { mutableStateOf(false) }
+    var offerBrowser by rememberSaveable { mutableStateOf(false) }
+    val startGoogle: () -> Unit = {
+        if (!choosingGoogle && !state.isLoading && state.user == null) {
+            choosingGoogle = true
+            viewModel.clearMessage()
+            oauthLaunchError = null
+            scope.launch {
+                try {
+                    NativeGoogleLogin.choose(checkNotNull(activity), viewModel::signInWithGoogleToken)
+                } catch (_: GetCredentialCancellationException) {
+                    // Back or dismissal returns to this screen without starting OAuth.
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    offerBrowser = true
+                } finally {
+                    choosingGoogle = false
+                }
+            }
+        }
+    }
+    if (offerBrowser && state.user == null) {
+        AlertDialog(
+            onDismissRequest = { offerBrowser = false },
+            title = { Text("Entrar com Google") },
+            text = { Text("Não foi possível concluir o login neste aparelho. Quer continuar pelo navegador?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    offerBrowser = false
+                    openGoogleInBrowser()
+                }) { Text("Continuar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { offerBrowser = false }) { Text("Voltar") }
+            },
+        )
+    }
     var formOpen by rememberSaveable { mutableStateOf(false) }
     val closeForm = {
         formOpen = false
@@ -335,7 +382,7 @@ fun AuthScreen(
         viewModel.clearMessage()
     }
     if (!formOpen) {
-        LoginLanding(padding, state.isLoading, authFeedback, startGoogle, onTerms) { target ->
+        LoginLanding(padding, state.isLoading || choosingGoogle, authFeedback, startGoogle, onTerms) { target ->
             mode = target
             viewModel.clearMessage()
             oauthLaunchError = null
@@ -379,7 +426,7 @@ fun AuthScreen(
                                 onClick = startGoogle,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
                                     .graphicsLayer { scaleX = googleScale; scaleY = googleScale },
-                                enabled = !state.isLoading,
+                                enabled = !state.isLoading && !choosingGoogle,
                                 interactionSource = googleInteraction,
                                 shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(

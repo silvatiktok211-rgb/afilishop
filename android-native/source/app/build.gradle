@@ -23,6 +23,11 @@ def firebaseClientFor = { String packageName ->
 }
 def firebaseProductionClient = firebaseClientFor("com.afilishop.app")
 def firebasePreviewClient = firebaseClientFor("com.afilishop.app.debug")
+// The OAuth audience is the Web client (type 3), never the Android client.
+def googleWebClientId = project.findProperty("GOOGLE_WEB_CLIENT_ID") ?:
+    System.getenv("GOOGLE_WEB_CLIENT_ID") ?:
+    firebaseProductionClient?.oauth_client?.find { it.client_type == 3 }?.client_id ?:
+    firebasePreviewClient?.oauth_client?.find { it.client_type == 3 }?.client_id ?: ""
 def firebaseProjectInfo = firebaseConfig?.project_info
 def firebaseApiKeyValue = project.findProperty("FIREBASE_API_KEY") ?:
     System.getenv("FIREBASE_API_KEY") ?:
@@ -137,6 +142,7 @@ android {
                 throw new GradleException("Invalid public Supabase configuration in the Android build")
             }
         }
+        buildConfigField "String", "GOOGLE_WEB_CLIENT_ID", groovy.json.JsonOutput.toJson(googleWebClientId)
         buildConfigField "String", "SUPABASE_URL", "\"${supabaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "SUPABASE_ANON_KEY", "\"${supabaseAnonKey.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "SUPABASE_PUBLISHABLE_KEY", "\"${supabaseAnonKey.replace('\\', '\\\\').replace('"', '\\"')}\""
@@ -278,6 +284,9 @@ dependencies {
     implementation "androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7"
     implementation "androidx.core:core-ktx:1.15.0"
     implementation "androidx.core:core-splashscreen:1.0.1"
+    implementation "androidx.credentials:credentials:1.5.0"
+    implementation "androidx.credentials:credentials-play-services-auth:1.5.0"
+    implementation "com.google.android.libraries.identity.googleid:googleid:1.1.1"
     implementation "androidx.browser:browser:1.10.0"
     implementation "androidx.datastore:datastore-preferences:1.1.2"
     def roomVersion = "2.7.2"

@@ -456,6 +456,37 @@ class AfiliShopViewModel(
 
     fun googleOAuthUrl(): String? = repository.googleOAuthUrl()
 
+    suspend fun signInWithGoogleToken(token: String, nonce: String) {
+        _uiState.update { it.copy(isLoading = true, authMessage = null) }
+        try {
+            val session = repository.exchangeGoogleIdToken(token, nonce)
+            completeGoogleLogin(session)
+        } finally {
+            _uiState.update { it.copy(isLoading = false) }
+        }
+    }
+
+    private fun completeGoogleLogin(session: AuthSession) {
+        checkNotNull(session.user)
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                user = session.user,
+                authMessage = "Login com Google realizado.",
+                ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+                ageBand = AgeBand.UNKNOWN,
+                progressiveAgeEnabled = false,
+                adultFeaturesAllowed = false,
+                ageReadAllowed = false,
+                hasDeclaredBirthDate = false,
+                ageCheckState = AgeCheckState.CHECKING,
+                isAgeChecking = true,
+                ageGateMessage = null,
+            )
+        }
+        loadAccountData(force = true)
+    }
+
     fun restoreGoogleSession(
         accessToken: String,
         refreshToken: String?,
@@ -466,23 +497,7 @@ class AfiliShopViewModel(
             _uiState.update { it.copy(isLoading = true, authMessage = null) }
             val session = repository.restoreGoogleSession(accessToken, refreshToken, returnedState)
             if (session?.user != null) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        user = session.user,
-                        authMessage = "Login com Google realizado.",
-                        ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
-                        ageBand = AgeBand.UNKNOWN,
-                        progressiveAgeEnabled = false,
-                        adultFeaturesAllowed = false,
-                        ageReadAllowed = false,
-                        hasDeclaredBirthDate = false,
-                        ageCheckState = AgeCheckState.CHECKING,
-                        isAgeChecking = true,
-                        ageGateMessage = null,
-                    )
-                }
-                loadAccountData(force = true)
+                completeGoogleLogin(session)
                 onSuccess()
             } else {
                 _uiState.update {

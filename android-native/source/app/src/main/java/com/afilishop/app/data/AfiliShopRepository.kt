@@ -592,6 +592,27 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         }
     }
 
+    suspend fun exchangeGoogleIdToken(idToken: String, nonce: String): AuthSession {
+        check(configured)
+        val response = client.post("$supabaseUrl/auth/v1/token?grant_type=id_token") {
+            header("apikey", anonKey)
+            header("Content-Type", "application/json")
+            setBody(JsonObject(mapOf(
+                "provider" to JsonPrimitive("google"),
+                "id_token" to JsonPrimitive(idToken),
+                "nonce" to JsonPrimitive(nonce),
+            )))
+        }
+        check(response.status.value in 200..299)
+        val authenticated = response.body<AuthSession>()
+        check(authenticated.user != null && authenticated.accessToken.isNotBlank() &&
+            !authenticated.refreshToken.isNullOrBlank())
+        sessionStore.write(authenticated)
+        session = authenticated
+        oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).apply()
+        return authenticated
+    }
+
     fun googleOAuthUrl(): String? {
         if (!configured) return null
 
@@ -3848,6 +3869,14 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         session = null
         sessionStore.clear()
         PushTokenStore.clear(appContext)
+        try {
+            androidx.credentials.CredentialManager.create(appContext)
+                .clearCredentialState(androidx.credentials.ClearCredentialStateRequest())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Local sign-out also works on devices without a credentials provider.
+        }
         oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).apply()
     }
 
