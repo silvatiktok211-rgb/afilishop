@@ -1,0 +1,22 @@
+name: AfiliShop preview certificate
+on:
+  push:
+    branches: ['build/afilishop-2026-10-09-unificado']
+    paths:
+      - '.github/workflows/preview-certificate.yml'
+      - '.github/scripts/preview-certificate.sh'
+permissions:
+  contents: read
+jobs:
+  fingerprints:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read preview certificate without building
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/preview-certificate.sh
