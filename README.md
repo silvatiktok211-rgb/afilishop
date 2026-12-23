@@ -6,6 +6,18 @@ AfiliShop is an actively developed commerce and social video platform with a nat
 
 The project includes product discovery, affiliate commerce, social video, messaging, live streaming and moderation. The Android client uses Kotlin and Jetpack Compose; the backend integrates Supabase.
 
+## Development with OpenAI Codex
+
+According to the project maintainer, OpenAI Codex has been used during the development and maintenance of AfiliShop, including while the repository was private. Existing development branches provide public references to the historical workflow:
+
+- [`codex/android-video-feed-v1.4.2`](https://github.com/silvatiktok211-rgb/afilishop/tree/codex/android-video-feed-v1.4.2)
+- [`codex/android-social-chat-v1.4.7`](https://github.com/silvatiktok211-rgb/afilishop/tree/codex/android-social-chat-v1.4.7)
+- [`codex/fix-video-engagement-concurrency`](https://github.com/silvatiktok211-rgb/afilishop/tree/codex/fix-video-engagement-concurrency)
+- [`codex/android-v1.3.5-native-google`](https://github.com/silvatiktok211-rgb/afilishop/tree/codex/android-v1.3.5-native-google)
+- [`codex/recover-complete-android-v1.4.13`](https://github.com/silvatiktok211-rgb/afilishop/tree/codex/recover-complete-android-v1.4.13)
+
+These branch names document areas of development associated with the Codex workflow; they do not independently establish authorship of every change or confirm that every branch was merged. Continued access to Codex would support maintenance, testing, documentation and improvements that can benefit contributors to the open-source project.
+
 ## Why this project may be useful to the open-source ecosystem
 
 AfiliShop brings together commerce and social-video workflows in a single project. Its intended value to developers is as a practical reference for integrating product discovery, social interactions, moderation and live experiences with a shared backend. The web project uses Vite and React-related dependencies; Supabase is part of the backend architecture.
