@@ -18,18 +18,35 @@ According to the project maintainer, OpenAI Codex has been used during the devel
 
 These branch names document areas of development associated with the Codex workflow; they do not independently establish authorship of every change or confirm that every branch was merged. Continued access to Codex would support maintenance, testing, documentation and improvements that can benefit contributors to the open-source project.
 
-## Why this project may be useful to the open-source ecosystem
+## Open-source learning guide: what developers can study
 
-AfiliShop brings together commerce and social-video workflows in a single project. Its intended value to developers is as a practical reference for integrating product discovery, social interactions, moderation and live experiences with a shared backend. The web project uses Vite and React-related dependencies; Supabase is part of the backend architecture.
+AfiliShop is a cross-platform case study in combining affiliate commerce, a social video network and live experiences with a shared backend. Rather than a single isolated demo, it offers a development history covering the interactions between client UI, media, authentication, backend services and data consistency.
 
-Potential areas for community learning and contribution include:
+| Area | What developers can learn | Source or historical reference |
+| --- | --- | --- |
+| Native Android | Kotlin/Jetpack Compose UI, navigation, session handling and mobile interaction patterns | [Android development history](https://github.com/silvatiktok211-rgb/afilishop/tree/codex/recover-complete-android-v1.4.13) |
+| Vertical video feeds | Feed presentation, playback workflows and video discovery | [Video feed branch](https://github.com/silvatiktok211-rgb/afilishop/tree/codex/android-video-feed-v1.4.2) |
+| Engagement | Handling concurrent engagement updates and persistent interactions | [Concurrency branch](https://github.com/silvatiktok211-rgb/afilishop/tree/codex/fix-video-engagement-concurrency) |
+| Social messaging | Integrating chat and social interactions into a mobile client | [Social chat branch](https://github.com/silvatiktok211-rgb/afilishop/tree/codex/android-social-chat-v1.4.7) |
+| Authentication | Native Google sign-in and mobile authentication integration | [Google sign-in branch](https://github.com/silvatiktok211-rgb/afilishop/tree/codex/android-v1.3.5-native-google) |
+| AI-assisted discovery | Preserving verified content topics in search while avoiding unnecessary embedding payloads | [Search topics commit](https://github.com/silvatiktok211-rgb/afilishop/commit/d9739397454c3548097454e5f2250da0be7a3cf3), [payload guard](https://github.com/silvatiktok211-rgb/afilishop/commit/610f4a20b03eca5aebbec500900aa995142f1462) |
+| AI service integration | Maintenance of AI gateway dependencies | [Gateway maintenance](https://github.com/silvatiktok211-rgb/afilishop/commit/fa198744f7c2a01d36d118357d87e076692498f1) |
+| Live animated gifts | SVGA gift catalog integration, transparent animation media, soundtracks and media revisions | [SVGA catalog](https://github.com/silvatiktok211-rgb/afilishop/commit/4815be0ce23b7cf99fac597342347889edbed577), [transparent animation](https://github.com/silvatiktok211-rgb/afilishop/commit/4c64ea97cd1ae5147b02b9b4fcdd627ed4752b71) |
+| Transactional backend operations | Idempotent web/mobile requests, transactional gift delivery and consistency | [Transactional gift RPC](https://github.com/silvatiktok211-rgb/afilishop/commit/d7cb723d2b56005f68212daa6b08ce413c6df4a8) |
+| Web and commerce | React/Vite dependency structure and integration of commerce with social features | [Web package manifest](https://github.com/silvatiktok211-rgb/afilishop/blob/main/package.json) |
 
-- Commerce and social-video integration patterns.
-- Accessibility, localization and performance improvements.
-- Content moderation and reporting workflows.
-- Documentation, reproducible tests and safer deployment practices.
+### How the community can benefit
 
-These are intended use cases, not claims of external adoption or production readiness. Individual features and platform availability should be verified against the current source.
+- Learn from concrete implementation history, including fixes and trade-offs rather than only finished examples.
+- Study how mobile and web clients coordinate shared backend operations, media and user interactions.
+- Identify reusable patterns for live gift delivery, search payload optimization, authentication and social video interfaces.
+- Contribute documentation, isolated examples, regression tests, accessibility improvements, localization and performance fixes.
+
+### Suggested contribution roadmap
+
+Potential community-facing work includes standalone examples for live gift playback and transactional delivery, a guide to video discovery and search, and reproducible local development instructions using synthetic data. These are proposed improvements, not claims that standalone packages or tutorials already exist.
+
+The references above point to existing branches and commits; historical branches may not reflect the current main branch. Feature completeness, runtime behavior, dependency licensing and deployment safety should be independently verified before reuse. No external adoption or production readiness is claimed.
 
 ## Project status and community
 
